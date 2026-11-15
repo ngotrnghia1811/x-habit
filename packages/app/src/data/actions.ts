@@ -1,0 +1,240 @@
+import type * as Y from "yjs"
+import { canMoveInto, currentRound, nextTagColor, placeTask, roundTaps, sumTaps, type DropPlace } from "./derive"
+import { map, randomId, readSettings, snapshot } from "./doc"
+import { fmt, signed } from "./format"
+import { applySide, History, type Change, type Step } from "./history"
+import { COLORS } from "./palette"
+import type { LogKind, MapName, Round, Tap, Task, TaskState } from "./types"
+
+// Every user action is one transaction with the LOCAL origin. It writes the
+// change, one click log entry, and (for most actions) one Undo step.
+
+export const LOCAL = "x-habit-local"
+
+export interface Device {
+  id: string
+  name: string
+}
+
+const STATE_KIND: Record<TaskState, LogKind> = { active: "restore", hidden: "hide", archived: "archive", deleted: "delete" }
+const STATE_TEXT: Record<TaskState, string> = { active: "restored", hidden: "hidden", archived: "archived", deleted: "deleted" }
+
+// Records the value before and after of each map entry that an action writes.
+class Writer {
+  readonly changes: Change[] = []
+  constructor(private readonly doc: Y.Doc) {}
+
+  // `before` overrides the value before, for a tap: its Undo marks it "undone".
+  set(name: MapName, key: string, after: unknown, before?: unknown): void {
+    const m = this.doc.getMap<unknown>(name)
+    const was = before !== undefined ? before : m.get(key)
+    this.changes.push({ map: name, key, before: structuredClone(was), after: structuredClone(after) })
+    if (after === undefined) m.delete(key)
+    else m.set(key, structuredClone(after))
+  }
+}
+
+export class Store {
+  readonly history = new History()
+
+  constructor(
+    readonly doc: Y.Doc,
+    readonly device: Device,
+    private readonly now: () => number = () => Date.now(),
+  ) {}
+
+  task(id: string): Task | undefined {
+    return map<Task>(this.doc, "tasks").get(id)
+  }
+
+  private log(kind: LogKind, text: string, tapId?: string): void {
+    const id = randomId()
+    const entry = { id, time: this.now(), deviceId: this.device.id, device: this.device.name, kind, text, ...(tapId ? { tapId } : {}) }
+    map(this.doc, "log").set(id, entry)
+  }
+
+  private commit(kind: LogKind, text: string, build: (w: Writer) => void, opts: { undo?: boolean; tapId?: string } = {}): Step {
+    const w = new Writer(this.doc)
+    this.doc.transact(() => {
+      build(w)
+      this.log(kind, text, opts.tapId)
+    }, LOCAL)
+    const step = { label: text, changes: w.changes }
+    if (opts.undo !== false && step.changes.length > 0) this.history.push(step)
+    return step
+  }
+
+  // On the first start with an empty document: Round 1 with the default goal.
+  ensureFirstRound(): void {
+    if (map(this.doc, "rounds").size > 0) return
+    const s = readSettings(this.doc)
+    const round: Round = { id: randomId(), number: 1, start: this.now(), goal: s.goal }
+    this.commit("round", "Round 1 started", (w) => w.set("rounds", round.id, round), { undo: false })
+  }
+
+  // One tap adds the value of the task at this time (Q-A 2.5).
+  tap(taskId: string): Tap | null {
+    const task = this.task(taskId)
+    if (!task || task.value === null) return null
+    const tap: Tap = {
+      id: randomId(),
+      taskId,
+      value: task.value,
+      time: this.now(),
+      deviceId: this.device.id,
+      device: this.device.name,
+      mark: "none",
+    }
+    this.commit("tap", `${signed(tap.value)} ${task.name}`, (w) => w.set("taps", tap.id, tap, { ...tap, mark: "undone" }), {
+      tapId: tap.id,
+    })
+    return tap
+  }
+
+  // The Delete (x) of the click log (unit P5). The tap stays with the mark "deleted".
+  deleteTap(tapId: string): boolean {
+    const tap = map<Tap>(this.doc, "taps").get(tapId)
+    if (!tap || tap.mark !== "none") return false
+    const name = this.task(tap.taskId)?.name ?? "task"
+    this.commit("tap-delete", `delete ${signed(tap.value)} ${name}`, (w) => w.set("taps", tapId, { ...tap, mark: "deleted" }), { tapId })
+    return true
+  }
+
+  setState(taskId: string, state: TaskState): boolean {
+    const task = this.task(taskId)
+    if (!task || task.state === state) return false
+    this.commit(STATE_KIND[state], `${task.name}: ${STATE_TEXT[state]}`, (w) => w.set("tasks", taskId, { ...task, state }))
+    return true
+  }
+
+  // An edit of the edit sheet. A changed value counts for new taps only,
+  // because each tap keeps its own value.
+  editTask(taskId: string, patch: Partial<Pick<Task, "name" | "value" | "icon" | "color" | "goal" | "tags">>): boolean {
+    const task = this.task(taskId)
+    if (!task) return false
+    const fields = (Object.keys(patch) as (keyof typeof patch)[]).filter(
+      (k) => JSON.stringify(patch[k]) !== JSON.stringify(task[k]),
+    )
+    if (fields.length === 0) return false
+    const next = { ...task, ...patch }
+    this.commit("edit", `${next.name}: ${fields.join(", ")}`, (w) => w.set("tasks", taskId, next))
+    return true
+  }
+
+  // A new tag gets the next tag color (Q-A 3.7).
+  addTag(taskId: string, name: string): boolean {
+    const task = this.task(taskId)
+    const tag = name.trim().toLowerCase()
+    if (!task || !tag || task.tags.includes(tag)) return false
+    const tags = map<string>(this.doc, "tags")
+    const known = Object.fromEntries(tags.entries())
+    this.commit("edit", `${task.name}: tag ${tag}`, (w) => {
+      if (!tags.has(tag)) w.set("tags", tag, nextTagColor(known, COLORS))
+      w.set("tasks", taskId, { ...task, tags: [...task.tags, tag] })
+    })
+    return true
+  }
+
+  removeTag(taskId: string, tag: string): boolean {
+    const task = this.task(taskId)
+    if (!task || !task.tags.includes(tag)) return false
+    this.commit("edit", `${task.name}: remove tag ${tag}`, (w) => w.set("tasks", taskId, { ...task, tags: task.tags.filter((t) => t !== tag) }))
+    return true
+  }
+
+  // A new task at the end of its group. An item inside a group takes the color of the group.
+  addTask(parentId: string | null): Task {
+    const s = snapshot(this.doc)
+    const parent = parentId ? this.task(parentId) : undefined
+    const siblings = s.tasks.filter((t) => t.parentId === parentId)
+    const order = siblings.reduce((m, t) => Math.max(m, t.order + 1), 0)
+    const top = s.tasks.filter((t) => t.parentId === null).length
+    const task: Task = {
+      id: randomId(),
+      parentId: parent ? parent.id : null,
+      order,
+      name: parent ? "New item" : "New task",
+      value: 10,
+      icon: "spark",
+      color: parent ? parent.color : (COLORS[top % COLORS.length] ?? COLORS[0]),
+      tags: [],
+      goal: null,
+      state: "active",
+      created: this.now(),
+    }
+    this.commit("add", `${task.name}${parent ? ` in ${parent.name}` : ""}`, (w) => w.set("tasks", task.id, task))
+    return task
+  }
+
+  // The drag of the Tasks tab (Q-A 3.7). false: the move is refused.
+  moveTask(id: string, targetId: string, place: DropPlace): boolean {
+    const task = this.task(id)
+    const s = snapshot(this.doc)
+    const to = task ? placeTask(s.tasks, id, targetId, place) : null
+    if (!task || !to) return false
+    const parent = to.parentId ? this.task(to.parentId)?.name : "top level"
+    this.commit("move", `${task.name} to ${parent ?? "top level"}`, (w) => w.set("tasks", id, { ...task, ...to }))
+    return true
+  }
+
+  // Inside of the edit sheet: the task goes to the end of the new group.
+  setParent(id: string, parentId: string | null): boolean {
+    const task = this.task(id)
+    const s = snapshot(this.doc)
+    if (!task || task.parentId === parentId || !canMoveInto(s.tasks, id, parentId)) return false
+    const order = s.tasks.filter((t) => t.parentId === parentId).reduce((m, t) => Math.max(m, t.order + 1), 0)
+    const parent = parentId ? this.task(parentId)?.name : "top level"
+    this.commit("move", `${task.name} to ${parent ?? "top level"}`, (w) => w.set("tasks", id, { ...task, parentId, order }))
+    return true
+  }
+
+  // Only the user starts a round (Q-A 3.3). The new round takes the goal of Setting.
+  newRound(): Round {
+    const s = snapshot(this.doc)
+    const cur = currentRound(s.rounds)
+    const total = cur ? sumTaps(roundTaps(s.rounds, s.taps, cur)) : 0
+    const number = (cur?.number ?? 0) + 1
+    const round: Round = { id: randomId(), number, start: Math.max(this.now(), (cur?.start ?? 0) + 1), goal: s.settings.goal }
+    const text = cur ? `Round ${cur.number} ended at ${fmt(total)}. Round ${number} started` : `Round ${number} started`
+    this.commit("round", text, (w) => w.set("rounds", round.id, round))
+    return round
+  }
+
+  // The goal of Setting applies to the current round and to the next rounds (Q-A 2.5).
+  setGoal(goal: number): boolean {
+    const s = snapshot(this.doc)
+    const cur = currentRound(s.rounds)
+    if (!Number.isFinite(goal) || goal <= 0 || (s.settings.goal === goal && (!cur || cur.goal === goal))) return false
+    this.commit("goal", `Goal ${fmt(goal)}`, (w) => {
+      w.set("settings", "goal", goal)
+      if (cur) w.set("rounds", cur.id, { ...cur, goal })
+    })
+    return true
+  }
+
+  // A shared switch of Setting. It has a log entry but no Undo step.
+  setBarZoom(on: boolean): void {
+    if (readSettings(this.doc).barZoom === on) return
+    this.commit("setting", `Bar zoom ${on ? "on" : "off"}`, (w) => w.set("settings", "barZoom", on), { undo: false })
+  }
+
+  undo(): Step | null {
+    const step = this.history.takeUndo()
+    if (!step) return null
+    this.doc.transact(() => {
+      applySide(this.doc, step.changes, "before")
+      this.log("undo", `Undo: ${step.label}`)
+    }, LOCAL)
+    return step
+  }
+
+  redo(): Step | null {
+    const step = this.history.takeRedo()
+    if (!step) return null
+    this.doc.transact(() => {
+      applySide(this.doc, step.changes, "after")
+      this.log("redo", `Redo: ${step.label}`)
+    }, LOCAL)
+    return step
+  }
+}

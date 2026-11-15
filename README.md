@@ -12,7 +12,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 
 | Unit | Content | State |
 |---|---|---|
-| P3 | Main, Tasks and Setting tabs, data on this device, Undo and Redo, click log data | next |
+| P3 | Main, Tasks and Setting tabs, data on this device, Undo and Redo, click log data | built, waits for the check of aki-main |
 | P4 | Hub, sync, Android install | later |
 | P5 | Stats tab and the click log view | later |
 | P6 | Mac app and install script | later |
@@ -140,7 +140,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 ## Development
 
 1. Run `pnpm install` in this folder.
-2. Run `pnpm dev` to start the app on this Mac.
+2. Run `pnpm dev` to start the app on this Mac. Vite prints the address.
 3. Run `pnpm build` to build it into `packages/app/dist`.
 
 ## Checks
@@ -148,15 +148,30 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - `pnpm typecheck`: TypeScript in all packages.
 - `pnpm test`: Vitest unit tests of the data rules (totals, rounds, bar scale, streaks, undo, moves).
 - `pnpm check:app`: builds the app, serves it on a free port, and drives it with Playwright 1.61.0.
-  - A phone-size Chromium with touch, and a Mac-size WebKit.
+  - A phone-size Chromium with touch (the Pixel 7 profile), and a Mac-size WebKit (1280 x 800).
+  - Each browser starts with an empty IndexedDB.
   - It prints one row per step: `PASS name - detail`, `FAIL name - detail` or `SKIP name - detail`. The last line is `PASS` or `FAIL: N step(s) failed`. SKIP is not a pass.
   - It saves screenshots in `check-logs/`, named `app-<browser>-<step>.png`.
   - It runs headless and never takes the focus.
+  - It writes taps on past days through `window.__xhabitCheck`, because the UI cannot make them. The hook also reads the kinds of the click log.
+- Run a check from an agent shell through `scripts/dev/cleanenv.sh`, for example `scripts/dev/cleanenv.sh pnpm test`.
+- pnpm 12 refuses `pnpm -s typecheck`. Write `pnpm -s run typecheck`, or leave out `-s`.
 
 ## Files
 
 - `packages/app`: the app (Vite, plain TypeScript, no UI framework).
+  - `src/main.ts`: the start. It loads the document from IndexedDB and makes Round 1 on the first start.
+  - `src/data/`: the data and the pure rules, with no DOM.
+    - `types.ts`: the records of the document. `doc.ts`: the document and its maps.
+    - `derive.ts`: totals, rounds, bar scale, streaks, days clean, tags and moves.
+    - `actions.ts`: every user action as one transaction with a log entry and an Undo step.
+    - `history.ts`: Undo and Redo, 100 steps in memory.
+    - `prefs.ts`: the device id, the theme, the UI scale and the closed groups in localStorage.
+    - `*.test.ts`: the Vitest unit tests.
+  - `src/ui/`: the screen. `app.ts` draws the tabs and handles the clicks. One file for each tab, the edit sheet, the row menu, the drag, the message, the dialog, the icons and the theme.
+  - `src/style.css`: the look of `docs/mockup.html` in rem, Light and Dark.
 - `scripts/check-app.mjs`: the Playwright check.
+- `scripts/dev/cleanenv.sh`: runs a command with a clean environment and a temp folder.
 - `docs/mockup.html`: the target look.
 - `AGENTS.md`: the rules for agents. `CHANGES.md`: one entry per unit.
 

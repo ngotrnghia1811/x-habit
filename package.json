@@ -1,0 +1,20 @@
+{
+  "name": "x-habit",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @x-habit/app dev",
+    "build": "pnpm --filter @x-habit/app build",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "check:app": "node scripts/check-app.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.5.1",
+    "playwright": "1.61.0",
+    "typescript": "^7.0.2"
+  }
+}

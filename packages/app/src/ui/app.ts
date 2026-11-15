@@ -1,0 +1,399 @@
+import { LOCAL, type Store } from "../data/actions"
+import { derive, type Derived } from "../data/derive"
+import { snapshot } from "../data/doc"
+import { fmt, signed } from "../data/format"
+import { saveClosedGroups, loadClosedGroups } from "../data/prefs"
+import type { TaskState } from "../data/types"
+import { askOk } from "./ask-dialog"
+import { wireDrag } from "./drag"
+import { editSheet } from "./edit-sheet"
+import { ic } from "./icons"
+import { mainTab } from "./main-tab"
+import { rowMenu, wireRowMenu } from "./row-menu"
+import { settingTab } from "./setting-tab"
+import { tasksTab } from "./tasks-tab"
+import type { Look } from "./theme"
+import { fly, Toast } from "./toast"
+import type { TabName, UiState, ViewData } from "./view-state"
+
+// The screen: the tabs, the view of the current tab and the overlays (row
+// menu, edit sheet). One delegated click handler reads data-act.
+
+const TABS: [TabName, string, string][] = [
+  ["main", "home", "Main"],
+  ["tasks", "tasks", "Tasks"],
+  ["stats", "stats", "Stats"],
+  ["setting", "set", "Setting"],
+]
+
+const STATE_DONE: Record<TaskState, string> = { active: "restored", hidden: "hidden", archived: "archived", deleted: "deleted" }
+
+export class App {
+  private readonly ui: UiState = {
+    tab: "main",
+    tag: "all",
+    filter: "active",
+    editId: null,
+    menu: null,
+    closed: loadClosedGroups(),
+    focusName: false,
+    lastPct: null,
+  }
+  private readonly tabs = document.createElement("nav")
+  private readonly view = document.createElement("main")
+  private readonly ovl = document.createElement("div")
+  private readonly toast: Toast
+  private d!: Derived
+  private lastScale: number | null = null
+  private pointerDown = false
+  private renderTimer: ReturnType<typeof setTimeout> | undefined
+  private readonly menuWire: { takeSuppress: () => boolean }
+  private readonly dragWire: { takeSuppress: () => boolean }
+
+  constructor(
+    private readonly root: HTMLElement,
+    private readonly store: Store,
+    private readonly look: Look,
+  ) {
+    this.tabs.className = "tabs"
+    this.tabs.setAttribute("aria-label", "Tabs")
+    this.view.className = "view"
+    this.ovl.className = "ovl"
+    root.append(this.tabs, this.view, this.ovl)
+    this.toast = new Toast(() => this.undo())
+    root.addEventListener("click", (e) => this.onClick(e))
+    root.addEventListener("change", (e) => this.onChange(e))
+    root.addEventListener("keydown", (e) => this.onFieldKey(e))
+    document.addEventListener("keydown", (e) => this.onKey(e))
+    document.addEventListener("pointerdown", () => (this.pointerDown = true), true)
+    document.addEventListener("pointerup", () => (this.pointerDown = false), true)
+    document.addEventListener("pointercancel", () => (this.pointerDown = false), true)
+    this.menuWire = wireRowMenu(this.view, (id, x, y) => {
+      this.ui.menu = { id, x, y }
+      this.render()
+    })
+    this.dragWire = wireDrag(this.view, (id, targetId, place) => {
+      const name = this.store.task(id)?.name ?? "Task"
+      if (this.store.moveTask(id, targetId, place)) {
+        const target = this.store.task(targetId)?.name ?? ""
+        this.refresh(place === "inside" ? `${name} moved into ${target}` : `${name} moved`, true)
+      } else {
+        this.refresh(`${name} cannot go inside itself`)
+      }
+    })
+    // Changes from another origin (the saved data, later the hub) redraw too.
+    store.doc.on("afterTransaction", (tr) => {
+      if (tr.origin !== LOCAL) this.refresh()
+    })
+    this.refresh()
+  }
+
+  // ---- drawing ----
+
+  private data(): ViewData {
+    const s = snapshot(this.store.doc)
+    this.d = derive(s, Date.now())
+    if (this.ui.editId && !this.d.byId.has(this.ui.editId)) this.ui.editId = null
+    if (this.ui.menu && !this.d.byId.has(this.ui.menu.id)) this.ui.menu = null
+    return { s, d: this.d, ui: this.ui, canUndo: this.store.history.canUndo, canRedo: this.store.history.canRedo }
+  }
+
+  render(): void {
+    clearTimeout(this.renderTimer)
+    this.renderTimer = undefined
+    const v = this.data()
+    this.tabs.innerHTML = TABS.map(
+      ([k, icon, label]) =>
+        `<button class="tab${k === "setting" ? " end" : ""}" data-act="tab" data-v="${k}" data-testid="tab-${k}" ${this.ui.tab === k ? 'aria-current="page"' : ""}>${ic(icon, 22)}<span>${label}</span></button>`,
+    ).join("")
+    const scroll = this.view.scrollTop
+    let pct: number | null = null
+    if (this.ui.tab === "main") {
+      const m = mainTab(v)
+      this.view.innerHTML = m.html
+      pct = m.pct
+    } else if (this.ui.tab === "tasks") this.view.innerHTML = tasksTab(v)
+    else if (this.ui.tab === "stats") this.view.innerHTML = `<h2 class="vh">Stats</h2><div class="list"><p class="empty">Stats come in a later build.</p></div>`
+    else this.view.innerHTML = settingTab(v, this.look.theme, this.look.uiScale)
+    this.view.scrollTop = scroll
+    const sheetScroll = this.ovl.querySelector(".sheet")?.scrollTop ?? 0
+    this.ovl.innerHTML = rowMenu(v) + editSheet(v)
+    const sheet = this.ovl.querySelector(".sheet")
+    if (sheet) sheet.scrollTop = sheetScroll
+    if (pct !== null) {
+      this.ui.lastPct = pct
+      const fill = this.view.querySelector<HTMLElement>(".fill")
+      // WHY two frames: the bar first paints at the old width, then it grows.
+      if (fill) requestAnimationFrame(() => requestAnimationFrame(() => (fill.style.width = `${fill.dataset["to"] ?? 0}%`)))
+    }
+    if (this.ui.focusName) {
+      this.ui.focusName = false
+      const name = this.ovl.querySelector<HTMLInputElement>('[data-f="name"]')
+      name?.focus()
+      name?.select()
+    }
+  }
+
+  // Redraws, and shows the message with the bar zoom note when the scale changed.
+  private refresh(message?: string, withUndo = false): void {
+    this.render()
+    const scale = this.d.scale
+    let zoom: string | null = null
+    if (this.lastScale !== null && scale !== this.lastScale) {
+      zoom = `Bar zoomed ${scale > this.lastScale ? "out" : "in"}: 0 to ${fmt(scale)}`
+    }
+    this.lastScale = scale
+    const text = message ? (zoom ? `${message} \u00b7 ${zoom}` : message) : zoom
+    if (text) this.toast.show(text, withUndo && Boolean(message))
+  }
+
+  // After a field change: wait until the click that moved the focus ends,
+  // because a redraw under the pointer would lose that click.
+  private refreshSoon(): void {
+    const run = (): void => {
+      if (this.pointerDown) {
+        document.addEventListener("pointerup", () => setTimeout(run, 0), { once: true })
+        return
+      }
+      this.refresh()
+    }
+    clearTimeout(this.renderTimer)
+    this.renderTimer = setTimeout(run, 0)
+  }
+
+  // ---- actions ----
+
+  private undo(): void {
+    const step = this.store.undo()
+    if (step) this.refresh(`Undone: ${step.label}`)
+  }
+
+  private redo(): void {
+    const step = this.store.redo()
+    if (step) this.refresh(`Redone: ${step.label}`)
+  }
+
+  private setState(id: string, state: TaskState): void {
+    const name = this.store.task(id)?.name ?? "Task"
+    if (this.store.setState(id, state)) this.refresh(`${name}: ${STATE_DONE[state]}`, true)
+    else this.render()
+  }
+
+  private startRound(): void {
+    const r = this.store.newRound()
+    this.ui.tab = "main"
+    this.refresh(`Round ${r.number} started. The bar starts again at 0.`, true)
+  }
+
+  private async askNewRound(): Promise<void> {
+    const n = this.d.round?.number ?? 1
+    const ok = await askOk(`Start round ${n + 1}? Round ${n} ends at ${fmt(this.d.total)} points.`, `Start round ${n + 1}`)
+    if (ok) this.startRound()
+  }
+
+  private addTask(parentId: string | null): void {
+    const t = this.store.addTask(parentId)
+    if (parentId) this.ui.closed.delete(parentId)
+    saveClosedGroups(this.ui.closed)
+    this.ui.filter = "active"
+    this.ui.editId = t.id
+    this.ui.focusName = true
+    this.refresh()
+  }
+
+  private onClick(e: MouseEvent): void {
+    const target = e.target as Element
+    if (this.menuWire.takeSuppress() || this.dragWire.takeSuppress()) {
+      e.preventDefault()
+      return
+    }
+    const a = target.closest<HTMLElement>("[data-act]")
+    if (this.ui.menu && !target.closest(".menu")) {
+      this.ui.menu = null
+      if (!a || a.dataset["act"] === "tap" || a.dataset["act"] === "toggle") {
+        this.render()
+        return
+      }
+    }
+    if (!a) return
+    const act = a.dataset["act"] ?? ""
+    const v = a.dataset["v"] ?? ""
+    const id = a.dataset["id"] ?? a.closest<HTMLElement>("[data-id]")?.dataset["id"] ?? ""
+    const edit = this.ui.editId ? this.store.task(this.ui.editId) : undefined
+    switch (act) {
+      case "tab":
+        this.ui.tab = v as TabName
+        this.ui.menu = null
+        this.render()
+        this.view.scrollTop = 0
+        return
+      case "tap": {
+        const t = this.store.task(id)
+        if (!t || t.value === null) return
+        fly(a, signed(t.value), t.value < 0)
+        this.store.tap(id)
+        this.refresh(`${signed(t.value)} ${t.name}`, true)
+        return
+      }
+      case "toggle":
+        if (this.ui.closed.has(id)) this.ui.closed.delete(id)
+        else this.ui.closed.add(id)
+        saveClosedGroups(this.ui.closed)
+        this.render()
+        return
+      case "undo":
+        return this.undo()
+      case "redo":
+        return this.redo()
+      case "tag":
+        this.ui.tag = this.ui.tag === v ? "all" : v
+        this.render()
+        return
+      case "filter":
+        this.ui.filter = v as TaskState
+        this.render()
+        return
+      case "newround-now":
+        return this.startRound()
+      case "newround":
+        void this.askNewRound()
+        return
+      case "m-edit":
+        this.ui.editId = this.ui.menu?.id ?? id
+        this.ui.menu = null
+        this.render()
+        return
+      case "m-state": {
+        const mid = this.ui.menu?.id
+        this.ui.menu = null
+        if (mid) this.setState(mid, v as TaskState)
+        return
+      }
+      case "edit":
+        this.ui.editId = id
+        this.render()
+        return
+      case "close":
+        this.ui.editId = null
+        this.render()
+        return
+      case "scrim":
+        if (target === a) {
+          this.ui.editId = null
+          this.render()
+        }
+        return
+      case "addtask":
+        return this.addTask(null)
+      case "addsub":
+        if (edit) this.addTask(edit.id)
+        return
+      case "zoom":
+        this.store.setBarZoom(!snapshot(this.store.doc).settings.barZoom)
+        this.refresh()
+        return
+      case "theme":
+        this.look.setTheme(v === "light" || v === "dark" ? v : "system")
+        this.render()
+        return
+      case "scale":
+        this.look.setUiScale(this.look.uiScale + Number(v) / 10)
+        this.render()
+        return
+    }
+    if (!edit) return
+    // The fields of the edit sheet.
+    switch (act) {
+      case "sign": {
+        const size = Math.abs(edit.value ?? 10) || 10
+        this.store.editTask(edit.id, { value: v === "0" ? null : v === "1" ? size : -size })
+        break
+      }
+      case "quick":
+        this.store.editTask(edit.id, { value: (edit.value !== null && edit.value < 0 ? -1 : 1) * Number(v) })
+        break
+      case "icon":
+        this.store.editTask(edit.id, { icon: v })
+        break
+      case "color":
+        this.store.editTask(edit.id, { color: v })
+        break
+      case "addtag":
+        this.store.addTag(edit.id, v)
+        break
+      case "rmtag":
+        this.store.removeTag(edit.id, v)
+        break
+      case "state":
+        this.ui.editId = null
+        return this.setState(edit.id, v as TaskState)
+      default:
+        return
+    }
+    this.refresh()
+  }
+
+  private onChange(e: Event): void {
+    const el = e.target as HTMLInputElement | HTMLSelectElement
+    const f = el.dataset["f"]
+    const edit = this.ui.editId ? this.store.task(this.ui.editId) : undefined
+    const whole = (text: string): number => parseInt(text.replace(/[^\d]/g, ""), 10)
+    if (f === "goal-round") {
+      const goal = whole(el.value)
+      if (goal >= 100) {
+        this.store.setGoal(goal)
+        this.refresh(`Goal per round: ${fmt(goal)}`, true)
+      } else {
+        el.value = String(this.d.goal)
+        this.toast.show("The goal must be 100 or more.", false)
+      }
+      return
+    }
+    if (!edit) return
+    if (f === "name") {
+      const name = el.value.trim()
+      if (name) this.store.editTask(edit.id, { name })
+    } else if (f === "value" && edit.value !== null) {
+      const n = whole(el.value)
+      if (n > 0) this.store.editTask(edit.id, { value: edit.value < 0 ? -n : n })
+    } else if (f === "goal") {
+      const n = whole(el.value)
+      this.store.editTask(edit.id, { goal: n > 0 ? n : null })
+    } else if (f === "parent") {
+      const parentId = el.value || null
+      if (!this.store.setParent(edit.id, parentId)) this.toast.show(`${edit.name} cannot go inside itself`, false)
+    } else return
+    this.refreshSoon()
+  }
+
+  // Enter in a field: a new tag is added, any other field is done.
+  private onFieldKey(e: KeyboardEvent): void {
+    const el = e.target as HTMLInputElement
+    if (e.key !== "Enter" || !el.matches?.("input")) return
+    e.preventDefault()
+    if (el.dataset["f"] === "newtag") {
+      const tag = el.value.trim()
+      if (tag && this.ui.editId) this.store.addTag(this.ui.editId, tag)
+      this.refresh()
+      this.ovl.querySelector<HTMLInputElement>('[data-f="newtag"]')?.focus()
+      return
+    }
+    el.blur()
+  }
+
+  private onKey(e: KeyboardEvent): void {
+    if (e.key === "Escape" && (this.ui.menu || this.ui.editId) && !document.querySelector("dialog[open]")) {
+      this.ui.menu = null
+      this.ui.editId = null
+      this.render()
+      return
+    }
+    // Cmd+Z and Shift+Cmd+Z, but not while a text field has the focus.
+    if (!e.metaKey || e.key.toLowerCase() !== "z") return
+    const t = e.target as Element
+    if (t.matches?.("input,select,textarea,[contenteditable]") || document.querySelector("dialog[open]")) return
+    e.preventDefault()
+    if (e.shiftKey) this.redo()
+    else this.undo()
+  }
+}

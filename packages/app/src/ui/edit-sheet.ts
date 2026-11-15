@@ -1,0 +1,81 @@
+import { subtreeIds } from "../data/derive"
+import { COLORS, TASK_ICONS } from "../data/palette"
+import type { Task, TaskState } from "../data/types"
+import { esc, ic } from "./icons"
+import type { ViewData } from "./view-state"
+
+// The edit sheet of a task: a bottom sheet on a narrow window, a panel at the
+// right on a wide window (README.md, Tasks tab, Edit sheet fields).
+
+const QUICK = [5, 10, 20, 50, 100]
+
+function depthOf(v: ViewData, t: Task): number {
+  let n = 0
+  let at = t.parentId ? v.d.byId.get(t.parentId) : undefined
+  while (at && n < 20) {
+    n++
+    at = at.parentId ? v.d.byId.get(at.parentId) : undefined
+  }
+  return n
+}
+
+// Hide, Archive and Delete. The button of the current state becomes Restore.
+function stateButtons(t: Task): string {
+  const b = (st: TaskState, icon: string, label: string, cls = ""): string => {
+    const restore = t.state === st
+    return `<button class="${cls}" data-act="state" data-v="${restore ? "active" : st}">${ic(restore ? "restore" : icon, 18)} ${restore ? "Restore" : label}</button>`
+  }
+  return `<div class="acts">${b("hidden", "hide", "Hide")}${b("archived", "archive", "Archive")}${b("deleted", "trash", "Delete", "dz")}</div>`
+}
+
+export function editSheet(v: ViewData): string {
+  const t = v.ui.editId ? v.d.byId.get(v.ui.editId) : undefined
+  if (!t) return ""
+  const has = t.value !== null
+  const bad = has && (t.value ?? 0) < 0
+  const inside = subtreeIds(v.s.tasks, t.id)
+  const own = new Set(t.tags)
+  const inherited = (v.d.info.get(t.id)?.tags ?? []).filter((x) => !own.has(x))
+  const tagColor = (name: string): string => v.s.tags[name] ?? "#666"
+  const ownChips = t.tags
+    .map(
+      (x) =>
+        `<span class="chip tagc" style="--tc:${tagColor(x)}"><i></i>${esc(x)}<button data-act="rmtag" data-v="${esc(x)}" aria-label="Remove tag ${esc(x)}">${ic("x", 13)}</button></span>`,
+    )
+    .join("")
+  const fromGroups = inherited
+    .map((x) => `<span class="chip tagc inh" style="--tc:${tagColor(x)}" title="From a group"><i></i>${esc(x)}</span>`)
+    .join("")
+  const others = Object.keys(v.s.tags)
+    .filter((x) => !own.has(x) && !inherited.includes(x))
+    .map((x) => `<button class="chip ghost" data-act="addtag" data-v="${esc(x)}">+ ${esc(x)}</button>`)
+    .join("")
+  // The groups that the task can go into, in tree order: not the task, not
+  // a task inside it, not a deleted task.
+  const ordered: Task[] = []
+  const walk = (parentId: string | null): void => {
+    for (const o of v.d.kids.get(parentId) ?? []) {
+      if (inside.has(o.id)) continue
+      if (o.state !== "deleted") ordered.push(o)
+      walk(o.id)
+    }
+  }
+  walk(null)
+  const options = ordered
+    .map((o) => `<option value="${o.id}" ${t.parentId === o.id ? "selected" : ""}>${"\u00a0\u00a0".repeat(depthOf(v, o))}${esc(o.name)}</option>`)
+    .join("")
+
+  return `<div class="scrim" data-act="scrim"><div class="sheet" role="dialog" aria-label="Edit ${esc(t.name)}" data-testid="sheet" style="--c:${t.color}">
+<div class="shd"><span class="ico">${ic(t.icon, 18)}</span><h3 data-testid="sheet-title">Edit: ${esc(t.name)}</h3><button class="ib" data-act="close" aria-label="Close">${ic("x")}</button></div>
+<div class="fld"><label for="f-name">Name</label><input id="f-name" class="inp" data-f="name" value="${esc(t.name)}" autocomplete="off"></div>
+<div class="fld"><label>Each tap adds</label><div class="vrow"><span class="seg" role="group" aria-label="Kind of value"><button class="p" data-act="sign" data-v="1" aria-pressed="${has && !bad}">+ Good</button><button class="n" data-act="sign" data-v="-1" aria-pressed="${bad}">\u2212 Bad</button><button data-act="sign" data-v="0" aria-pressed="${!has}">No value</button></span>${has ? `<input class="inp num" data-f="value" inputmode="numeric" aria-label="Value" value="${Math.abs(t.value ?? 0)}">` : ""}</div>${has ? `<div class="quick">${QUICK.map((q) => `<button data-act="quick" data-v="${q}">${q}</button>`).join("")}</div>` : ""}</div>
+<div class="fld"><label for="f-goal">Goal this round</label><div class="vrow"><input id="f-goal" class="inp num wide" data-f="goal" inputmode="numeric" placeholder="none" value="${t.goal ?? ""}"><span class="mu sm">A thin bar under the row shows the points of this round toward it.</span></div></div>
+<div class="fld"><label>Icon</label><div class="icgrid">${TASK_ICONS.map((k) => `<button data-act="icon" data-v="${k}" aria-pressed="${t.icon === k}" aria-label="Icon ${k}">${ic(k, 18)}</button>`).join("")}</div></div>
+<div class="fld"><label>Color</label><div class="sw">${COLORS.map((k) => `<button data-act="color" data-v="${k}" style="background:${k}" aria-pressed="${t.color === k}" aria-label="Color ${k}"></button>`).join("")}</div></div>
+<div class="fld"><label for="f-tag">Tags</label><div class="chips wrap">${ownChips}${fromGroups}${others}</div><input id="f-tag" class="inp sm" data-f="newtag" placeholder="New tag, then Enter" autocomplete="off" enterkeyhint="done"></div>
+<div class="fld"><label for="f-parent">Inside</label><select id="f-parent" class="inp" data-f="parent"><option value="">Top level</option>${options}</select></div>
+<button class="btn ghost wide" data-act="addsub">${ic("plus", 18)} Add an item inside</button>
+${stateButtons(t)}
+<p class="hint">Hide: off Main for now. Archive: a finished habit. Delete: off every list. All three keep the points.</p>
+</div></div>`
+}
