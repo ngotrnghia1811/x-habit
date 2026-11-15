@@ -13,9 +13,9 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 | Unit | Content | State |
 |---|---|---|
 | P3 | Main, Tasks and Setting tabs, data on this device, Undo and Redo, click log data | done |
-| P4 | Hub, sync, Android install | built, waits for the check of aki-main |
-| P5 | Stats tab and the click log view | later |
-| P6 | Mac app and install script | later |
+| P4 | Hub, sync, Android install | checked and committed, phone confirmed working (Q-A 6.1) |
+| P5 | Stats, Calendar and the click log view | later, mockup first (Q-A 7.3) |
+| P6 | Mac app and install script | checked, waits for the install of aki-main |
 
 ## Words
 
@@ -74,7 +74,8 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - Undo and Redo work on taps, deleted taps, Hide, Archive, Delete, Restore, edits, moves and New round (Q-A 3.7).
 - Each device has its own history of the last 100 steps. It clears when the app restarts.
 - The Mac keys are Cmd+Z and Shift+Cmd+Z. They do nothing while a text field has the focus.
-- Undo of a tap does not erase it. The tap gets the mark "undone" and stops counting. The click log keeps it with a line through it.
+- Undo of a tap does not erase it. The tap gets the mark "undone" and stops counting.
+- Keep original log rows unchanged. Append separate Undo and Redo rows. Do not strike through taps (Q-A 7.2).
 
 ### Tasks tab
 
@@ -106,6 +107,12 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - Tab switches, filters and opening a group leave no row.
 - Unit P3 saves the log. Unit P5 shows it in Stats.
 
+### Calendar tab
+
+- Build with Stats in P5, after mockup approval (Q-A 7.3).
+- Show a month grid with daily net points, green/red colors and streak flames.
+- Select a day to see its taps.
+
 ### Setting tab
 
 - Goal per round, a number, 10,000 by default. A change applies to the current round (Q-A 1.8, Q-A 2.5).
@@ -121,6 +128,8 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - Tabs: Main, Tasks, Stats, Setting (Q-A 1.8, Q-A 2.1).
   - On a narrow window (the phone) the tabs sit at the bottom, where the thumb reaches.
   - On a wide window (the Mac) they sit at the top. Setting sits at the right end.
+  - P5 adds Calendar between Tasks and Stats (Q-A 7.3).
+  - P8 replaces the Setting tab with a cog window (Q-A 5.5).
 - Tap targets are at least 44 px, or 40 px for the value buttons inside a 48 px row.
 - Look: the colors, icons and spacing of `docs/mockup.html`. Text has high contrast. Every task has a color and an icon (Q-A 2.1).
 
@@ -193,14 +202,43 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - `scripts/install-hub-service.sh --uninstall`: stop the service and remove the plist. The data folder stays.
 - After a code change, run the install again. It builds the app and starts the new hub.
 
+## Mac app
+
+- The Electron app loads its own web files at `x-habit://app/` (Q-A 6.4).
+  - It opens without a hub and keeps taps in IndexedDB.
+  - It syncs through `ws://127.0.0.1:17037/sync/x-habit` with the existing hub service.
+  - It does not start a hub or need a certificate.
+  - The Setting tab shows Synced when the hub runs, or Offline when it stops.
+- Run `pnpm install-mac` on this arm64 MacBook to install `/Applications/x-habit.app` (Q-A 6.4).
+  - It builds the last commit, not uncommitted files, in a temporary clone.
+  - It keeps the old app as `/Applications/x-habit.app.previous`.
+  - A failed final move restores the old app.
+  - It leaves app data and hub data unchanged.
+  - Options:
+    - `--dest <folder>`: install into another folder, for example a temporary test folder.
+    - `--restart`: quit the target app and start the new app without focus, with `open -g`.
+    - `--help`: print the use and options, then exit.
+  - Without `--restart`, it opens nothing. If the target app runs, it skips the install and exits 1.
+- For the first start, right-click `/Applications/x-habit.app` in Finder, then select Open (Q-A 6.4).
+  - There is no code signing. macOS can ask for confirmation.
+  - App data lives in `~/Library/Application Support/x-habit`, including IndexedDB and device preferences.
+  - The hub keeps its separate copy in the `hub` subfolder.
+  - Cmd+Z and Shift+Cmd+Z use the app history, not native text undo.
+  - Cmd+Q quits. Closing the last window quits too. Background notifications come in P10.
+
 ## Development
 
 1. Run `pnpm install` in this folder.
 2. Run `pnpm dev` to start the app on this Mac. Vite prints the address.
-3. Run `pnpm build` to build it into `packages/app/dist`.
+3. Run `pnpm build` to build `packages/app/dist` and the desktop main process and preload.
 4. Run `pnpm hub` to build the app and start the hub in the foreground. Stop the background service first, because both use ports 17037 and 17038.
 5. Run `pnpm cert` to make the certificate.
 - The variables `X_HABIT_HTTP_PORT`, `X_HABIT_HTTPS_PORT` and `X_HABIT_DATA_DIR` change the ports and the data folder of the hub.
+- Desktop check switches:
+  - `X_HABIT_USER_DATA_DIR`: replace the Electron profile folder with a temporary folder.
+  - `X_HABIT_HTTP_PORT`: replace the local hub port. The main process passes it to the sandbox.
+  - `X_HABIT_BACKGROUND=1`: keep the check window inactive, with no Dock icon and no timer throttling.
+  - `--no-focus`: show only the first window without focus. The installer uses it with `open -g`.
 
 ## Checks
 
@@ -221,6 +259,15 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - It checks the refusal of a wrong room and of a foreign page, the setup page, the certificate or the `pnpm cert` hint, the manifest icons, and the service worker in Chromium.
   - It stops the hub instead of `setOffline`, because Playwright WebKit cannot go offline with a service worker.
   - It uses the same row format as `pnpm check:app`. Screenshots are `check-logs/sync-<browser>-<step>.png`.
+- `pnpm check:desktop`: builds the working tree and drives Electron with Playwright `_electron` (Q-A 6.4).
+  - It uses a temporary app profile and hub data folder. It never touches the real data.
+  - The test hub uses HTTP 17097. Port 17098 is reserved for HTTPS, which stays off in this check.
+  - It checks Main, a +20 tap, Cmd+Z, Shift+Cmd+Z, the native Undo menu, and the window theme.
+  - It checks Synced, a second Chromium client, and an offline restart with the saved total.
+  - It fails on page errors or unexpected console errors. Failed sockets after the hub stops are expected.
+  - It watches focus with `lsappinfo`. The Electron window stays inactive and Chromium runs headless.
+  - It uses the same result rows. SKIP is not a pass.
+  - Screenshots are `check-logs/desktop-<step>.png`. Playwright traces are `check-logs/desktop-*-trace.zip`.
 - Run a check from an agent shell through `scripts/dev/cleanenv.sh`, for example `scripts/dev/cleanenv.sh pnpm test`.
 - pnpm 12 refuses `pnpm -s typecheck`. Write `pnpm -s run typecheck`, or leave out `-s`.
 
@@ -245,6 +292,14 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - `src/setup-page.ts`: the Android setup page. `src/tls.ts`, `src/make-cert.ts`: the certificate.
   - `src/static-files.ts`, `src/config.ts`, `src/paths.ts`, `src/data-dir.ts`: files, ports and folders.
   - `tests/`: the Vitest unit tests.
+- `packages/desktop`: the Electron shell, copied and adapted from x-pdf (Q-A 6.4).
+  - `src/main/`: the window, secure app protocol, menu, local hub address, paths, theme color, and no-focus check mode.
+  - `src/preload/preload.ts`: the narrow bridge for the hub address, window color, and menu commands.
+  - `build-resources/icon.png`: the three-bar app icon, generated from the web icon drawing.
+  - `tests/`: the shell rules and installer tests, including backup and rollback.
+- `scripts/install-mac.mjs`: build HEAD and install the unsigned Mac app, with one backup.
+- `scripts/check-desktop.mjs`: the isolated Electron and Chromium check.
+- `scripts/make-desktop-icon.ts`: draw the desktop icon without an image library.
 - `scripts/check-app.mjs`: the Playwright check of the app. `scripts/check-sync.mjs`: the Playwright check of the hub and the sync.
 - `scripts/install-hub-service.sh` and `scripts/com.x-habit.hub.plist.template`: the background service.
 - `scripts/dev/cleanenv.sh`: runs a command with a clean environment and a temp folder.

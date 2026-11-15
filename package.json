@@ -7,13 +7,15 @@
   },
   "scripts": {
     "dev": "pnpm --filter @x-habit/app dev",
-    "build": "pnpm --filter @x-habit/app build",
+    "build": "pnpm --filter @x-habit/app build && pnpm --filter @x-habit/desktop build",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r run test",
     "check:app": "node scripts/check-app.mjs",
     "hub": "pnpm --filter @x-habit/app build && node --import tsx packages/hub/src/server.ts",
     "cert": "node --import tsx packages/hub/src/make-cert.ts",
-    "check:sync": "node scripts/check-sync.mjs"
+    "check:sync": "node scripts/check-sync.mjs",
+    "check:desktop": "node --import tsx scripts/check-desktop.mjs",
+    "install-mac": "node scripts/install-mac.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.5.1",

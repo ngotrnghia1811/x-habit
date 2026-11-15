@@ -1,0 +1,220 @@
+#!/usr/bin/env node
+// Adapted from x-pdf scripts/check-desktop.mjs (Q-A 6.4).
+// The working tree runs with a temp profile and hub, never the live app data.
+import { execFile, execFileSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { createRequire } from "node:module"
+import net from "node:net"
+import os from "node:os"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
+import { _electron, chromium } from "playwright"
+import { startHubServer } from "../packages/hub/src/hub-server.ts"
+import { deviceName } from "../packages/app/src/data/prefs.ts"
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const DESKTOP = path.join(ROOT, "packages", "desktop")
+const LOG_DIR = path.join(ROOT, "check-logs")
+const HTTP_PORT = 17097
+const HTTPS_PORT = 17098
+const BASE = `http://127.0.0.1:${HTTP_PORT}`
+const tmp = mkdtempSync(path.join(process.env.X_HABIT_TMP_DIR || os.tmpdir(), "x-habit-desktop-"))
+const failures = []
+const skips = []
+const errors = []
+const pages = []
+const appPids = new Set()
+const focusSamples = []
+let hub
+let desktop
+let browser
+let watching = false
+let focusWatch
+let hubStopped = false
+
+function report(status, name, detail = "") {
+  console.log(`${status.padEnd(5)} ${name}${detail ? ` - ${detail}` : ""}`)
+  if (status === "FAIL") failures.push(name)
+  if (status === "SKIP") skips.push(name)
+}
+const expect = (value, name, detail = "") => report(value ? "PASS" : "FAIL", name, detail)
+const firstLine = (error) => error instanceof Error ? error.message.split("\n")[0] : String(error)
+
+function portIsFree(port) {
+  return new Promise((resolve) => {
+    const probe = net.createServer()
+    probe.once("error", () => resolve(false))
+    probe.listen(port, "0.0.0.0", () => probe.close(() => resolve(true)))
+  })
+}
+
+// WHY lsappinfo: it reads focus without a permission prompt or a focus change.
+const exec = promisify(execFile)
+async function watchFocus() {
+  watching = true
+  const tick = async () => {
+    try {
+      const asn = (await exec("lsappinfo", ["front"])).stdout.trim()
+      const info = (await exec("lsappinfo", ["info", "-only", "pid", asn])).stdout
+      const pid = Number(/"pid"=(\d+)/.exec(info)?.[1] ?? 0)
+      if (pid) focusSamples.push(pid)
+    } catch { /* A missing sample cannot prove the no-focus check. */ }
+    if (watching) focusWatch = setTimeout(tick, 150)
+  }
+  await tick()
+}
+
+function attachErrors(page, label) {
+  if (pages.includes(page)) return
+  pages.push(page)
+  page.on("pageerror", (error) => errors.push(`${label} page error: ${error.message}`))
+  page.on("console", (message) => {
+    if (message.type() !== "error") return
+    // WHY: a stopped hub reports a failed socket. This is expected network output.
+    if (hubStopped && /^WebSocket connection to 'ws:\/\/127\.0\.0\.1:17097\/sync\/x-habit' failed/.test(message.text())) return
+    errors.push(`${label} console error: ${message.text()}`)
+  })
+}
+
+async function startDesktop() {
+  const require = createRequire(path.join(DESKTOP, "package.json"))
+  desktop = await _electron.launch({
+    executablePath: require("electron"),
+    args: [DESKTOP],
+    cwd: ROOT,
+    env: { ...process.env, X_HABIT_USER_DATA_DIR: path.join(tmp, "app-data"), X_HABIT_HTTP_PORT: String(HTTP_PORT), X_HABIT_BACKGROUND: "1" },
+    timeout: 60_000,
+  })
+  appPids.add(desktop.process().pid)
+  desktop.context().on("page", (page) => attachErrors(page, "desktop"))
+  await desktop.context().tracing.start({ screenshots: true, snapshots: true })
+  const page = await desktop.firstWindow()
+  attachErrors(page, "desktop")
+  page.setDefaultTimeout(10_000)
+  await page.getByTestId("tab-main").waitFor()
+  return page
+}
+
+async function closeDesktop(trace) {
+  if (!desktop) return
+  await desktop.context().tracing.stop({ path: path.join(LOG_DIR, `desktop-${trace}.zip`) })
+  const app = desktop
+  desktop = null
+  await app.close()
+}
+
+const tab = (page, name) => page.getByTestId(`tab-${name}`).click()
+const shot = (page, step) => page.screenshot({ path: path.join(LOG_DIR, `desktop-${step}.png`) })
+async function waitTotal(page, total) {
+  await tab(page, "main")
+  await page.waitForFunction((value) => document.querySelector('[data-testid="total"]')?.textContent?.trim() === value, total)
+  return page.getByTestId("total").textContent()
+}
+async function sync(page, state) {
+  await tab(page, "setting")
+  await page.locator(`[data-testid="sync-state"][data-state="${state}"]`).waitFor()
+}
+
+try {
+  mkdirSync(LOG_DIR, { recursive: true })
+  for (const port of [HTTP_PORT, HTTPS_PORT]) if (!await portIsFree(port)) throw new Error(`Port ${port} is in use.`)
+  execFileSync("pnpm", ["-s", "run", "build"], { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] })
+  report("PASS", "build", "App and desktop build from the working tree.")
+  // WHY tls null: this local check needs no certificate and never opens .tls.
+  hub = await startHubServer({ httpPort: HTTP_PORT, httpsPort: HTTPS_PORT, dataDir: path.join(tmp, "hub"), staticDir: path.join(ROOT, "packages", "app", "dist"), tls: null })
+  report("PASS", "test hub", `HTTP ${HTTP_PORT}, HTTPS ${HTTPS_PORT} reserved and off, temp data`)
+  await watchFocus()
+  let page = await startDesktop()
+  expect(page.url() === "x-habit://app/" && await page.getByTestId("total").isVisible(), "opens Main at x-habit://app", page.url())
+  const security = await desktop.evaluate(({ BrowserWindow, app }) => {
+    const window = BrowserWindow.getAllWindows()[0]
+    const prefs = window.webContents.getLastWebPreferences()
+    return { isolated: prefs.contextIsolation, sandbox: prefs.sandbox, node: prefs.nodeIntegration, data: app.getPath("userData"), focused: window.isFocused() }
+  })
+  expect(security.isolated && security.sandbox && !security.node && security.data === path.join(tmp, "app-data") && !security.focused, "sandbox and isolated profile", JSON.stringify(security))
+  const device = deviceName(await page.evaluate(() => navigator.userAgent))
+  expect(device === "Mac", "desktop device name is Mac", device)
+  await shot(page, "main-empty")
+
+  await sync(page, "synced")
+  const line = await page.getByTestId("sync-row").locator("small").textContent()
+  expect(line.trim() === `Synced with 127.0.0.1:${HTTP_PORT}`, "Sync row shows Synced with the test hub", line.trim())
+  await shot(page, "setting-synced")
+  await tab(page, "tasks")
+  await page.locator('.th [data-act="addtask"]').click()
+  const field = page.locator('[data-f="name"]')
+  await field.fill("Push-ups")
+  await field.press("Enter")
+  const sheet = page.getByTestId("sheet")
+  await sheet.locator('[data-act="quick"][data-v="20"]').click()
+  await sheet.locator('[data-act="close"]').click()
+  await tab(page, "main")
+  await page.locator('.row[data-name="Push-ups"] .vb').click()
+  expect((await waitTotal(page, "20")).trim() === "20", "one +20 tap gives total 20")
+  await page.locator(".hd .tot").click()
+  await page.keyboard.press("Meta+z")
+  expect((await waitTotal(page, "0")).trim() === "0", "Cmd+Z undoes the tap")
+  await page.keyboard.press("Shift+Meta+z")
+  expect((await waitTotal(page, "20")).trim() === "20", "Shift+Cmd+Z redoes the tap")
+  await shot(page, "main-redo")
+
+  // Click the native menu without opening it on the user's screen.
+  await desktop.evaluate(({ Menu }) => {
+    const edit = Menu.getApplicationMenu().items.find((item) => item.label === "Edit")
+    const undo = edit.submenu.items.find((item) => item.label === "Undo")
+    undo.click()
+  })
+  expect((await waitTotal(page, "0")).trim() === "0", "native Undo menu reaches app history")
+  await desktop.evaluate(({ Menu }) => {
+    const edit = Menu.getApplicationMenu().items.find((item) => item.label === "Edit")
+    edit.submenu.items.find((item) => item.label === "Redo").click()
+  })
+  await waitTotal(page, "20")
+
+  // The preload follows the existing page theme, without changing the web UI.
+  await tab(page, "setting")
+  await page.locator('[data-act="theme"][data-v="dark"]').click()
+  await page.waitForFunction(() => document.documentElement.dataset.theme === "dark")
+  const color = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor())
+  expect(color.toLowerCase() === "#09090b", "window background follows the page theme", color)
+  await shot(page, "setting-dark")
+
+  browser = await chromium.launch({ headless: true })
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  const second = await context.newPage()
+  attachErrors(second, "chromium")
+  await second.goto(`${BASE}/index.html`)
+  expect((await waitTotal(second, "20")).trim() === "20", "second Chromium client sees total 20")
+  await shot(second, "chromium-synced")
+  await browser.close()
+  browser = null
+  await closeDesktop("online-trace")
+
+  hubStopped = true
+  await hub.close()
+  hub = null
+  page = await startDesktop()
+  expect((await waitTotal(page, "20")).trim() === "20", "opens offline with its saved total 20")
+  await sync(page, "offline")
+  report("PASS", "Sync row shows Offline with the hub stopped")
+  await shot(page, "setting-offline")
+  expect(errors.length === 0, "no page error and no unexpected console error", errors.join(" | "))
+  await closeDesktop("offline-trace")
+  expect(focusSamples.length > 0 && !focusSamples.some((pid) => appPids.has(pid)), "check never takes focus", `${focusSamples.length} samples, ${focusSamples.filter((pid) => appPids.has(pid)).length} test app hits`)
+} catch (error) {
+  report("FAIL", "the check could not finish", firstLine(error))
+  for (const page of pages) if (!page.isClosed()) await shot(page, "failure").catch(() => {})
+} finally {
+  watching = false
+  if (focusWatch) clearTimeout(focusWatch)
+  if (browser) await browser.close().catch(() => {})
+  if (desktop) await closeDesktop("failure-trace").catch(() => desktop?.process().kill("SIGKILL"))
+  if (hub) await hub.close().catch(() => {})
+  rmSync(tmp, { recursive: true, force: true })
+}
+
+if (failures.length + skips.length > 0) {
+  console.log(`FAIL: ${failures.length + skips.length} step(s) failed: ${[...failures, ...skips].join("; ")}`)
+  process.exitCode = 1
+} else console.log("PASS")

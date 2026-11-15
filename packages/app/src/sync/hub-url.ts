@@ -11,15 +11,25 @@ interface PageLocation {
   search: string
 }
 
+declare global {
+  interface Window {
+    readonly xHabitDesktop?: { readonly hubHost: string }
+  }
+}
+
 // The sync URL of the hub, or null when sync is off.
 // - A production build syncs with the hub that served the page: ws: on
 //   http, wss: on https.
 // - WHY off in the Vite dev server: its origin is no hub.
 // - WHY "?hub=off": check:app serves the build from its own server, which
 //   has no sync socket.
-// - Another scheme (the Mac app of unit P6) has no hub URL yet.
+// - The Mac app uses the local hub, even with no Wi-Fi (Q-A 6.4).
 export function hubUrl(location: PageLocation, production: boolean): string | null {
   if (new URLSearchParams(location.search).get("hub") === "off" || !production) return null
+  if (location.protocol === "x-habit:" && location.host === "app") {
+    const host = typeof window === "undefined" ? undefined : window.xHabitDesktop?.hubHost
+    return `ws://${host ?? "127.0.0.1:17037"}/sync`
+  }
   if (location.protocol === "https:") return `wss://${location.host}/sync`
   if (location.protocol === "http:") return `ws://${location.host}/sync`
   return null

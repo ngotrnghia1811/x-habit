@@ -2,6 +2,23 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-15 Unit P6 Mac app
+
+- Add the sandboxed Electron app at `x-habit://app/`, adapted from x-pdf (Q-A 6.4).
+  - Bundle the web app. Keep offline data and sync through the existing local hub.
+  - Support Mac Undo and Redo, native menus, and theme-matched windows.
+  - Quit when the last window closes. Background work comes in P10.
+- Add `pnpm install-mac`. Build committed HEAD and keep one previous app (Q-A 6.4).
+  - Stage the new bundle. Restore the previous app if the final move fails.
+  - Open nothing by default. Use an inactive window with `--restart`.
+- Add isolated desktop checks on ports 17097 and 17098, with screenshots and focus checks.
+  - Main verification passed all seven scripted card checks through `unit_check`.
+  - Inspect Main, light and dark Settings, Synced and Offline screenshots.
+  - Real installation follows this commit. First unsigned launch remains unverified.
+- Confirm phone installation works, reported by the user (Q-A 6.1).
+- Keep original log rows unchanged and append separate Undo and Redo rows (Q-A 7.2).
+- Schedule Calendar with P5: month points, streak flames and selected-day taps. Mockup first (Q-A 7.3).
+
 ## 2026-11-15 Unit P4 hub, sync and phone setup (53f1410)
 
 - Hub in packages/hub, copied from the x-pdf hub. One room "x-habit". HTTP on 17037, HTTPS on 17038 with the mkcert certificate (Q-A 4.4, Q-A 5.2).

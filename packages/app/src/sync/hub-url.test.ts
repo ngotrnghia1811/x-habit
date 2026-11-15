@@ -12,10 +12,16 @@ describe("hub URL", () => {
     expect(hubUrl(at("http://127.0.0.1:17037/index.html"), true)).toBe("ws://127.0.0.1:17037/sync")
   })
 
+  it("uses the local hub in the Mac app", () => {
+    expect(hubUrl(at("x-habit://app/"), true)).toBe("ws://127.0.0.1:17037/sync")
+    expect(hubUrl(at("x-habit://app/?hub=off"), true)).toBeNull()
+    expect(hubUrl(at("x-habit://other/"), true)).toBeNull()
+  })
+
   it("is off in the dev server, with ?hub=off, and on another scheme", () => {
     expect(hubUrl(at("http://localhost:5173/"), false)).toBeNull()
     expect(hubUrl(at("http://127.0.0.1:51000/?hub=off"), true)).toBeNull()
-    expect(hubUrl(at("x-habit://app/index.html"), true)).toBeNull()
+    expect(hubUrl(at("file:///index.html"), true)).toBeNull()
   })
 })
 

@@ -1,0 +1,32 @@
+{
+  "name": "@x-habit/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Habit tracker for one user",
+  "author": "you",
+  "type": "module",
+  "main": "dist/main/index.mjs",
+  "scripts": {
+    "build": "node --import tsx ../../scripts/make-desktop-icon.ts && vite build --config vite.main.config.ts && vite build --config vite.preload.config.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "electron": "^44.4.3",
+    "electron-builder": "^26.15.3",
+    "vite": "^8.3.6",
+    "vitest": "^5.1.0"
+  },
+  "build": {
+    "appId": "com.x-habit.app",
+    "productName": "x-habit",
+    "directories": { "output": "release", "buildResources": "build-resources" },
+    "files": ["dist/**/*", "package.json"],
+    "extraResources": [{ "from": "../app/dist", "to": "app" }],
+    "mac": {
+      "target": [{ "target": "dir", "arch": ["arm64"] }],
+      "identity": null,
+      "icon": "build-resources/icon.png"
+    }
+  }
+}
