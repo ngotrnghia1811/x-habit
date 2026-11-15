@@ -15,7 +15,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 | P3 | Main, Tasks and Setting tabs, data on this device, Undo and Redo, click log data | done |
 | P4 | Hub, sync, Android install | checked and committed, phone confirmed working (Q-A 6.1) |
 | P5 | Stats, Calendar and the click log view | later, mockup first (Q-A 7.3) |
-| P6 | Mac app and install script | checked, waits for the install of aki-main |
+| P6 | Mac app and install script | checked, committed as 2e20ff2, installed |
 
 ## Words
 
