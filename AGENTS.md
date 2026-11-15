@@ -18,7 +18,7 @@
 - Keep all shared data in one Yjs document. Keep per-device choices (theme, UI scale, open groups) in localStorage.
 - Compute every total, subtotal, streak and bar from the taps. Never store a total.
 - Follow `docs/mockup.html`, layout A (List), for the look and the behavior (Q-A 3.2).
-- Put every user setting in the Setting tab.
+- Put every user setting in Settings. Until unit P8 it is the Setting tab. From P8 it is a window behind the cog button, like x-pdf (Q-A 5.5, Q-A 6.3).
 
 ## Checks
 
