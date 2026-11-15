@@ -36,5 +36,5 @@
 
 ## Guidelines
 
-- `README.md`: the product rules, the data, the tabs, the checks and the files. Code: `packages/app`, `scripts/check-app.mjs`.
+- [README.md](README.md): the product rules, the data, the tabs, the checks and the files. Code: `packages/app`, `scripts/check-app.mjs`.
 - `docs/mockup.html`: the target look of Main, Tasks, Stats and Setting. Layout B (Tiles) is not built.
