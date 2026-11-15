@@ -3,6 +3,8 @@ import { Store } from "./data/actions"
 import { DOC_NAME, map, newDoc, randomId, logEntries } from "./data/doc"
 import { deviceId, deviceName } from "./data/prefs"
 import type { Tap, Task } from "./data/types"
+import { hubUrl } from "./sync/hub-url"
+import { RoomLink, SYNC_OFF } from "./sync/room-link"
 import { App } from "./ui/app"
 import { Look } from "./ui/theme"
 import "./style.css"
@@ -11,10 +13,26 @@ const DAY_MS = 86_400_000
 
 // The hook of scripts/check-app.mjs. The check cannot make taps on past days
 // through the UI, so it writes them here to test the streaks. It also reads
-// the kinds of the click log, which has no view until unit P5.
+// the kinds of the click log, which has no view until unit P5. check:sync
+// reads the number of rounds.
 interface TestHook {
   seedTaps(list: { task: string; value: number; daysAgo: number }[]): number
   logKinds(): string[]
+  roundCount(): number
+}
+
+// WHY 4 s: a first start waits this long for the rounds of the hub.
+const FIRST_SYNC_WAIT_MS = 4000
+
+// The service worker keeps the app shell for an offline start (Q-A 1.2).
+// WHY only a production build in a secure context: the dev server changes
+// the files all the time, and a browser refuses a worker on plain HTTP.
+function registerServiceWorker(): void {
+  if (!import.meta.env.PROD || !window.isSecureContext || !("serviceWorker" in navigator)) return
+  navigator.serviceWorker.register("/service-worker.js", { scope: "/" }).catch((error: unknown) => {
+    // The app works without it. Only the offline start is lost.
+    console.warn(`The service worker did not register: ${error instanceof Error ? error.message : String(error)}`)
+  })
 }
 
 async function start(): Promise<void> {
@@ -23,11 +41,25 @@ async function start(): Promise<void> {
   const saved = new IndexeddbPersistence(DOC_NAME, doc)
   // WHY wait: the first screen must show the saved data, not an empty round.
   await saved.whenSynced
+  const url = hubUrl(location, import.meta.env.PROD)
+  const link = url ? new RoomLink(doc, DOC_NAME, url) : null
+  if (link) {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") link.reconnectNow()
+    })
+    window.addEventListener("online", () => link.reconnectNow())
+    // WHY wait on a first start: a device with no round makes Round 1. A
+    // second Round 1 from a new device starts later and takes the taps of
+    // the other device out of the current round. So a new device first
+    // takes the rounds of the hub.
+    if (map(doc, "rounds").size === 0) await link.whenSynced(FIRST_SYNC_WAIT_MS)
+  }
   const store = new Store(doc, { id: deviceId(), name: deviceName(navigator.userAgent) })
   store.ensureFirstRound()
   const root = document.getElementById("app")
   if (!root) return
-  new App(root, store, look)
+  new App(root, store, look, link ?? SYNC_OFF)
+  registerServiceWorker()
 
   const hook: TestHook = {
     seedTaps(list) {
@@ -53,6 +85,7 @@ async function start(): Promise<void> {
       return n
     },
     logKinds: () => logEntries(doc).map((e) => e.kind),
+    roundCount: () => map(doc, "rounds").size,
   }
   ;(window as unknown as { __xhabitCheck: TestHook }).__xhabitCheck = hook
 }

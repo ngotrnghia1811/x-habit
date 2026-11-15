@@ -19,8 +19,8 @@ import { chromium, devices, webkit } from "playwright"
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const DIST = path.join(ROOT, "packages", "app", "dist")
 const LOG_DIR = path.join(ROOT, "check-logs")
-// WHY: these ports belong to the hubs and checks of x-pdf and x-editor.
-const BLOCKED_PORTS = new Set([17027, 17028, 17017, 17018])
+// WHY: these ports belong to the hubs and checks of x-pdf, x-editor and x-habit.
+const BLOCKED_PORTS = new Set([17027, 17028, 17017, 17018, 17037, 17038, 17067, 17068])
 
 const failures = []
 const skips = []
@@ -355,7 +355,8 @@ try {
   mkdirSync(LOG_DIR, { recursive: true })
   execFileSync("pnpm", ["--filter", "@x-habit/app", "build"], { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] })
   served = await serve()
-  const url = `http://127.0.0.1:${served.port}/`
+  // WHY ?hub=off: this server has no sync socket. check:sync tests the hub.
+  const url = `http://127.0.0.1:${served.port}/?hub=off`
   console.log(`Serving packages/app/dist on ${url}`)
   await runBrowser("chromium", chromium, { ...devices["Pixel 7"] }, true, url)
   await runBrowser("webkit", webkit, { viewport: { width: 1280, height: 800 } }, false, url)

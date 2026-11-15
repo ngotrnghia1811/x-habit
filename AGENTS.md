@@ -4,7 +4,9 @@
 
 - Do not write into `/Users/you/git_repo/x-pdf` or `/Users/you/git_repo/x-editor`. Read them only, as references for code and patterns.
 - Do not import code from x-pdf or x-editor. Copy and adapt it.
-- Do not read, print or commit the files in `.tls/`.
+- Do not read, print or commit the files in `.tls/`. Make them only with `pnpm cert`, and only when `.tls/` is missing or the user asks.
+- Do not start a hub on ports 17037 or 17038. They belong to the hub of the user (Q-A 4.4). Checks use 17067 and 17068.
+- Do not install or remove the background service, and do not write into `~/Library/LaunchAgents`. Use `scripts/install-hub-service.sh --dry-run`. aki-main installs it.
 - Do not commit `check-logs/`, `release/` or `.opencode-v2/`.
 - Do not ask the user for a manual test that a script can do.
 - Do not push. The repo has no remote. aki-main commits each checked unit (Q-A 2.5).
@@ -22,6 +24,7 @@
 
 - Run `pnpm typecheck` and `pnpm test` after each code change.
 - Run `pnpm check:app` for each build. It drives a phone-size Chromium and a Mac-size WebKit, and saves screenshots in `check-logs/`.
+- Run `pnpm check:sync` after a change to `packages/hub` or `packages/app/src/sync`. It starts a test hub with a temp data folder.
 - A check must never take the focus from the user's work. Run it headless, in the foreground of the shell, and wait for its result.
 - Look at a screenshot with visual_inspect. Use overview first, then crop_cells or crop_box. Read a full image only when the crops are not enough.
 - Finish one unit per round, with a check at the end of the unit.
@@ -36,5 +39,5 @@
 
 ## Guidelines
 
-- [README.md](README.md): the product rules, the data, the tabs, the checks and the files. Code: `packages/app`, `scripts/check-app.mjs`.
+- [README.md](README.md): the product rules, the data, the tabs, the checks and the files. Code: `packages/app`, `packages/hub`, `scripts/check-app.mjs`, `scripts/check-sync.mjs`, `scripts/install-hub-service.sh`.
 - `docs/mockup.html`: the target look of Main, Tasks, Stats and Setting. Layout B (Tiles) is not built.

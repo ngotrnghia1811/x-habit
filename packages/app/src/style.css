@@ -1039,6 +1039,12 @@ button {
 .dot.off {
   background: var(--mu);
 }
+.dot.syncing {
+  background: var(--ac);
+}
+.dot.offline {
+  background: var(--neg);
+}
 
 /* ---- dialog (ui/ask-dialog.ts) ---- */
 

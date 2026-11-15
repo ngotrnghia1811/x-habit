@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.x-habit.hub</string>
+	<!-- WHY node and tsx by absolute path: launchd gives a process a minimal
+	     PATH, and no shell finds node for it. -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>__NODE_PATH__</string>
+		<string>--import</string>
+		<string>__TSX_URL__</string>
+		<string>__REPO_ROOT__/packages/hub/src/server.ts</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>__REPO_ROOT__</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<!-- WHY KeepAlive true: launchd starts the hub again after a crash. A
+	     clean stop removes the job with "launchctl bootout"
+	     (the uninstall option of scripts/install-hub-service.sh). -->
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>__LOG_PATH__</string>
+	<key>StandardErrorPath</key>
+	<string>__LOG_PATH__</string>
+</dict>
+</plist>

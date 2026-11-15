@@ -1,14 +1,26 @@
 import { fmt, shortDate } from "../data/format"
 import type { ThemeChoice } from "../data/prefs"
+import { SYNC_WORDS, syncLine } from "../sync/hub-url"
+import type { SyncView } from "../sync/room-link"
 import { ic } from "./icons"
 import type { ViewData } from "./view-state"
 
 // The Setting tab (README.md, Setting tab). Every user setting lives here.
 
-const row = (icon: string, color: string, label: string, sub: string, control: string): string =>
-  `<div class="sr"><span class="sicon" style="background:${color}">${ic(icon, 18)}</span><span class="lab">${label}${sub ? `<small>${sub}</small>` : ""}</span>${control}</div>`
+const row = (icon: string, color: string, label: string, sub: string, control: string, testId = ""): string =>
+  `<div class="sr"${testId ? ` data-testid="${testId}"` : ""}><span class="sicon" style="background:${color}">${ic(icon, 18)}</span><span class="lab">${label}${sub ? `<small>${sub}</small>` : ""}</span>${control}</div>`
 
-export function settingTab(v: ViewData, theme: ThemeChoice, uiScale: number): string {
+const SYNC_COLORS = { synced: "#2f9e44", syncing: "#1f4fbf", offline: "#d0222f", off: "#5c6370" }
+
+// The Sync row: a dot, the state word and the hub address (docs/mockup.html).
+// app.ts redraws only this row when the state changes.
+export function syncRow(sync: SyncView): string {
+  const state = sync.state
+  const dot = `<span class="dot ${state}" data-testid="sync-state" data-state="${state}" title="${SYNC_WORDS[state]}" aria-label="${SYNC_WORDS[state]}"></span>`
+  return row("sync", SYNC_COLORS[state], "Sync", syncLine(state, sync.address), dot, "sync-row")
+}
+
+export function settingTab(v: ViewData, theme: ThemeChoice, uiScale: number, sync: SyncView): string {
   const { d, s } = v
   const goal = d.goal
   const round = d.round
@@ -26,7 +38,7 @@ ${row("stats", "#2f6fec", "Bar zoom", `0 to ${fmt(goal / 100)}, then ${fmt(goal 
 ${row("flame", "#c99400", `Round ${round?.number ?? 1}`, `Started ${round ? shortDate(round.start) : "today"}. Only you start a new round.`, `<button class="btn sm" data-act="newround">New round</button>`)}
 ${row("sun", "#8b4fe0", "Theme", "", themeSeg)}
 ${row("tasks", "#0fa3a3", "UI scale", "", scale)}
-${row("sync", "#5c6370", "Sync", "This device only", '<span class="dot off"></span>')}
+${syncRow(sync)}
 ${row("spark", "#e0458b", "About", `x-habit ${__X_HABIT_VERSION__}, build ${__X_HABIT_COMMIT__}`, "")}
 </div>`
 }

@@ -10,7 +10,8 @@ import { editSheet } from "./edit-sheet"
 import { ic } from "./icons"
 import { mainTab } from "./main-tab"
 import { rowMenu, wireRowMenu } from "./row-menu"
-import { settingTab } from "./setting-tab"
+import type { SyncView } from "../sync/room-link"
+import { settingTab, syncRow } from "./setting-tab"
 import { tasksTab } from "./tasks-tab"
 import type { Look } from "./theme"
 import { fly, Toast } from "./toast"
@@ -54,6 +55,7 @@ export class App {
     private readonly root: HTMLElement,
     private readonly store: Store,
     private readonly look: Look,
+    private readonly sync: SyncView,
   ) {
     this.tabs.className = "tabs"
     this.tabs.setAttribute("aria-label", "Tabs")
@@ -81,7 +83,12 @@ export class App {
         this.refresh(`${name} cannot go inside itself`)
       }
     })
-    // Changes from another origin (the saved data, later the hub) redraw too.
+    // WHY only the row: a full redraw would reset a field that the user types in.
+    sync.onChange(() => {
+      const el = this.view.querySelector('[data-testid="sync-row"]')
+      if (el) el.outerHTML = syncRow(sync)
+    })
+    // Changes from another origin (the saved data, the hub) redraw too.
     store.doc.on("afterTransaction", (tr) => {
       if (tr.origin !== LOCAL) this.refresh()
     })
@@ -114,7 +121,7 @@ export class App {
       pct = m.pct
     } else if (this.ui.tab === "tasks") this.view.innerHTML = tasksTab(v)
     else if (this.ui.tab === "stats") this.view.innerHTML = `<h2 class="vh">Stats</h2><div class="list"><p class="empty">Stats come in a later build.</p></div>`
-    else this.view.innerHTML = settingTab(v, this.look.theme, this.look.uiScale)
+    else this.view.innerHTML = settingTab(v, this.look.theme, this.look.uiScale, this.sync)
     this.view.scrollTop = scroll
     const sheetScroll = this.ovl.querySelector(".sheet")?.scrollTop ?? 0
     this.ovl.innerHTML = rowMenu(v) + editSheet(v)

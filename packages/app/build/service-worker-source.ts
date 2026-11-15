@@ -1,0 +1,54 @@
+// The text of the service worker. Copied from x-pdf
+// packages/editor/build/service-worker-source.ts.
+//
+// - One cache for the app shell of one build. The build id is in the cache
+//   name, so a new build gets a new cache.
+// - Cache first: the phone starts the app with no hub (Q-A 1.2).
+// - A page load of the app gets the cached index.html.
+// - WHY not "/" on plain HTTP: "/" of the plain port is the setup page of the
+//   hub. The app sits at "/index.html" there.
+// - No skipWaiting: an open page keeps the files of its own build. The new
+//   build takes over when every page of the old one is closed.
+// - activate removes the caches of older builds.
+//
+// The taps are not in this cache. They are in IndexedDB.
+
+export function serviceWorkerSource(buildId: string, files: string[]): string {
+  return `// x-habit service worker. Build ${buildId}.
+const PREFIX = "x-habit-shell-"
+const CACHE = PREFIX + ${JSON.stringify(buildId)}
+const FILES = ${JSON.stringify(files)}
+const FILE_SET = new Set(FILES)
+const PAGES = self.location.protocol === "https:" ? ["/", "/index.html"] : ["/index.html"]
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(CACHE).then((cache) => cache.addAll(FILES.map((file) => new Request(file, { cache: "reload" })))),
+  )
+})
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith(PREFIX) && key !== CACHE).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim()),
+  )
+})
+
+self.addEventListener("fetch", (event) => {
+  const request = event.request
+  if (request.method !== "GET") return
+  const url = new URL(request.url)
+  if (url.origin !== self.location.origin) return
+  const path = url.pathname
+  if (request.mode === "navigate" && PAGES.includes(path)) {
+    event.respondWith(caches.open(CACHE).then((cache) => cache.match("/index.html")).then((hit) => hit || fetch(request)))
+    return
+  }
+  if (FILE_SET.has(path)) {
+    event.respondWith(caches.open(CACHE).then((cache) => cache.match(path)).then((hit) => hit || fetch(request)))
+  }
+})
+`
+}

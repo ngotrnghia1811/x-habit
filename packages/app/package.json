@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "y-indexeddb": "^9.0.12",
-    "yjs": "^13.6.33"
+    "yjs": "^13.6.33",
+    "y-websocket": "^3.1.0"
   },
   "devDependencies": {
     "vite": "^8.3.6",

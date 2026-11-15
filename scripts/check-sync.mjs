@@ -1,0 +1,367 @@
+#!/usr/bin/env node
+// The browser check of the hub and the sync (README.md, Checks).
+//
+// It builds packages/app, starts the real hub (packages/hub/src/server.ts) on
+// the test ports 17067 and 17068 with a temp data folder, and drives two
+// devices with Playwright:
+// - the phone: a phone-size Chromium with touch (the Pixel 7 profile),
+// - the Mac: a Mac-size WebKit (1280 x 800).
+// Each device starts with an empty IndexedDB. The check prints one row per
+// step and saves screenshots in check-logs/ as sync-<browser>-<step>.png.
+// It prints PASS only when every step passed. A SKIP is not a pass.
+//
+// WHY stop the hub and not setOffline: Playwright WebKit cannot go offline
+// with a service worker (x-pdf check notes).
+
+import { execFileSync, spawn } from "node:child_process"
+import { X509Certificate } from "node:crypto"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import http from "node:http"
+import https from "node:https"
+import net from "node:net"
+import os from "node:os"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { chromium, devices, webkit } from "playwright"
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const LOG_DIR = path.join(ROOT, "check-logs")
+const TLS_DIR = path.join(ROOT, ".tls")
+// WHY these ports: the hub of the user runs on 17037 and 17038.
+const HTTP_PORT = 17067
+const HTTPS_PORT = 17068
+const BASE = `http://127.0.0.1:${HTTP_PORT}`
+const APP_URL = `${BASE}/index.html`
+
+const failures = []
+const skips = []
+
+function report(status, name, detail = "") {
+  console.log(`${status.padEnd(5)} ${name}${detail ? ` - ${detail}` : ""}`)
+  if (status === "FAIL") failures.push(name)
+  if (status === "SKIP") skips.push(name)
+}
+
+function expect(condition, name, detail = "") {
+  report(condition ? "PASS" : "FAIL", name, detail)
+  return condition
+}
+
+const firstLine = (error) => (error instanceof Error ? error.message.split("\n")[0] : String(error))
+
+function portIsFree(port) {
+  return new Promise((resolve) => {
+    const probe = net.createServer()
+    probe.once("error", () => resolve(false))
+    probe.listen(port, "0.0.0.0", () => probe.close(() => resolve(true)))
+  })
+}
+
+// ---- the hub --------------------------------------------------------------------
+
+const tmpBase = process.env.X_HABIT_TMP_DIR || os.tmpdir()
+const dataDir = mkdtempSync(path.join(tmpBase, "x-habit-check-sync-"))
+const roomFile = path.join(dataDir, "rooms", "x-habit.ybin")
+let hub = null
+let hubOutput = ""
+
+async function startHub() {
+  const env = { ...process.env, X_HABIT_HTTP_PORT: String(HTTP_PORT), X_HABIT_HTTPS_PORT: String(HTTPS_PORT), X_HABIT_DATA_DIR: dataDir }
+  const child = spawn("node", ["--import", "tsx", "packages/hub/src/server.ts"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] })
+  let output = ""
+  child.stdout.on("data", (d) => (output += d))
+  child.stderr.on("data", (d) => (output += d))
+  const exited = new Promise((resolve) => child.once("exit", (code) => resolve(code)))
+  const deadline = Date.now() + 20_000
+  while (Date.now() < deadline) {
+    if (output.includes("is running")) {
+      hub = { child, exited }
+      hubOutput = output
+      return
+    }
+    const code = await Promise.race([exited, new Promise((r) => setTimeout(() => r(null), 100))])
+    if (code !== null) throw new Error(`The hub stopped with code ${code}: ${output}`)
+  }
+  child.kill("SIGTERM")
+  throw new Error(`The hub did not start in 20 seconds: ${output}`)
+}
+
+async function stopHub() {
+  if (!hub) return
+  const { child, exited } = hub
+  hub = null
+  // WHY SIGTERM: the hub writes the room before it stops.
+  child.kill("SIGTERM")
+  await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))])
+  if (child.exitCode === null) child.kill("SIGKILL")
+}
+
+// ---- small network helpers ------------------------------------------------------
+
+function get(url, options = {}) {
+  const lib = url.startsWith("https:") ? https : http
+  return new Promise((resolve, reject) => {
+    const req = lib.get(url, options, (res) => {
+      const chunks = []
+      res.on("data", (c) => chunks.push(c))
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }))
+    })
+    req.on("error", reject)
+    req.setTimeout(5000, () => req.destroy(new Error(`no answer from ${url}`)))
+  })
+}
+
+// The close code of a socket to a room, or the error text.
+function roomCloseCode(room) {
+  return new Promise((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${HTTP_PORT}/sync/${room}`)
+    const timer = setTimeout(() => resolve("no close in 5 s"), 5000)
+    ws.addEventListener("close", (event) => {
+      clearTimeout(timer)
+      resolve(event.code)
+    })
+  })
+}
+
+// The HTTP status of a socket upgrade with a given Origin header.
+function upgradeStatus(origin) {
+  return new Promise((resolve) => {
+    const req = http.request({
+      host: "127.0.0.1",
+      port: HTTP_PORT,
+      path: "/sync/x-habit",
+      headers: { connection: "Upgrade", upgrade: "websocket", origin, "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==", "sec-websocket-version": "13" },
+    })
+    req.on("response", (res) => {
+      res.resume()
+      resolve(res.statusCode)
+    })
+    req.on("upgrade", (res, socket) => {
+      socket.destroy()
+      resolve(res.statusCode)
+    })
+    req.on("error", (error) => resolve(error.message))
+    req.end()
+  })
+}
+
+function pngSize(bytes) {
+  const signature = bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
+  return signature ? `${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}` : "not a PNG"
+}
+
+// ---- the devices ----------------------------------------------------------------
+
+// WHY: a stopped hub makes these network messages. They are expected.
+const isExpectedNetworkLog = (text) =>
+  /^WebSocket connection to 'ws:\/\/127\.0\.0\.1:\d+\/sync\/x-habit' failed/.test(text) ||
+  /^Failed to load resource: (net::ERR_CONNECTION_REFUSED|Could not connect to the server)/.test(text) ||
+  /Could not connect to the server/.test(text)
+
+async function openDevice(label, browserType, contextOptions, phone) {
+  const browser = await browserType.launch({ headless: true })
+  const context = await browser.newContext(contextOptions)
+  const page = await context.newPage()
+  page.setDefaultTimeout(8000)
+  const errors = []
+  page.on("pageerror", (e) => errors.push(`page error: ${e.message}`))
+  page.on("console", (m) => {
+    if (m.type() === "error" && !isExpectedNetworkLog(m.text())) errors.push(`console error: ${m.text()}`)
+  })
+  const device = {
+    label,
+    browser,
+    context,
+    page,
+    errors,
+    step: (name) => `${label}: ${name}`,
+    shot: (name) => page.screenshot({ path: path.join(LOG_DIR, `sync-${label}-${name}.png`) }),
+    press: (locator) => (phone ? locator.tap() : locator.click()),
+    total: async () => ((await page.getByTestId("total").textContent()) ?? "").trim(),
+    tab: async (name) => {
+      await device.press(page.getByTestId(`tab-${name}`))
+      await page.waitForTimeout(120)
+    },
+    // Waits until the Sync row shows the state. Returns the state it shows.
+    syncState: async (state, timeout = 15_000) => {
+      await device.tab("setting")
+      const dot = page.getByTestId("sync-state")
+      await page.waitForSelector(`[data-testid="sync-state"][data-state="${state}"]`, { timeout }).catch(() => {})
+      return dot.getAttribute("data-state")
+    },
+    // Waits until Main shows the total. Returns the total it shows.
+    waitTotal: async (wanted, timeout = 15_000) => {
+      await device.tab("main")
+      await page.waitForFunction((w) => document.querySelector('[data-testid="total"]')?.textContent?.trim() === w, wanted, { timeout }).catch(() => {})
+      return device.total()
+    },
+    tapTask: async (name, times) => {
+      await device.tab("main")
+      for (let i = 0; i < times; i++) {
+        await device.press(page.locator(`.row[data-name="${name}"] .vb`))
+        await page.waitForTimeout(150)
+      }
+    },
+    roundCount: () => page.evaluate(() => window.__xhabitCheck.roundCount()),
+    reconnect: () => page.evaluate(() => window.dispatchEvent(new Event("online"))),
+  }
+  await page.goto(APP_URL)
+  await page.getByTestId("tab-main").waitFor()
+  return device
+}
+
+async function makeTask(device, name) {
+  const { page, press } = device
+  await device.tab("tasks")
+  await press(page.locator('.th [data-act="addtask"]'))
+  const sheet = page.getByTestId("sheet")
+  await sheet.waitFor()
+  const field = page.locator('[data-f="name"]')
+  await field.fill(name)
+  await field.press("Enter")
+  await page.waitForTimeout(120)
+  await press(sheet.locator('[data-act="quick"][data-v="20"]'))
+  await page.waitForTimeout(120)
+  await press(sheet.locator('[data-act="close"]'))
+  await page.waitForTimeout(120)
+}
+
+// ---- the run --------------------------------------------------------------------
+
+const devicesOpen = []
+try {
+  mkdirSync(LOG_DIR, { recursive: true })
+  for (const port of [HTTP_PORT, HTTPS_PORT]) {
+    if (!(await portIsFree(port))) throw new Error(`Port ${port} is in use. Stop the other program first.`)
+  }
+  execFileSync("pnpm", ["--filter", "@x-habit/app", "build"], { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] })
+  await startHub()
+  const tlsOn = hubOutput.includes(`https://`)
+  console.log(`Test hub on ${BASE}, data folder ${dataDir}, HTTPS ${tlsOn ? `on port ${HTTPS_PORT}` : "off (no .tls)"}`)
+  expect(true, "the test hub starts with a temp data folder", `ports ${HTTP_PORT} and ${HTTPS_PORT}`)
+
+  // ---- two devices load the app from the hub ----
+  const phone = await openDevice("chromium", chromium, { ...devices["Pixel 7"] }, true)
+  devicesOpen.push(phone)
+  expect((await phone.syncState("synced")) === "synced", phone.step("loads the app from the hub and the Sync row shows Synced"))
+  const mac = await openDevice("webkit", webkit, { viewport: { width: 1280, height: 800 } }, false)
+  devicesOpen.push(mac)
+  expect((await mac.syncState("synced")) === "synced", mac.step("loads the app from the hub and the Sync row shows Synced"))
+  const syncLine = ((await mac.page.getByTestId("sync-row").locator("small").textContent()) ?? "").trim()
+  expect(syncLine === `Synced with 127.0.0.1:${HTTP_PORT}`, mac.step("the Sync row names the hub"), syncLine)
+  await phone.shot("setting-synced")
+  await mac.shot("setting-synced")
+  const rounds = [await phone.roundCount(), await mac.roundCount()]
+  expect(rounds[0] === 1 && rounds[1] === 1, "the second device takes Round 1 of the hub and makes no round of its own", `rounds ${rounds.join(" and ")}`)
+
+  // ---- a task and taps on one device show on the other ----
+  await makeTask(phone, "Push-ups")
+  await phone.tapTask("Push-ups", 2)
+  expect((await phone.total()) === "40", phone.step("a new task +20 and two taps give a total of 40"), await phone.total())
+  expect((await mac.waitTotal("40")) === "40", mac.step("shows the task and the total 40 of the phone"), await mac.total())
+  await mac.tapTask("Push-ups", 1)
+  expect((await phone.waitTotal("60")) === "60", phone.step("shows the total 60 after a tap on the Mac"), await phone.total())
+  await phone.shot("main-synced")
+  await mac.shot("main-synced")
+
+  // ---- the hub stops: both go Offline and keep their taps ----
+  await stopHub()
+  expect((await phone.syncState("offline")) === "offline", phone.step("the Sync row shows Offline when the hub stops"))
+  expect((await mac.syncState("offline")) === "offline", mac.step("the Sync row shows Offline when the hub stops"))
+  await phone.shot("setting-offline")
+  await mac.shot("setting-offline")
+  await phone.tapTask("Push-ups", 1)
+  await mac.tapTask("Push-ups", 2)
+  const offline = [await phone.total(), await mac.total()]
+  expect(offline[0] === "80" && offline[1] === "100", "taps while offline add on each device", `phone ${offline[0]}, Mac ${offline[1]}`)
+
+  // ---- the hub starts again on the same data folder: both converge ----
+  await startHub()
+  await phone.reconnect()
+  await mac.reconnect()
+  const converged = [await phone.waitTotal("120", 20_000), await mac.waitTotal("120", 20_000)]
+  expect(converged[0] === "120" && converged[1] === "120", "after the hub starts again both devices show the same total 120", `phone ${converged[0]}, Mac ${converged[1]}`)
+  expect((await phone.syncState("synced")) === "synced" && (await mac.syncState("synced")) === "synced", "both Sync rows show Synced again")
+  await phone.tab("main")
+  await mac.tab("main")
+  await phone.shot("main-converged")
+  await mac.shot("main-converged")
+
+  // ---- a restart of the hub keeps the room in its file ----
+  await stopHub()
+  const fileThere = existsSync(roomFile)
+  await startHub()
+  const fresh = await openDevice("chromium-new", chromium, { ...devices["Pixel 7"] }, true)
+  devicesOpen.push(fresh)
+  const freshTotal = await fresh.waitTotal("120")
+  expect(fileThere && freshTotal === "120", "after a hub restart a new device gets the total 120 from rooms/x-habit.ybin", `file ${fileThere ? "found" : "missing"}, total ${freshTotal}`)
+  await fresh.shot("main-after-restart")
+
+  // ---- the hub refuses other rooms and other sites ----
+  const code = await roomCloseCode("other-room")
+  expect(code === 4400, "a wrong room name is refused with close code 4400", String(code))
+  const status = await upgradeStatus("https://evil.example")
+  expect(status === 403, "a page of another site is refused", `HTTP ${status}`)
+
+  // ---- the setup page, the certificate, the manifest and the service worker ----
+  const setup = fresh.page
+  await setup.goto(`${BASE}/`)
+  const setupText = (await setup.locator("body").innerText()) ?? ""
+  const steps = await setup.locator("ol > li").count()
+  expect(
+    ["Encryption & credentials", "Install from device storage", "CA certificate", "Install app", "Add to Home screen"].every((t) => setupText.includes(t)) && steps >= 8,
+    "the setup page shows the Android steps",
+    `${steps} steps`,
+  )
+  await setup.screenshot({ path: path.join(LOG_DIR, "sync-chromium-setup.png"), fullPage: true })
+  if (existsSync(path.join(TLS_DIR, "ca.pem"))) {
+    const ca = readFileSync(path.join(TLS_DIR, "ca.pem"))
+    const der = await get(`${BASE}/ca.crt`)
+    let parsed = false
+    try {
+      parsed = new X509Certificate(der.body).ca
+    } catch {
+      parsed = false
+    }
+    const page = await get(`https://127.0.0.1:${HTTPS_PORT}/`, { ca }).catch((error) => ({ status: firstLine(error), body: Buffer.alloc(0) }))
+    expect(
+      der.status === 200 && parsed && String(der.headers["content-disposition"]).includes("attachment") && page.status === 200 && page.body.toString().includes('id="app"'),
+      "the setup page offers /ca.crt and the HTTPS port serves the app with the certificate",
+      `ca.crt ${der.status}, HTTPS ${page.status}`,
+    )
+  } else {
+    const der = await get(`${BASE}/ca.crt`)
+    expect(setupText.includes("pnpm cert") && der.status === 404, "with no certificate the setup page says to run pnpm cert", `ca.crt ${der.status}`)
+  }
+
+  const manifest = JSON.parse((await get(`${BASE}/manifest.webmanifest`)).body.toString())
+  const icons = []
+  for (const icon of manifest.icons ?? []) icons.push(`${icon.purpose}:${icon.sizes}:${pngSize((await get(`${BASE}${icon.src}`)).body)}`)
+  expect(
+    manifest.start_url === "/" && manifest.display === "standalone" && icons.join(",") === "any:192x192:192x192,any:512x512:512x512,maskable:512x512:512x512",
+    "the manifest has the 192 px, 512 px and maskable icons",
+    icons.join(", "),
+  )
+
+  const worker = await phone.page
+    .evaluate(() => Promise.race([navigator.serviceWorker.ready.then((r) => r.active?.scriptURL ?? "none"), new Promise((r) => setTimeout(() => r("not ready in 8 s"), 8000))]))
+    .catch((error) => firstLine(error))
+  expect(worker === `${BASE}/service-worker.js`, phone.step("the service worker registers on http://127.0.0.1"), worker)
+
+  for (const device of devicesOpen) expect(device.errors.length === 0, device.step("no page error and no console error"), device.errors.slice(0, 3).join(" | "))
+} catch (error) {
+  report("FAIL", "the check could not finish", firstLine(error))
+  for (const device of devicesOpen) await device.shot("failure").catch(() => {})
+} finally {
+  for (const device of devicesOpen) await device.browser.close().catch(() => {})
+  await stopHub()
+  rmSync(dataDir, { recursive: true, force: true })
+}
+
+console.log("")
+if (skips.length > 0) console.log(`${skips.length} step(s) skipped: ${skips.join("; ")}`)
+if (failures.length + skips.length > 0) {
+  console.log(`FAIL: ${failures.length + skips.length} step(s) failed: ${[...failures, ...skips].join("; ")}`)
+  process.exit(1)
+}
+console.log("PASS")

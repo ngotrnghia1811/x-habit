@@ -12,8 +12,8 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 
 | Unit | Content | State |
 |---|---|---|
-| P3 | Main, Tasks and Setting tabs, data on this device, Undo and Redo, click log data | built, waits for the check of aki-main |
-| P4 | Hub, sync, Android install | later |
+| P3 | Main, Tasks and Setting tabs, data on this device, Undo and Redo, click log data | done |
+| P4 | Hub, sync, Android install | built, waits for the check of aki-main |
 | P5 | Stats tab and the click log view | later |
 | P6 | Mac app and install script | later |
 
@@ -112,7 +112,8 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - Bar zoom: a switch, on by default.
 - Round: "Round N, started <date>" and a New round button with a confirm dialog.
 - Theme: Light, Dark, System. UI scale: 80% to 150%. Both are per device.
-- Sync: "This device only" until unit P4.
+- Sync: a dot and a line with the state and the hub address, for example "Synced with 192.0.2.237:17038".
+  - The states are Synced, Syncing, Offline and Off. Off means this device only (Hub and sync).
 - About: the version and the build id.
 
 ### Layout
@@ -125,7 +126,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 
 ## Data
 
-- One Yjs document, saved in IndexedDB on each device with y-indexeddb (Q-A 2.5). Unit P4 adds the hub connection.
+- One Yjs document, saved in IndexedDB on each device with y-indexeddb (Q-A 2.5). The hub keeps one more copy (Hub and sync).
 - Top-level maps of the document:
   - `tasks`: id to task. A task has id, parentId, order, name, value (number or null), icon, color, tags, goal (number or null), state (active, hidden, archived, deleted), created time.
   - `taps`: id to tap. A tap has id, taskId, value, time, deviceId, and a mark (none, undone, deleted).
@@ -137,23 +138,89 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - Each device makes a random device id once and keeps it in localStorage, with a name such as "Mac" or "Phone".
 - Totals, subtotals, streaks and bars come from the taps. The app stores no totals.
 
+## Hub and sync
+
+- The hub is a small sync server on the MacBook my-mac (Q-A 1.2). The code is `packages/hub`, copied and adapted from x-pdf.
+- Ports (Q-A 4.4):
+  - 17037, HTTP: the setup page at `/`, the CA file at `/ca.crt`, the app at `/index.html`, and the sync socket.
+  - 17038, HTTPS: the app at `/` and the sync socket, for the phone. It starts only when `.tls/` holds the certificate.
+  - The hub listens on all interfaces, so the phone on the Wi-Fi reaches it.
+- Sync:
+  - The hub keeps one Yjs room, `x-habit`, the name of the document. It refuses every other room name with close code 4400. Then the device stops asking.
+  - It accepts a socket only from its own pages (its host names, `localhost`, `127.0.0.1`, the LAN IP address) and from the Mac app origin `x-habit://app`.
+  - It saves the room 1 second after a change in `rooms/x-habit.ybin` of its data folder, and again when it stops.
+  - The data folder is `~/Library/Application Support/x-habit/hub`. The variable `X_HABIT_DATA_DIR` changes it.
+- On each device:
+  - A page from the hub syncs with the hub that served it: `ws:` on HTTP, `wss:` on HTTPS.
+  - The Vite dev server does not sync. The address parameter `?hub=off` turns sync off, for example in `pnpm check:app`.
+  - IndexedDB keeps every tap. Taps made offline go to the hub when the device connects again (Q-A 1.2).
+  - After a lost connection the device tries again after 0.1 s, then twice as long each time, up to 30 s. It tries at once when the page shows again or the network comes back.
+  - A device with no round waits up to 4 s for the rounds of the hub before it makes Round 1. Else a second Round 1 starts later and takes the taps of the other device out of the current round.
+- Certificate (Q-A 5.2):
+  - Run `pnpm cert` to make `.tls/cert.pem`, `.tls/key.pem` and `.tls/ca.pem` (mode 600) with mkcert.
+  - mkcert uses the CA in `~/Library/Application Support/mkcert`. The tool never runs `mkcert -install` and never reads the CA key.
+  - The certificate names my-mac.local, `localhost`, `127.0.0.1` and the current Wi-Fi (en0) IP address. If the IP address changes, run `pnpm cert` again and restart the hub.
+
+## Phone install
+
+The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Android (Q-A 5.2). It shows the current IP address of the Mac.
+
+1. Connect the phone to the same Wi-Fi network as the Mac.
+2. Tap "Download the certificate". Chrome saves `x-habit-ca.crt` in Downloads.
+3. Open Settings and go to the screen that installs a CA certificate. The names differ by phone maker.
+   - Pixel: Security & privacy > More security settings > Encryption & credentials > Install a certificate > CA certificate.
+   - Samsung: Security and privacy > More security settings > Install from device storage > CA certificate.
+   - Other phones: search for "CA certificate" in Settings.
+4. Tap "Install anyway". Unlock with the screen lock.
+5. Pick `x-habit-ca.crt` in Downloads.
+6. Open Chrome and go to https://192.0.2.237:17038/. If the page does not open, go to https://my-mac.local:17038/.
+7. Tap the menu (three dots), then "Install app". On some phones, tap "Add to Home screen", then "Install".
+8. Open x-habit from the home screen. Setting, Sync shows Synced.
+
+- The IP address comes first, because Chrome on Android may not resolve `.local` names. This is not verified.
+- If the hub has no certificate, step 2 says to run `pnpm cert`. Without a certificate the phone can use http://192.0.2.237:17037/index.html. It syncs, but Chrome keeps no offline copy and can leave out "Install app".
+- The service worker keeps the app files for an offline start. It runs only in a production build in a secure context (HTTPS, or `localhost` and `127.0.0.1`).
+- The manifest gives the name x-habit, the colors of the Light theme, and icons of 192 px, 512 px and 512 px maskable. The build draws the icons: three rising bars on blue, the last bar orange.
+
+## Background service
+
+- The hub runs as a macOS LaunchAgent, label `com.x-habit.hub`. It starts at login and again after a crash (Q-A 4.4).
+- It runs `node` and `tsx` by absolute path on `packages/hub/src/server.ts` of this folder. It serves the build in `packages/app/dist`.
+- The log is `~/Library/Logs/x-habit-hub.log`.
+- Commands:
+  - `scripts/install-hub-service.sh --dry-run`: print the plist and the steps. Nothing changes.
+  - `scripts/install-hub-service.sh`: build the app, write `~/Library/LaunchAgents/com.x-habit.hub.plist`, and start the service.
+  - `scripts/install-hub-service.sh --uninstall`: stop the service and remove the plist. The data folder stays.
+- After a code change, run the install again. It builds the app and starts the new hub.
+
 ## Development
 
 1. Run `pnpm install` in this folder.
 2. Run `pnpm dev` to start the app on this Mac. Vite prints the address.
 3. Run `pnpm build` to build it into `packages/app/dist`.
+4. Run `pnpm hub` to build the app and start the hub in the foreground. Stop the background service first, because both use ports 17037 and 17038.
+5. Run `pnpm cert` to make the certificate.
+- The variables `X_HABIT_HTTP_PORT`, `X_HABIT_HTTPS_PORT` and `X_HABIT_DATA_DIR` change the ports and the data folder of the hub.
 
 ## Checks
 
 - `pnpm typecheck`: TypeScript in all packages.
-- `pnpm test`: Vitest unit tests of the data rules (totals, rounds, bar scale, streaks, undo, moves).
-- `pnpm check:app`: builds the app, serves it on a free port, and drives it with Playwright 1.61.0.
+- `pnpm test`: Vitest unit tests of the data rules (totals, rounds, bar scale, streaks, undo, moves), the hub URL and sync states, the room name, the origin policy and the setup page.
+- `pnpm check:app`: builds the app, serves it on a free port with `?hub=off`, and drives it with Playwright 1.61.0.
   - A phone-size Chromium with touch (the Pixel 7 profile), and a Mac-size WebKit (1280 x 800).
   - Each browser starts with an empty IndexedDB.
   - It prints one row per step: `PASS name - detail`, `FAIL name - detail` or `SKIP name - detail`. The last line is `PASS` or `FAIL: N step(s) failed`. SKIP is not a pass.
   - It saves screenshots in `check-logs/`, named `app-<browser>-<step>.png`.
   - It runs headless and never takes the focus.
-  - It writes taps on past days through `window.__xhabitCheck`, because the UI cannot make them. The hook also reads the kinds of the click log.
+  - It writes taps on past days through `window.__xhabitCheck`, because the UI cannot make them. The hook also reads the kinds of the click log and the number of rounds.
+- `pnpm check:sync`: builds the app and starts the real hub on the test ports 17067 and 17068 with a temp data folder.
+  - The phone is a Chromium with the Pixel 7 profile. The Mac is a WebKit of 1280 x 800. Both load the app from the hub.
+  - Steps: both show Synced. A task and taps on one device show on the other. The second device makes no second round.
+  - It stops the hub. Both show Offline and keep their taps. It starts the hub again, and both show the same total.
+  - It restarts the hub, and a new device gets the total from `rooms/x-habit.ybin`.
+  - It checks the refusal of a wrong room and of a foreign page, the setup page, the certificate or the `pnpm cert` hint, the manifest icons, and the service worker in Chromium.
+  - It stops the hub instead of `setOffline`, because Playwright WebKit cannot go offline with a service worker.
+  - It uses the same row format as `pnpm check:app`. Screenshots are `check-logs/sync-<browser>-<step>.png`.
 - Run a check from an agent shell through `scripts/dev/cleanenv.sh`, for example `scripts/dev/cleanenv.sh pnpm test`.
 - pnpm 12 refuses `pnpm -s typecheck`. Write `pnpm -s run typecheck`, or leave out `-s`.
 
@@ -167,10 +234,19 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
     - `actions.ts`: every user action as one transaction with a log entry and an Undo step.
     - `history.ts`: Undo and Redo, 100 steps in memory.
     - `prefs.ts`: the device id, the theme, the UI scale and the closed groups in localStorage.
+  - `src/sync/`: the hub link. `hub-url.ts`: the hub address and the sync states. `room-link.ts`: the y-websocket link with the retry.
     - `*.test.ts`: the Vitest unit tests.
   - `src/ui/`: the screen. `app.ts` draws the tabs and handles the clicks. One file for each tab, the edit sheet, the row menu, the drag, the message, the dialog, the icons and the theme.
   - `src/style.css`: the look of `docs/mockup.html` in rem, Light and Dark.
-- `scripts/check-app.mjs`: the Playwright check.
+  - `build/`: the icon drawing and the service worker text. `vite.config.ts` adds them, with the manifest, to the build.
+- `packages/hub`: the hub (Node, run with tsx, no build step).
+  - `src/server.ts`: the start. `src/hub-server.ts`: the HTTP and HTTPS servers. `src/sync-hub.ts`: the Yjs room over WebSocket.
+  - `src/room-store.ts`: the room file. `src/room-name.ts`, `src/origin-policy.ts`: the rules of what gets in.
+  - `src/setup-page.ts`: the Android setup page. `src/tls.ts`, `src/make-cert.ts`: the certificate.
+  - `src/static-files.ts`, `src/config.ts`, `src/paths.ts`, `src/data-dir.ts`: files, ports and folders.
+  - `tests/`: the Vitest unit tests.
+- `scripts/check-app.mjs`: the Playwright check of the app. `scripts/check-sync.mjs`: the Playwright check of the hub and the sync.
+- `scripts/install-hub-service.sh` and `scripts/com.x-habit.hub.plist.template`: the background service.
 - `scripts/dev/cleanenv.sh`: runs a command with a clean environment and a temp folder.
 - `docs/mockup.html`: the target look.
 - `AGENTS.md`: the rules for agents. `CHANGES.md`: one entry per unit.
