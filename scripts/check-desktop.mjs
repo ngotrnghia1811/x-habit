@@ -172,6 +172,17 @@ try {
   })
   await waitTotal(page, "20")
 
+  await tab(page, "stats")
+  expect((await page.getByTestId("stats-today").textContent()).trim() === "+20", "Stats shows the desktop tap")
+  expect(await page.locator('.log-row[data-kind="tap"]').count() === 1 && await page.locator('.log-row[data-kind="undo"]').count() === 2 && await page.locator('.log-row[data-kind="redo"]').count() === 2, "desktop log retains tap, keyboard actions and native menu actions")
+  await shot(page, "stats-light")
+  await tab(page, "calendar")
+  expect((await page.getByTestId("calendar-net").textContent()).trim() === "+20" && await page.getByTestId("calendar-tap").count() === 1, "Calendar Month shows the effective desktop tap")
+  await shot(page, "calendar-month-light")
+  await page.locator('[data-act="calendar-view"][data-v="week"]').click()
+  expect(await page.locator(".cal-day").count() === 7 && await page.locator(".cal-day small").first().textContent() === "Mon", "Calendar Week starts Monday in Electron")
+  await shot(page, "calendar-week-light")
+
   // The preload follows the existing page theme, without changing the web UI.
   await tab(page, "setting")
   await page.locator('[data-act="theme"][data-v="dark"]').click()
@@ -179,6 +190,12 @@ try {
   const color = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor())
   expect(color.toLowerCase() === "#09090b", "window background follows the page theme", color)
   await shot(page, "setting-dark")
+  await tab(page, "calendar")
+  await shot(page, "calendar-week-dark")
+  await page.locator('[data-act="calendar-view"][data-v="month"]').click()
+  await shot(page, "calendar-month-dark")
+  await tab(page, "stats")
+  await shot(page, "stats-dark")
 
   browser = await chromium.launch({ headless: true })
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })

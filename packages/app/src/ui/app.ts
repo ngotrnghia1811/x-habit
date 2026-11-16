@@ -1,6 +1,8 @@
 import { LOCAL, type Store } from "../data/actions"
 import { derive, type Derived } from "../data/derive"
-import { snapshot } from "../data/doc"
+import { logEntries, snapshot } from "../data/doc"
+import { addDays, dayStart } from "../data/derive"
+import { moveMonth, type ChartRange } from "../data/stats"
 import { fmt, signed } from "../data/format"
 import { saveClosedGroups, loadClosedGroups } from "../data/prefs"
 import type { TaskState } from "../data/types"
@@ -13,6 +15,8 @@ import { rowMenu, wireRowMenu } from "./row-menu"
 import type { SyncView } from "../sync/room-link"
 import { settingTab, syncRow } from "./setting-tab"
 import { tasksTab } from "./tasks-tab"
+import { statsTab } from "./stats-tab"
+import { calendarTab } from "./calendar-tab"
 import type { Look } from "./theme"
 import { fly, Toast } from "./toast"
 import type { TabName, UiState, ViewData } from "./view-state"
@@ -23,6 +27,7 @@ import type { TabName, UiState, ViewData } from "./view-state"
 const TABS: [TabName, string, string][] = [
   ["main", "home", "Main"],
   ["tasks", "tasks", "Tasks"],
+  ["calendar", "calendar", "Calendar"],
   ["stats", "stats", "Stats"],
   ["setting", "set", "Setting"],
 ]
@@ -39,6 +44,12 @@ export class App {
     closed: loadClosedGroups(),
     focusName: false,
     lastPct: null,
+    statsTag: "all",
+    statsRange: "day",
+    logFilter: { action: "all", date: "", device: "all" },
+    logLimit: 30,
+    calendarView: "month",
+    calendarDay: dayStart(Date.now()),
   }
   private readonly tabs = document.createElement("nav")
   private readonly view = document.createElement("main")
@@ -120,7 +131,8 @@ export class App {
       this.view.innerHTML = m.html
       pct = m.pct
     } else if (this.ui.tab === "tasks") this.view.innerHTML = tasksTab(v)
-    else if (this.ui.tab === "stats") this.view.innerHTML = `<h2 class="vh">Stats</h2><div class="list"><p class="empty">Stats come in a later build.</p></div>`
+    else if (this.ui.tab === "stats") this.view.innerHTML = statsTab(v, logEntries(this.store.doc), Date.now())
+    else if (this.ui.tab === "calendar") this.view.innerHTML = calendarTab(v, logEntries(this.store.doc))
     else this.view.innerHTML = settingTab(v, this.look.theme, this.look.uiScale, this.sync)
     this.view.scrollTop = scroll
     const sheetScroll = this.ovl.querySelector(".sheet")?.scrollTop ?? 0
@@ -260,6 +272,43 @@ export class App {
         this.ui.filter = v as TaskState
         this.render()
         return
+      case "stats-tag":
+        this.ui.statsTag = v
+        this.render()
+        return
+      case "stats-range":
+        this.ui.statsRange = v as ChartRange
+        this.render()
+        return
+      case "calendar-view":
+        this.ui.calendarView = v === "week" ? "week" : "month"
+        this.render()
+        return
+      case "calendar-day":
+        this.ui.calendarDay = Number(v)
+        this.render()
+        return
+      case "calendar-move":
+        this.ui.calendarDay = this.ui.calendarView === "week" ? addDays(this.ui.calendarDay, Number(v) * 7) : moveMonth(this.ui.calendarDay, Number(v))
+        this.render()
+        return
+      case "calendar-today":
+        this.ui.calendarDay = dayStart(Date.now())
+        this.render()
+        return
+      case "log-more":
+        this.ui.logLimit += 40
+        this.render()
+        return
+      case "log-clear":
+        this.ui.logFilter = { action: "all", date: "", device: "all" }
+        this.ui.logLimit = 30
+        this.render()
+        return
+      case "delete-tap":
+        if (this.store.deleteTap(id)) this.refresh("Tap deleted. Saved log rows stay unchanged.", true)
+        else this.toast.show("This tap does not count. Undo or Redo can restore it.", false)
+        return
       case "newround-now":
         return this.startRound()
       case "newround":
@@ -343,6 +392,12 @@ export class App {
   private onChange(e: Event): void {
     const el = e.target as HTMLInputElement | HTMLSelectElement
     const f = el.dataset["f"]
+    if (f === "log-action" || f === "log-date" || f === "log-device") {
+      this.ui.logFilter[f === "log-action" ? "action" : f === "log-date" ? "date" : "device"] = el.value
+      this.ui.logLimit = 30
+      this.render()
+      return
+    }
     const edit = this.ui.editId ? this.store.task(this.ui.editId) : undefined
     const whole = (text: string): number => parseInt(text.replace(/[^\d]/g, ""), 10)
     if (f === "goal-round") {

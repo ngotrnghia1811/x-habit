@@ -62,7 +62,7 @@ export interface LogEntry {
   device: string
   kind: LogKind
   text: string
-  // The tap of a "tap" entry, so the log view can strike out an undone tap.
+  // Links an action to its tap. Saved log rows never change (Q-A 7.2).
   tapId?: string
 }
 

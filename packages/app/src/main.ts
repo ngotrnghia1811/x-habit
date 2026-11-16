@@ -2,23 +2,23 @@ import { IndexeddbPersistence } from "y-indexeddb"
 import { Store } from "./data/actions"
 import { DOC_NAME, map, newDoc, randomId, logEntries } from "./data/doc"
 import { deviceId, deviceName } from "./data/prefs"
-import type { Tap, Task } from "./data/types"
+import type { LogEntry, Snapshot, Tap, Task } from "./data/types"
+import { addDays, dayStart } from "./data/derive"
 import { hubUrl } from "./sync/hub-url"
 import { RoomLink, SYNC_OFF } from "./sync/room-link"
 import { App } from "./ui/app"
 import { Look } from "./ui/theme"
 import "./style.css"
 
-const DAY_MS = 86_400_000
-
 // The hook of scripts/check-app.mjs. The check cannot make taps on past days
 // through the UI, so it writes them here to test the streaks. It also reads
-// the kinds of the click log, which has no view until unit P5. check:sync
+// the kinds of the click log. check:sync
 // reads the number of rounds.
 interface TestHook {
   seedTaps(list: { task: string; value: number; daysAgo: number }[]): number
   logKinds(): string[]
   roundCount(): number
+  seedStats(fixture: Pick<Snapshot, "tasks" | "taps" | "rounds" | "tags"> & { log: LogEntry[] }): void
 }
 
 // WHY 4 s: a first start waits this long for the rounds of the hub.
@@ -73,7 +73,7 @@ async function start(): Promise<void> {
             id: randomId(),
             taskId: task.id,
             value: item.value,
-            time: Date.now() - item.daysAgo * DAY_MS,
+            time: addDays(dayStart(Date.now()), -item.daysAgo) + 12 * 3_600_000,
             deviceId: store.device.id,
             device: store.device.name,
             mark: "none",
@@ -86,6 +86,18 @@ async function start(): Promise<void> {
     },
     logKinds: () => logEntries(doc).map((e) => e.kind),
     roundCount: () => map(doc, "rounds").size,
+    // No sample data lives in the app. Only the isolated check supplies it.
+    seedStats(fixture) {
+      const query = new URL(location.href).searchParams
+      if (query.get("check") !== "app" || query.get("hub") !== "off") throw new Error("Fixtures require an isolated app check")
+      doc.transact(() => {
+        for (const name of ["tasks", "taps", "rounds", "tags", "log"] as const) map(doc, name).clear()
+        for (const name of ["tasks", "taps", "rounds", "log"] as const) {
+          for (const row of fixture[name]) map(doc, name).set(row.id, row)
+        }
+        for (const [tag, color] of Object.entries(fixture.tags)) map(doc, "tags").set(tag, color)
+      }, "check-seed")
+    },
   }
   ;(window as unknown as { __xhabitCheck: TestHook }).__xhabitCheck = hook
 }

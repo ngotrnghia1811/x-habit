@@ -164,4 +164,21 @@ describe("Store", () => {
     store.tap(t.id)
     expect(store.history.canRedo).toBe(false)
   })
+
+  it("keeps original saved log rows unchanged after Undo, Redo, rename and tap deletion", () => {
+    const { store } = setup()
+    const task = makeTask(store, null, "Original name", 20)
+    const tap = store.tap(task.id) as Tap
+    const original = structuredClone(logEntries(store.doc))
+    store.undo()
+    store.redo()
+    store.editTask(task.id, { name: "Renamed" })
+    store.deleteTap(tap.id)
+    store.undo()
+    store.redo()
+    for (const entry of original) expect(map(store.doc, "log").get(entry.id)).toEqual(entry)
+    expect(logEntries(store.doc).filter((e) => e.kind === "undo")).toHaveLength(2)
+    expect(logEntries(store.doc).filter((e) => e.kind === "redo")).toHaveLength(2)
+    expect(map<Tap>(store.doc, "taps").get(tap.id)?.mark).toBe("deleted")
+  })
 })

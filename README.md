@@ -14,7 +14,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 |---|---|---|
 | P3 | Main, Tasks and Setting tabs, data on this device, Undo and Redo, click log data | done |
 | P4 | Hub, sync, Android install | checked and committed, phone confirmed working (Q-A 6.1) |
-| P5 | Stats, Calendar and the click log view | later, mockup first (Q-A 7.3) |
+| P5 | Rich Stats, Calendar Month and Week, click log view | implemented, checks below (Q-A 8.1 to 8.3) |
 | P6 | Mac app and install script | checked, committed as 2e20ff2, installed |
 
 ## Words
@@ -97,21 +97,48 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 
 ### Stats tab
 
-- Unit P5 builds it. Until then the tab shows "Stats come in a later build".
-- Target (Q-A 1.7): cards Today, Streak (and best), Round, All time; a points chart for 30 days, 12 weeks and 6 months; a 21-week heat map; points by tag and by item; the task streaks; the rounds with New round; the click log.
+- Show compact cards for Today, current and best streak, current Round, and All time (Q-A 1.7).
+- Tag chips filter charts, the heat map, breakdowns, and the task streak list.
+  - Cards, round history, and the click log always show all tags. A scope line explains this.
+  - Points use the current inherited task tags. The data has no historical tag snapshots.
+- Show real point bins for 30 calendar days, 12 Monday-based weeks, and six calendar months.
+  - Good points sit above a visible zero line. Bad points sit below it.
+  - Open Point values to read exact net, good, and bad values.
+- Show 21 Monday-based weeks in the activity heat map.
+  - Separate positive, negative, zero, and empty days. Give each day accessible date and point text.
+  - A flame means at least one effective good tap, even when the net is negative (Q-A 3.5).
+- Show all-time points by tag and by task, including hidden, archived, deleted, and missing tasks.
+  - Task rows count own taps, not child subtotals. This prevents double-counting.
+  - Tags overlap. Their totals need not equal the global total.
+- Show individual task streaks. Good tasks and groups count good days. Bad tasks count clean days (Q-A 4.1).
+- Show round history with derived totals. New round asks for confirmation and never starts automatically (Q-A 3.3).
 
 ### Click log
 
 - The app saves each tap and each change with the time to the second and the device (Q-A 2.1, Q-A 3.6).
 - Changes: Undo, Redo, delete of a tap, Hide, Archive, Delete, Restore, edits, moves, New round, goal change.
 - Tab switches, filters and opening a group leave no row.
-- Unit P3 saves the log. Unit P5 shows it in Stats.
+- Stats shows the saved text, local date, time to the second, action, and device.
+  - Filter by action, local date, and exact device id. Devices can share a display name.
+  - Show 30 rows first. Load more adds 40 rows.
+  - Sort matching timestamps by id, so row order stays stable.
+- Keep original rows unchanged after Undo, Redo, rename, and tap deletion (Q-A 7.2).
+  - Undo and Redo append separate action rows. Never strike through old tap rows.
+  - The tap's Delete button changes effective totals. Its saved row stays.
 
 ### Calendar tab
 
-- Build with Stats in P5, after mockup approval (Q-A 7.3).
-- Show a month grid with daily net points, green/red colors and streak flames.
-- Select a day to see its taps.
+- Switch between Month and Week. Both start on Monday (Q-A 8.2, Q-A 8.3).
+- Show daily net points, green/red colors, and a flame for an effective good tap.
+  - Distinguish balanced taps at zero from days without taps.
+  - Outline the selected date in the accent color. Underline today.
+- Month shows a seven-column date grid, month arrows, and Today.
+- Week shows seven dates, the week range, week arrows, and Today. It adds no scheduling (Q-A 8.2).
+- Select a date to see effective taps with saved names, values, time to the second, and device.
+  - Exclude undone and deleted taps. Keep the full action history in Stats.
+  - Use saved tap text when available. Fall back safely for missing tasks.
+- Use local calendar arithmetic across clock changes, month ends, and year ends.
+- At high UI scale, scroll the dates inside their panel. Keep the page within the window.
 
 ### Setting tab
 
@@ -125,10 +152,9 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 
 ### Layout
 
-- Tabs: Main, Tasks, Stats, Setting (Q-A 1.8, Q-A 2.1).
+- Tabs: Main, Tasks, Calendar, Stats, Setting (Q-A 7.3).
   - On a narrow window (the phone) the tabs sit at the bottom, where the thumb reaches.
   - On a wide window (the Mac) they sit at the top. Setting sits at the right end.
-  - P5 adds Calendar between Tasks and Stats (Q-A 7.3).
   - P8 replaces the Setting tab with a cog window (Q-A 5.5).
 - Tap targets are at least 44 px, or 40 px for the value buttons inside a 48 px row.
 - Look: the colors, icons and spacing of `docs/mockup.html`. Text has high contrast. Every task has a color and an icon (Q-A 2.1).
@@ -250,7 +276,12 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - It prints one row per step: `PASS name - detail`, `FAIL name - detail` or `SKIP name - detail`. The last line is `PASS` or `FAIL: N step(s) failed`. SKIP is not a pass.
   - It saves screenshots in `check-logs/`, named `app-<browser>-<step>.png`.
   - It runs headless and never takes the focus.
-  - It writes taps on past days through `window.__xhabitCheck`, because the UI cannot make them. The hook also reads the kinds of the click log and the number of rounds.
+  - It writes past taps through `window.__xhabitCheck`, because the UI cannot make them.
+  - The hook also reads log kinds and round counts. Its Stats fixture runs only when the check calls it.
+  - P5 checks use a fixed browser clock and a local time zone, with deterministic history in the isolated profile.
+  - Check Stats cards, chart ranges, tags, historical points, rounds, log filters, pagination, and unchanged Undo/Redo rows.
+  - Check Month and Week selection, arrows, Today, seconds, devices, empty days, negative days, and balanced days.
+  - Save light and dark screenshots, plus 360px layouts at 150% scale. Save browser traces too.
 - `pnpm check:sync`: builds the app and starts the real hub on the test ports 17067 and 17068 with a temp data folder.
   - The phone is a Chromium with the Pixel 7 profile. The Mac is a WebKit of 1280 x 800. Both load the app from the hub.
   - Steps: both show Synced. A task and taps on one device show on the other. The second device makes no second round.
@@ -263,6 +294,7 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - It uses a temporary app profile and hub data folder. It never touches the real data.
   - The test hub uses HTTP 17097. Port 17098 is reserved for HTTPS, which stays off in this check.
   - It checks Main, a +20 tap, Cmd+Z, Shift+Cmd+Z, the native Undo menu, and the window theme.
+  - It checks Stats, immutable action rows, and Calendar Month and Week with the real Electron shell.
   - It checks Synced, a second Chromium client, and an offline restart with the saved total.
   - It fails on page errors or unexpected console errors. Failed sockets after the hub stops are expected.
   - It watches focus with `lsappinfo`. The Electron window stays inactive and Chromium runs headless.
@@ -278,6 +310,7 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - `src/data/`: the data and the pure rules, with no DOM.
     - `types.ts`: the records of the document. `doc.ts`: the document and its maps.
     - `derive.ts`: totals, rounds, bar scale, streaks, days clean, tags and moves.
+    - `stats.ts`: local Calendar dates, daily points, chart bins, best streak, breakdowns, rounds, and log filters.
     - `actions.ts`: every user action as one transaction with a log entry and an Undo step.
     - `history.ts`: Undo and Redo, 100 steps in memory.
     - `prefs.ts`: the device id, the theme, the UI scale and the closed groups in localStorage.

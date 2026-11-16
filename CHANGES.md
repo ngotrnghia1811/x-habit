@@ -2,6 +2,24 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-15 Unit P5 Stats and Calendar
+
+- Add Rich Stats with cards, point charts, activity, breakdowns, task streaks and rounds (Q-A 1.7).
+  - Derive every total from effective taps. Keep historical points for hidden, archived and deleted tasks.
+  - Show all-time own points in breakdowns. Do not count child subtotals twice.
+  - Use current inherited tags. Explain overlapping tags and the scope of each section.
+- Add Calendar Month and Week, with Monday starts (Q-A 7.3, Q-A 8.2, Q-A 8.3).
+  - Show net points, good-tap flames, and selected-day taps with exact times and devices.
+  - Distinguish balanced days from empty days. Use local calendar arithmetic across daylight saving changes.
+  - Keep narrow, large-scale date grids inside their own scroll area.
+- Add click-log filters and pagination. Keep original saved rows unchanged after Undo and Redo (Q-A 7.2).
+  - Append separate Undo and Redo rows. Retain the Delete tap action.
+- Main verification passed all five scripted P5.1 checks. The builder reported 68 passing tests.
+  - Inspect phone Chromium and Mac WebKit Stats, Month and Week screenshots in light and dark.
+  - Inspect narrow, large-scale Week and the click-log filters and rows.
+  - Real-phone use and updated Mac installation remain unverified for P5.
+- Day timeline and task autocomplete are approved, but not built in this unit (Q-A 9.1 to 9.4).
+
 ## 2026-11-15 Unit P6 Mac app (2e20ff2)
 
 - Add the sandboxed Electron app at `x-habit://app/`, adapted from x-pdf (Q-A 6.4).

@@ -7,6 +7,7 @@ const PATHS: Record<string, string> = {
   home: "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z",
   tasks: "M10 6h10M10 12h10M10 18h10M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5 2.5-2.5M3.5 18l1.5 1.5 2.5-2.5",
   stats: "M4 20V11M10 20V5M16 20v-6M21 20H3",
+  calendar: "M5 5h14a2 2 0 0 1 2 2v13H3V7a2 2 0 0 1 2-2zM7 3v5M17 3v5M3 10h18M7 14h2M13 14h2M7 17h2",
   set: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1" + circle(15, 6, 2) + circle(9, 12, 2) + circle(17, 18, 2),
   undo: "M9 15L4 10l5-5M4 10h11a5 5 0 0 1 0 10h-3",
   redo: "M15 15l5-5-5-5M20 10H9a5 5 0 0 0 0 10h3",
