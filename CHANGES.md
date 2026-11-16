@@ -2,7 +2,7 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
-## 2026-11-15 Unit P15 Calendar Day
+## 2026-11-15 Unit P15 Calendar Day (238aadf)
 
 - Add Day beside Month and Week, with an hourly downward timeline (Q-A 9.1, Q-A 9.3).
   - Show exact-time dots. Stack nearby cards without hiding taps.
@@ -16,10 +16,13 @@ Each entry names the unit, the Q-A records that it rests on, and the last commit
 - Main verification passed all four scripted P15.1 checks. The builder reported 78 passing tests.
   - Inspect phone Chromium and Mac WebKit Day and autocomplete in light and dark.
   - Inspect close-time cards and narrow autocomplete controls at 150% scale.
-  - Updated installation and real-phone operation remain unverified at this commit.
+  - Install `/Applications/x-habit.app` from commit 238aadf. Keep the previous app and open nothing.
+  - Check the installed bundle with a temporary profile. Day autocomplete records one +20 tap in Stats and the log.
+  - Confirm the packaged origin, correct build, inactive window, and no page errors. Remove the temporary profile afterward.
+  - Real-phone operation, normal Finder launch and installer `--restart` remain unverified.
 - Hold the README Calendar update for user approval. Quote its old rule and Q-A 9.1 to 9.3.
 
-## 2026-11-15 Unit P5 Stats and Calendar
+## 2026-11-15 Unit P5 Stats and Calendar (03247e9)
 
 - Add Rich Stats with cards, point charts, activity, breakdowns, task streaks and rounds (Q-A 1.7).
   - Derive every total from effective taps. Keep historical points for hidden, archived and deleted tasks.
@@ -34,7 +37,7 @@ Each entry names the unit, the Q-A records that it rests on, and the last commit
 - Main verification passed all five scripted P5.1 checks. The builder reported 68 passing tests.
   - Inspect phone Chromium and Mac WebKit Stats, Month and Week screenshots in light and dark.
   - Inspect narrow, large-scale Week and the click-log filters and rows.
-  - Real-phone use and updated Mac installation remain unverified for P5.
+  - Update the Mac installation with P15, commit 238aadf. Real-phone use remains unverified for P5.
 - Day timeline and task autocomplete are approved, but not built in this unit (Q-A 9.1 to 9.4).
 
 ## 2026-11-15 Unit P6 Mac app (2e20ff2)
