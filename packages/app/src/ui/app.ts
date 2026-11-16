@@ -3,6 +3,7 @@ import { derive, type Derived } from "../data/derive"
 import { logEntries, snapshot } from "../data/doc"
 import { addDays, dayStart } from "../data/derive"
 import { moveMonth, type ChartRange } from "../data/stats"
+import { entryTask, taskChoices, timelinePosition, type DayEntry } from "../data/day"
 import { fmt, signed } from "../data/format"
 import { saveClosedGroups, loadClosedGroups } from "../data/prefs"
 import type { TaskState } from "../data/types"
@@ -58,6 +59,8 @@ export class App {
   private d!: Derived
   private lastScale: number | null = null
   private pointerDown = false
+  private dayEntry: DayEntry | null = null
+  private clockDay = dayStart(Date.now())
   private renderTimer: ReturnType<typeof setTimeout> | undefined
   private readonly menuWire: { takeSuppress: () => boolean }
   private readonly dragWire: { takeSuppress: () => boolean }
@@ -77,6 +80,13 @@ export class App {
     root.addEventListener("click", (e) => this.onClick(e))
     root.addEventListener("change", (e) => this.onChange(e))
     root.addEventListener("keydown", (e) => this.onFieldKey(e))
+    root.addEventListener("input", (e) => this.onDayInput(e))
+    root.addEventListener("submit", (e) => {
+      if ((e.target as Element).matches(".day-entry")) {
+        e.preventDefault()
+        this.submitDay()
+      }
+    })
     document.addEventListener("keydown", (e) => this.onKey(e))
     document.addEventListener("pointerdown", () => (this.pointerDown = true), true)
     document.addEventListener("pointerup", () => (this.pointerDown = false), true)
@@ -104,6 +114,11 @@ export class App {
       if (tr.origin !== LOCAL) this.refresh()
     })
     this.refresh()
+    // A clock refresh preserves the timeline position and the input caret.
+    window.setInterval(() => this.tickDay(), 15_000)
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) this.tickDay()
+    })
   }
 
   // ---- drawing ----
@@ -120,6 +135,14 @@ export class App {
     clearTimeout(this.renderTimer)
     this.renderTimer = undefined
     const v = this.data()
+    const oldTimeline = this.view.querySelector<HTMLElement>(".day-scroll")
+    const dayScroll = oldTimeline?.scrollTop
+    const oldDay = oldTimeline?.dataset["day"]
+    const input = this.view.querySelector<HTMLInputElement>("#day-query")
+    const editingDay = input === document.activeElement
+    const focusedDayButton = document.activeElement?.closest<HTMLElement>(".day-entry button")
+    const caret = input?.selectionStart ?? 0
+    if (this.dayEntry && (this.dayEntry.day !== dayStart(Date.now()) || this.ui.tab !== "calendar" || this.ui.calendarView !== "day" || dayStart(this.ui.calendarDay) !== this.dayEntry.day)) this.dayEntry = null
     this.tabs.innerHTML = TABS.map(
       ([k, icon, label]) =>
         `<button class="tab${k === "setting" ? " end" : ""}" data-act="tab" data-v="${k}" data-testid="tab-${k}" ${this.ui.tab === k ? 'aria-current="page"' : ""}>${ic(icon, 22)}<span>${label}</span></button>`,
@@ -132,9 +155,25 @@ export class App {
       pct = m.pct
     } else if (this.ui.tab === "tasks") this.view.innerHTML = tasksTab(v)
     else if (this.ui.tab === "stats") this.view.innerHTML = statsTab(v, logEntries(this.store.doc), Date.now())
-    else if (this.ui.tab === "calendar") this.view.innerHTML = calendarTab(v, logEntries(this.store.doc))
+    else if (this.ui.tab === "calendar") this.view.innerHTML = calendarTab(v, logEntries(this.store.doc), this.dayEntry)
     else this.view.innerHTML = settingTab(v, this.look.theme, this.look.uiScale, this.sync)
     this.view.scrollTop = scroll
+    const timeline = this.view.querySelector<HTMLElement>(".day-scroll")
+    if (timeline) {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+      const now = this.view.querySelector<HTMLElement>(".day-now")
+      timeline.scrollTop = oldDay === timeline.dataset["day"] && dayScroll !== undefined ? dayScroll : now ? parseFloat(now.style.top) * rem - timeline.clientHeight * 0.35 : 0
+    }
+    if (editingDay && this.dayEntry) {
+      const next = this.view.querySelector<HTMLInputElement>("#day-query")
+      next?.focus({ preventScroll: true })
+      next?.setSelectionRange(caret, caret)
+    } else if (focusedDayButton && this.dayEntry) {
+      const act = focusedDayButton.dataset["act"]
+      const id = focusedDayButton.dataset["id"]
+      const selector = act ? `[data-act="${act}"]${id ? `[data-id="${CSS.escape(id)}"]` : ""}` : '[type="submit"]'
+      this.view.querySelector<HTMLElement>(`.day-entry ${selector}`)?.focus({ preventScroll: true })
+    }
     const sheetScroll = this.ovl.querySelector(".sheet")?.scrollTop ?? 0
     this.ovl.innerHTML = rowMenu(v) + editSheet(v)
     const sheet = this.ovl.querySelector(".sheet")
@@ -181,6 +220,58 @@ export class App {
   }
 
   // ---- actions ----
+
+  private tickDay(): void {
+    const today = dayStart(Date.now())
+    const changed = today !== this.clockDay
+    this.clockDay = today
+    if (changed) this.dayEntry = null
+    if (this.pointerDown && !changed) return
+    if (this.ui.tab === "calendar" && this.ui.calendarView === "day") this.render()
+  }
+
+  private centerNow(): void {
+    const timeline = this.view.querySelector<HTMLElement>(".day-scroll")
+    if (!timeline || dayStart(this.ui.calendarDay) !== dayStart(Date.now())) return
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+    timeline.scrollTop = timelinePosition(this.ui.calendarDay, Date.now()) * rem - timeline.clientHeight * 0.35
+  }
+
+  private onDayInput(e: Event): void {
+    const input = e.target as HTMLInputElement
+    if (input.dataset["f"] !== "day-query" || !this.dayEntry) return
+    this.dayEntry.query = input.value
+    this.dayEntry.selectedId = null
+    this.dayEntry.value = null
+    this.dayEntry.active = 0
+    this.render()
+  }
+
+  private chooseDay(id: string): void {
+    if (!this.dayEntry) return
+    const choices = taskChoices(snapshot(this.store.doc).tasks, this.dayEntry.query)
+    const index = choices.findIndex((c) => c.task.id === id)
+    const choice = choices[index]
+    if (!choice) return
+    this.dayEntry.selectedId = id
+    this.dayEntry.value = choice.task.value
+    this.dayEntry.active = index
+    this.render()
+    this.view.querySelector<HTMLInputElement>("#day-query")?.focus({ preventScroll: true })
+  }
+
+  private submitDay(): void {
+    const task = entryTask(snapshot(this.store.doc).tasks, this.dayEntry, this.ui.calendarDay, Date.now())
+    if (!task) {
+      this.dayEntry = null
+      this.refresh("Choose a current task from Today before recording a tap.")
+      return
+    }
+    // Clear first, so a second Submit cannot record another tap.
+    this.dayEntry = null
+    const tap = this.store.tap(task.id)
+    if (tap) this.refresh(`${signed(tap.value)} ${task.name}`, true)
+  }
 
   private undo(): void {
     const step = this.store.undo()
@@ -281,7 +372,7 @@ export class App {
         this.render()
         return
       case "calendar-view":
-        this.ui.calendarView = v === "week" ? "week" : "month"
+        this.ui.calendarView = v === "day" ? "day" : v === "week" ? "week" : "month"
         this.render()
         return
       case "calendar-day":
@@ -289,12 +380,35 @@ export class App {
         this.render()
         return
       case "calendar-move":
-        this.ui.calendarDay = this.ui.calendarView === "week" ? addDays(this.ui.calendarDay, Number(v) * 7) : moveMonth(this.ui.calendarDay, Number(v))
+        this.ui.calendarDay = this.ui.calendarView === "month" ? moveMonth(this.ui.calendarDay, Number(v)) : addDays(this.ui.calendarDay, Number(v) * (this.ui.calendarView === "week" ? 7 : 1))
         this.render()
         return
       case "calendar-today":
         this.ui.calendarDay = dayStart(Date.now())
+        this.dayEntry = null
         this.render()
+        this.centerNow()
+        return
+      case "day-now":
+        if (dayStart(this.ui.calendarDay) !== dayStart(Date.now())) return
+        this.dayEntry = { day: dayStart(Date.now()), query: "", selectedId: null, value: null, active: 0 }
+        this.render()
+        this.view.querySelector<HTMLInputElement>("#day-query")?.focus()
+        return
+      case "day-choice":
+        this.chooseDay(id)
+        return
+      case "day-cancel":
+        this.dayEntry = null
+        this.render()
+        this.view.querySelector<HTMLButtonElement>(".day-now")?.focus({ preventScroll: true })
+        return
+      case "day-tasks":
+        this.dayEntry = null
+        this.ui.tab = "tasks"
+        this.ui.filter = "active"
+        this.render()
+        this.view.scrollTop = 0
         return
       case "log-more":
         this.ui.logLimit += 40
@@ -431,6 +545,31 @@ export class App {
   // Enter in a field: a new tag is added, any other field is done.
   private onFieldKey(e: KeyboardEvent): void {
     const el = e.target as HTMLInputElement
+    if (el.dataset["f"] === "day-query" && this.dayEntry) {
+      if (e.isComposing) return
+      const choices = taskChoices(snapshot(this.store.doc).tasks, this.dayEntry.query)
+      if (e.key === "Escape") {
+        e.preventDefault()
+        this.dayEntry = null
+        this.render()
+        this.view.querySelector<HTMLButtonElement>(".day-now")?.focus({ preventScroll: true })
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault()
+        this.dayEntry.active = choices.length ? (this.dayEntry.active + (e.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length : 0
+        this.dayEntry.selectedId = null
+        this.dayEntry.value = null
+        this.render()
+        this.view.querySelector('[role="option"][aria-selected="true"]')?.scrollIntoView({ block: "nearest" })
+      } else if (e.key === "Enter") {
+        e.preventDefault()
+        if (this.dayEntry.selectedId) this.submitDay()
+        else {
+          const choice = choices[this.dayEntry.active]
+          if (choice) this.chooseDay(choice.task.id)
+        }
+      }
+      return
+    }
     if (e.key !== "Enter" || !el.matches?.("input")) return
     e.preventDefault()
     if (el.dataset["f"] === "newtag") {

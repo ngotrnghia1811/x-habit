@@ -49,4 +49,35 @@ describe("Stats and Calendar rendering", () => {
     expect(row(statsTab(v, LOG, NOW))).toBe(before)
     expect(calendarTab(v, LOG)).toContain("No taps on this day.")
   })
+
+  it("renders Day with escaped historical taps, an hourly ruler and Today-only entry", () => {
+    const v = view()
+    v.ui.calendarView = "day"
+    const html = calendarTab(v, LOG, null, NOW)
+    expect(html).toContain('data-testid="day-event"')
+    expect(html).toContain('data-testid="day-now"')
+    expect(html.match(/class="day-hour"/g)).toHaveLength(25)
+    expect(html).toContain("14:00:00")
+    expect(html).toContain("&lt;img")
+    expect(html).not.toContain("<img")
+    expect(html).not.toContain("Renamed")
+    expect(calendarTab(v, LOG, null, NOW + 86400000)).not.toContain('data-testid="day-now"')
+  })
+
+  it("escapes autocomplete paths, requires selection, and excludes valueless or deleted choices", () => {
+    const v = view()
+    v.ui.calendarView = "day"
+    v.s.tasks[0]!.state = "active"
+    v.s.tasks[0]!.name = TEXT
+    v.d = derive(v.s, NOW)
+    const draft = { day: new Date(2026, 10, 15).getTime(), query: TEXT, selectedId: null, value: null, active: 0 }
+    const html = calendarTab(v, LOG, draft, NOW)
+    expect(html).not.toContain("<img")
+    expect(html).toContain('data-id="task"')
+    expect(html).toContain('data-testid="day-submit" disabled')
+    const chosen = calendarTab(v, LOG, { ...draft, selectedId: "task", value: 20 }, NOW)
+    expect(chosen).toContain("Record +20")
+    v.s.tasks[0]!.value = null
+    expect(calendarTab(v, LOG, draft, NOW)).toContain("No matching tappable task.")
+  })
 })

@@ -19,7 +19,7 @@ export interface UiState {
   statsRange: ChartRange
   logFilter: LogFilter
   logLimit: number
-  calendarView: "month" | "week"
+  calendarView: "month" | "week" | "day"
   calendarDay: number
 }
 

@@ -1153,6 +1153,39 @@ button {
   background: var(--neg);
 }
 
+/* Day uses rem for both the hourly ruler and collision-free tap cards. */
+.day-scroll { height: min(50vh, 28rem); min-height: 14rem; overflow: auto; border: 1px solid var(--ln); border-radius: .625rem; margin: .5rem; overscroll-behavior: contain; }
+.day-ruler { position: relative; margin: 1rem .5rem 1rem 0; }
+.day-hour { position: absolute; left: 0; right: 0; border-top: 1px solid var(--ln); }
+.day-hour > span { position: absolute; top: .2rem; left: .25rem; max-width: 3.5rem; font-size: .6875rem; font-variant-numeric: tabular-nums; color: var(--mu); }
+.day-event, .day-now { position: absolute; left: 4rem; right: .25rem; height: 4.5rem; border: 1px solid var(--ln); border-radius: .5rem; padding: .625rem; background: var(--sf); color: var(--tx); }
+.day-event { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .375rem; align-content: center; }
+.day-event > .nm { font-size: .8125rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.day-event > small { grid-column: 1 / -1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .6875rem; color: var(--mu); }
+.day-event > b:not(.nm) { font-size: .875rem; font-variant-numeric: tabular-nums; }
+.day-dot { position: absolute; left: 3.65rem; width: .25rem; min-height: .25rem; border-left: 2px solid var(--ac); border-bottom: 2px solid var(--ac); }
+.day-dot::before { content: ""; position: absolute; left: -.25rem; top: -.125rem; width: .375rem; height: .375rem; border-radius: 50%; background: var(--ac); }
+.day-dot.good, .day-dot.good::before { border-color: var(--pos); }
+.day-dot.good::before { background: var(--pos); }
+.day-dot.bad, .day-dot.bad::before { border-color: var(--neg); }
+.day-dot.bad::before { background: var(--neg); }
+.day-now-line { position: absolute; left: 3.5rem; right: 0; border-top: 2px solid var(--ac); }
+.day-now { display: flex; align-items: center; gap: .5rem; cursor: pointer; border: 2px solid var(--ac); color: var(--ac); text-align: left; }
+.day-now span { min-width: 0; font-size: .8125rem; }
+.day-now small { display: block; margin-top: .125rem; }
+.day-entry { margin: .5rem; padding: .75rem; border: 2px solid var(--ac); border-radius: .625rem; background: var(--sf); }
+.day-entry > label { display: block; font-weight: 700; margin-bottom: .375rem; }
+.day-entry input { width: 100%; min-width: 0; min-height: 2.75rem; border: 1px solid var(--ln); background: var(--sf); color: var(--tx); border-radius: .375rem; padding: .5rem; font: inherit; }
+#day-options { max-height: 12rem; overflow-y: auto; margin-top: .375rem; }
+.day-option { display: flex; align-items: center; gap: .5rem; justify-content: space-between; width: 100%; min-height: 2.75rem; border: 1px solid transparent; border-radius: .375rem; padding: .5rem; text-align: left; font: inherit; font-size: .8125rem; background: var(--sf); color: var(--tx); cursor: pointer; }
+.day-option > span { min-width: 0; overflow-wrap: anywhere; }
+.day-option > b { white-space: nowrap; }
+.day-option[aria-selected="true"], .day-option.chosen { border-color: var(--ac); background: color-mix(in srgb, var(--ac) 12%, var(--sf)); }
+.day-entry-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .375rem; }
+.day-entry-actions .btn { min-height: 2.75rem; white-space: normal; }
+.day-entry :focus-visible, .day-scroll:focus-visible, .day-now:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
+.calendar-head { flex-wrap: wrap; }
+
 /* ---- dialog (ui/ask-dialog.ts) ---- */
 
 .ask-dialog {

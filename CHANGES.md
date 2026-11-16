@@ -2,6 +2,23 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-15 Unit P15 Calendar Day
+
+- Add Day beside Month and Week, with an hourly downward timeline (Q-A 9.1, Q-A 9.3).
+  - Show exact-time dots. Stack nearby cards without hiding taps.
+  - Open Today near Now. Preserve timeline scroll and input focus during clock updates.
+  - Keep other dates read-only. Handle midnight and daylight saving changes.
+- Add existing-task autocomplete at Now, with parent paths and signed values (Q-A 9.2).
+  - Keep duplicate names tied to distinct task IDs. Exclude untappable tasks and hidden branches.
+  - Recheck the selected value and task state before submission. Cancel records nothing.
+  - Record one ordinary tap at submission time. Keep sync, Undo and Redo unchanged (Q-A 9.1).
+  - Keep saved log rows unchanged. Append Undo and Redo rows separately (Q-A 7.2).
+- Main verification passed all four scripted P15.1 checks. The builder reported 78 passing tests.
+  - Inspect phone Chromium and Mac WebKit Day and autocomplete in light and dark.
+  - Inspect close-time cards and narrow autocomplete controls at 150% scale.
+  - Updated installation and real-phone operation remain unverified at this commit.
+- Hold the README Calendar update for user approval. Quote its old rule and Q-A 9.1 to 9.3.
+
 ## 2026-11-15 Unit P5 Stats and Calendar
 
 - Add Rich Stats with cards, point charts, activity, breakdowns, task streaks and rounds (Q-A 1.7).
