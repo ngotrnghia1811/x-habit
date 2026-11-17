@@ -37,6 +37,7 @@ const PATHS: Record<string, string> = {
   trophy: "M8 4h8v5a4 4 0 0 1-8 0zM8 6H4.5a3.5 3.5 0 0 0 3.8 4M16 6h3.5a3.5 3.5 0 0 1-3.8 4M12 13v4M8.5 21h7M10 17h4l.5 4h-5z",
   clock: circle(12, 12, 9) + "M12 7v5l3 2",
   x: "M6 6l12 12M18 6L6 18",
+  close: "M6 6l12 12M18 6L6 18",
   edit: "M4 20l4.5-1L19 8.5 15.5 5 5 15.5z",
   sync: "M20 8a8 8 0 0 0-14-3L4 7M4 3v4h4M4 16a8 8 0 0 0 14 3l2-2M20 21v-4h-4",
   // A shield with a check: "days clean" of a bad task.

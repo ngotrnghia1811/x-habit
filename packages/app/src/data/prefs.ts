@@ -104,3 +104,6 @@ export function loadClosedGroups(): Set<string> {
 export function saveClosedGroups(ids: ReadonlySet<string>): void {
   writeJson(CLOSED_GROUPS_KEY, [...ids])
 }
+
+export function loadPendingOpen(): boolean { return readJson("x-habit.pending-open") === true }
+export function savePendingOpen(open: boolean): void { writeJson("x-habit.pending-open", open) }

@@ -5,8 +5,12 @@ import { addDays, dayStart } from "../data/derive"
 import { moveMonth, type ChartRange } from "../data/stats"
 import { entryTask, taskChoices, timelinePosition, type DayEntry } from "../data/day"
 import { fmt, signed } from "../data/format"
-import { saveClosedGroups, loadClosedGroups } from "../data/prefs"
-import type { TaskState } from "../data/types"
+import { saveClosedGroups, loadClosedGroups, loadPendingOpen, savePendingOpen } from "../data/prefs"
+import type { PlanBand, PlanTarget, TaskState } from "../data/types"
+import { dateKey } from "../data/stats"
+import { pendingPanel, newPlanMenu, type PlanMenu } from "./pending-panel"
+import { wirePlanDrag } from "./plan-drag"
+import { snapMinute } from "../data/plans"
 import { askOk } from "./ask-dialog"
 import { wireDrag } from "./drag"
 import { editSheet } from "./edit-sheet"
@@ -58,6 +62,10 @@ export class App {
   private readonly ovl = document.createElement("div")
   private readonly toast: Toast
   private readonly settings: SettingsWindow
+  private readonly pendingDialog = document.createElement("dialog")
+  private pendingOpen = loadPendingOpen()
+  private planMenu: PlanMenu | null = null
+  private readonly planDrag: { takeSuppress: () => boolean }
   private d!: Derived
   private lastScale: number | null = null
   private pointerDown = false
@@ -80,17 +88,40 @@ export class App {
     root.append(this.tabs, this.view, this.ovl)
     this.toast = new Toast(() => this.undo())
     this.settings = new SettingsWindow(root, look, sync)
+    this.pendingDialog.className = "pending-sheet"
+    this.pendingDialog.dataset["testid"] = "pending-sheet"
+    this.pendingDialog.setAttribute("aria-label", "Pending tasks")
+    root.append(this.pendingDialog)
+    this.pendingDialog.addEventListener("cancel", (e) => { e.preventDefault(); this.closePending() })
+    this.planDrag = wirePlanDrag(root, () => {
+      this.pendingDialog.close()
+      this.planMenu = null
+      this.ui.tab = "calendar"
+      this.ui.calendarView = "day"
+      this.ui.calendarDay = dayStart(Date.now())
+      this.render()
+    }, (task, date, target) => this.makePlan(task, date, target))
     root.addEventListener("click", (e) => this.onClick(e))
     root.addEventListener("change", (e) => this.onChange(e))
     root.addEventListener("keydown", (e) => this.onFieldKey(e))
     root.addEventListener("input", (e) => {
       const el = e.target as HTMLInputElement
+      if (el.dataset["f"] === "plan-time" && this.planMenu) { this.planMenu.time = el.value; return }
       if (el.dataset["f"] === "ui-zoom") {
         this.look.setUiScale(Number(el.value) / 100)
         this.settings.dialog.querySelector('[data-testid="ui-scale"]')!.textContent = `${Math.round(this.look.uiScale * 100)}%`
       } else this.onDayInput(e)
     })
     root.addEventListener("submit", (e) => {
+      if ((e.target as Element).matches(".plan-menu")) {
+        e.preventDefault()
+        const menu = this.planMenu
+        if (menu && /^\d{2}:\d{2}$/.test(menu.time)) {
+          const [hour, minute] = menu.time.split(":").map(Number)
+          this.makePlan(menu.taskId, menu.date, { minute: snapMinute(hour! * 60 + minute!) })
+        }
+        return
+      }
       if ((e.target as Element).matches(".day-entry")) {
         e.preventDefault()
         this.submitDay()
@@ -123,6 +154,7 @@ export class App {
       if (tr.origin !== LOCAL) this.refresh()
     })
     this.refresh()
+    matchMedia(DESKTOP_LAYOUT).addEventListener("change", () => { this.pendingDialog.close(); this.render() })
     // A clock refresh preserves the timeline position and the input caret.
     window.setInterval(() => this.tickDay(), 15_000)
     document.addEventListener("visibilitychange", () => {
@@ -144,6 +176,8 @@ export class App {
     clearTimeout(this.renderTimer)
     this.renderTimer = undefined
     const v = this.data()
+    const focusedPlanTime = document.activeElement?.matches('[data-f="plan-time"]')
+    const pendingPanelScroll = this.view.querySelector(".pending-panel")?.scrollTop ?? 0
     const oldTimeline = this.view.querySelector<HTMLElement>(".day-scroll")
     const dayScroll = oldTimeline?.scrollTop
     const oldDay = oldTimeline?.dataset["day"]
@@ -165,6 +199,19 @@ export class App {
     } else if (this.ui.tab === "tasks") this.view.innerHTML = tasksTab(v)
     else if (this.ui.tab === "stats") this.view.innerHTML = statsTab(v, logEntries(this.store.doc), Date.now())
     else if (this.ui.tab === "calendar") this.view.innerHTML = calendarTab(v, logEntries(this.store.doc), this.dayEntry)
+    const withPending = this.ui.tab === "main" || (this.ui.tab === "calendar" && this.ui.calendarView === "day")
+    if (this.planMenu?.date !== dateKey(Date.now())) this.planMenu = null
+    if (withPending) {
+      const content = this.view.innerHTML
+      this.view.innerHTML = `<div class="pending-toolbar"><button class="btn ghost" data-act="pending-toggle" aria-expanded="${matchMedia(DESKTOP_LAYOUT).matches ? this.pendingOpen : this.pendingDialog.open}" aria-controls="pending-panel">${ic("tasks", 18)} Pending tasks</button></div><div class="planning-workspace"><div class="planning-content">${content}</div><aside id="pending-panel" class="pending-panel${this.pendingOpen ? " is-open" : ""}" aria-label="Pending tasks">${pendingPanel(v, Date.now(), this.planMenu)}</aside></div>`
+    } else this.pendingDialog.close()
+    const pendingScroll = this.pendingDialog.querySelector(".pending-groups")?.scrollTop ?? 0
+    this.pendingDialog.innerHTML = pendingPanel(v, Date.now(), this.planMenu)
+    const groups = this.pendingDialog.querySelector(".pending-groups")
+    if (groups) groups.scrollTop = pendingScroll
+    const nextPanel = this.view.querySelector(".pending-panel")
+    if (nextPanel) nextPanel.scrollTop = pendingPanelScroll
+    if (focusedPlanTime) (this.pendingDialog.open ? this.pendingDialog : this.view).querySelector<HTMLElement>('[data-f="plan-time"]')?.focus({ preventScroll: true })
     this.view.scrollTop = scroll
     const timeline = this.view.querySelector<HTMLElement>(".day-scroll")
     if (timeline) {
@@ -234,9 +281,9 @@ export class App {
     const today = dayStart(Date.now())
     const changed = today !== this.clockDay
     this.clockDay = today
-    if (changed) this.dayEntry = null
+    if (changed) { this.dayEntry = null; this.planMenu = null }
     if (this.pointerDown && !changed) return
-    if (this.ui.tab === "calendar" && this.ui.calendarView === "day") this.render()
+    if (changed || (this.ui.tab === "calendar" && this.ui.calendarView === "day")) this.render()
   }
 
   private centerNow(): void {
@@ -287,6 +334,27 @@ export class App {
     if (step) this.refresh(`Undone: ${step.label}`)
   }
 
+  private closePending(): void {
+    if (this.pendingDialog.open) this.pendingDialog.close()
+    else { this.pendingOpen = false; savePendingOpen(false) }
+    this.planMenu = null
+    this.render()
+    this.view.querySelector<HTMLElement>('[data-act="pending-toggle"]')?.focus({ preventScroll: true })
+  }
+
+  private makePlan(taskId: string, date: string, target: PlanTarget): void {
+    const plan = this.store.planTask(taskId, date, target)
+    this.planMenu = null
+    if (!plan) { this.refresh("Plan a pending task for today only."); return }
+    this.pendingDialog.close()
+    this.ui.tab = "calendar"
+    this.ui.calendarView = "day"
+    this.ui.calendarDay = dayStart(Date.now())
+    this.refresh("Task planned. No points added.", true)
+    const slot = this.view.querySelector<HTMLElement>(`.day-plan[data-plan-id="${CSS.escape(plan.id)}"]`)
+    slot?.scrollIntoView({ block: "nearest" })
+  }
+
   private redo(): void {
     const step = this.store.redo()
     if (step) this.refresh(`Redone: ${step.label}`)
@@ -323,7 +391,7 @@ export class App {
 
   private onClick(e: MouseEvent): void {
     const target = e.target as Element
-    if (this.menuWire.takeSuppress() || this.dragWire.takeSuppress()) {
+    if (this.planDrag.takeSuppress() || this.menuWire.takeSuppress() || this.dragWire.takeSuppress()) {
       e.preventDefault()
       return
     }
@@ -341,6 +409,32 @@ export class App {
     const id = a.dataset["id"] ?? a.closest<HTMLElement>("[data-id]")?.dataset["id"] ?? ""
     const edit = this.ui.editId ? this.store.task(this.ui.editId) : undefined
     switch (act) {
+      case "pending-toggle":
+        if (matchMedia(DESKTOP_LAYOUT).matches) { this.pendingOpen = !this.pendingOpen; savePendingOpen(this.pendingOpen); this.render() }
+        else { this.render(); this.pendingDialog.showModal(); a.setAttribute("aria-expanded", "true"); this.pendingDialog.querySelector<HTMLElement>("button")?.focus() }
+        return
+      case "pending-close": return this.closePending()
+      case "plan-menu":
+        this.planMenu = newPlanMenu(id, Date.now())
+        this.render()
+        ;(this.pendingDialog.open ? this.pendingDialog : this.view).querySelector<HTMLElement>('[data-f="plan-time"]')?.focus({ preventScroll: true })
+        return
+      case "plan-cancel": this.planMenu = null; this.render(); return
+      case "plan-target": {
+        if (!this.planMenu || this.planMenu.taskId !== id) return
+        const now = new Date()
+        this.makePlan(id, this.planMenu.date, v === "now" ? { minute: snapMinute(now.getHours() * 60 + now.getMinutes()) } : { band: v as PlanBand })
+        return
+      }
+      case "plan-remove":
+        if (this.store.removePlan(id)) this.refresh("Plan removed. No points changed.", true)
+        return
+      case "plan-done": {
+        const tap = this.store.donePlan(id)
+        if (tap) this.refresh(`${signed(tap.value)} ${this.store.task(tap.taskId)?.name ?? "Task"}`, true)
+        else this.refresh("This task is no longer pending today.")
+        return
+      }
       case "settings":
         this.settings.show(this.data(), a)
         return
@@ -574,6 +668,7 @@ export class App {
   // Enter in a field: a new tag is added, any other field is done.
   private onFieldKey(e: KeyboardEvent): void {
     const el = e.target as HTMLInputElement
+    if (el.closest(".plan-menu")) return
     if (el.matches?.('.chv[role="button"]') && (e.key === "Enter" || e.key === " ")) {
       e.preventDefault()
       el.click()

@@ -4,7 +4,9 @@ import { map, randomId, readSettings, snapshot } from "./doc"
 import { fmt, signed } from "./format"
 import { applySide, History, type Change, type Step } from "./history"
 import { COLORS } from "./palette"
-import type { LogKind, MapName, Round, Tap, Task, TaskState } from "./types"
+import { pendingChoices, planLabel, planTime, validTarget } from "./plans"
+import { dateKey } from "./stats"
+import type { LogKind, MapName, Plan, PlanTarget, Round, Tap, Task, TaskState } from "./types"
 
 // Every user action is one transaction with the LOCAL origin. It writes the
 // change, one click log entry, and (for most actions) one Undo step.
@@ -73,22 +75,55 @@ export class Store {
   }
 
   // One tap adds the value of the task at this time (Q-A 2.5).
-  tap(taskId: string): Tap | null {
+  tap(taskId: string): Tap | null { return this.recordTap(taskId) }
+
+  private recordTap(taskId: string, plan?: Plan, time = this.now()): Tap | null {
     const task = this.task(taskId)
     if (!task || task.value === null) return null
     const tap: Tap = {
       id: randomId(),
       taskId,
       value: task.value,
-      time: this.now(),
+      time,
       deviceId: this.device.id,
       device: this.device.name,
       mark: "none",
     }
-    this.commit("tap", `${signed(tap.value)} ${task.name}`, (w) => w.set("taps", tap.id, tap, { ...tap, mark: "undone" }), {
+    this.commit("tap", `${signed(tap.value)} ${task.name}`, (w) => {
+      w.set("taps", tap.id, tap, { ...tap, mark: "undone" })
+      if (plan) w.set("plans", plan.id, { ...plan, mark: "done" })
+    }, {
       tapId: tap.id,
     })
     return tap
+  }
+
+  planTask(taskId: string, date: string, target: PlanTarget): Plan | null {
+    const now = this.now()
+    if (date !== dateKey(now) || !validTarget(target) || !pendingChoices(snapshot(this.doc), now).some((c) => c.task.id === taskId)) return null
+    // One plan per task and local date. Concurrent devices write the same Yjs key.
+    const id = `${date}/${taskId}`
+    const old = map<Plan>(this.doc, "plans").get(id)
+    const wallTime = new Date(planTime({ date, ...target }))
+    const normalized: PlanTarget = target.band ? target : { minute: wallTime.getHours() * 60 + wallTime.getMinutes() }
+    const plan: Plan = { ...normalized, id, taskId, date, created: old?.created ?? now, deviceId: this.device.id, mark: "none" }
+    if (old?.mark === "none" && old.minute === plan.minute && old.band === plan.band) return old
+    this.commit("plan", `${this.task(taskId)?.name}: ${old?.mark === "none" ? "move plan to" : "plan for"} ${planLabel(plan)}`, (w) => w.set("plans", id, plan))
+    return plan
+  }
+
+  removePlan(id: string): boolean {
+    const plan = map<Plan>(this.doc, "plans").get(id)
+    if (!plan || plan.date !== dateKey(this.now()) || plan.mark !== "none") return false
+    this.commit("plan", `${this.task(plan.taskId)?.name ?? "Task"}: remove plan`, (w) => w.set("plans", id, { ...plan, mark: "removed" }))
+    return true
+  }
+
+  donePlan(id: string): Tap | null {
+    const now = this.now()
+    const plan = map<Plan>(this.doc, "plans").get(id)
+    if (!plan || plan.date !== dateKey(now) || plan.mark !== "none" || !pendingChoices(snapshot(this.doc), now).some((c) => c.task.id === plan.taskId)) return null
+    return this.recordTap(plan.taskId, plan, now)
   }
 
   // The Delete (x) of the click log (unit P5). The tap stays with the mark "deleted".

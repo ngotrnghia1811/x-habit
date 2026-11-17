@@ -1,7 +1,7 @@
 import * as Y from "yjs"
-import { DEFAULT_SETTINGS, type LogEntry, type MapName, type Round, type Settings, type Snapshot, type Tap, type Task } from "./types"
+import { DEFAULT_SETTINGS, type LogEntry, type MapName, type Plan, type Round, type Settings, type Snapshot, type Tap, type Task } from "./types"
 
-// The one Yjs document of x-habit and its six top-level maps (README.md, Data).
+// The one Yjs document of x-habit and its top-level maps (README.md, Data).
 // Each map value is a plain JSON object. A change writes the whole object.
 
 export const DOC_NAME = "x-habit"
@@ -36,6 +36,7 @@ export function snapshot(doc: Y.Doc): Snapshot {
   return {
     tasks: [...map<Task>(doc, "tasks").values()],
     taps: [...map<Tap>(doc, "taps").values()],
+    plans: [...map<Plan>(doc, "plans").values()],
     rounds: [...map<Round>(doc, "rounds").values()],
     tags,
     settings: readSettings(doc),

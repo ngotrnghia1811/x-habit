@@ -39,6 +39,17 @@ export interface Round {
   goal: number
 }
 
+export type PlanBand = "morning" | "afternoon" | "evening"
+export type PlanTarget = { minute: number; band?: never } | { band: PlanBand; minute?: never }
+export type Plan = PlanTarget & {
+  id: string
+  taskId: string
+  date: string
+  created: number
+  deviceId: string
+  mark: "none" | "removed" | "done"
+}
+
 export type LogKind =
   | "tap"
   | "undo"
@@ -54,6 +65,7 @@ export type LogKind =
   | "round"
   | "goal"
   | "setting"
+  | "plan"
 
 export interface LogEntry {
   id: string
@@ -77,10 +89,12 @@ export const DEFAULT_SETTINGS: Settings = { goal: 10_000, barZoom: true }
 // A plain copy of the whole document, for the pure rules in derive.ts.
 export interface Snapshot {
   tasks: Task[]
+  // Optional for old documents and clients. snapshot() always supplies it.
+  plans?: Plan[]
   taps: Tap[]
   rounds: Round[]
   tags: Record<string, string>
   settings: Settings
 }
 
-export type MapName = "tasks" | "taps" | "rounds" | "tags" | "log" | "settings"
+export type MapName = "tasks" | "taps" | "rounds" | "tags" | "log" | "settings" | "plans"

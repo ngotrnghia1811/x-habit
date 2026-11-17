@@ -6,7 +6,7 @@ import { clockTime, dayText, fullDate } from "./calendar-tab"
 import { esc, ic } from "./icons"
 import type { ViewData } from "./view-state"
 
-const ACTIONS: [LogKind, string][] = [["tap", "Tap"], ["undo", "Undo"], ["redo", "Redo"], ["tap-delete", "Delete tap"], ["hide", "Hide"], ["archive", "Archive"], ["delete", "Delete task"], ["restore", "Restore"], ["add", "Add"], ["edit", "Edit"], ["move", "Move"], ["round", "New round"], ["goal", "Goal"], ["setting", "Setting"]]
+const ACTIONS: [LogKind, string][] = [["tap", "Tap"], ["undo", "Undo"], ["redo", "Redo"], ["tap-delete", "Delete tap"], ["hide", "Hide"], ["archive", "Archive"], ["delete", "Delete task"], ["restore", "Restore"], ["add", "Add"], ["edit", "Edit"], ["move", "Move"], ["round", "New round"], ["goal", "Goal"], ["setting", "Setting"], ["plan", "Plan"]]
 
 function chart(bins: PointBin[]): string {
   const width = 600, height = 180, top = 24, bottom = 148
