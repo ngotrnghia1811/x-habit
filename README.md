@@ -128,7 +128,14 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 
 ### Calendar tab
 
-- Switch between Month and Week. Both start on Monday (Q-A 8.2, Q-A 8.3).
+- Switch between Month, Week and Day. Month and Week start on Monday (Q-A 8.2, Q-A 8.3, Q-A 9.1, Q-A 10.2).
+- Day shows an hourly timeline with real time spacing and a Now line. Today opens near Now (Q-A 9.3).
+  - Dots mark exact tap times. Nearby cards stack below so that every tap stays readable.
+  - Only Today has the Now entry. Other days are read-only.
+- At Now, autocomplete selects an existing tappable task. Show its parent path and signed value (Q-A 9.2).
+  - Do not create a task or guess a value. A task without a match links to Tasks.
+- Submit one normal tap at submission time with the configured value of the selected task (Q-A 9.1).
+  - Cancel records nothing. Totals, sync, Undo, Redo and the click log work as for a tap on Main.
 - Show daily net points, green/red colors, and a flame for an effective good tap.
   - Distinguish balanced taps at zero from days without taps.
   - Outline the selected date in the accent color. Underline today.
