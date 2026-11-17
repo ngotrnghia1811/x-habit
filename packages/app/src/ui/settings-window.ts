@@ -1,0 +1,170 @@
+import { fmt, shortDate } from "../data/format"
+import { SYNC_WORDS, syncLine } from "../sync/hub-url"
+import type { SyncView } from "../sync/room-link"
+import { esc, ic } from "./icons"
+import type { Look } from "./theme"
+import type { ViewData } from "./view-state"
+
+const SECTIONS = [
+  ["display", "Display", "sun", "#8b4fe0"],
+  ["goal", "Goal and rounds", "trophy", "#c26c00"],
+  ["sync", "Sync", "sync", "#16824b"],
+  ["shortcuts", "Shortcuts", "tasks", "#1f4fbf"],
+  ["about", "About", "spark", "#c73375"],
+] as const
+export type SettingsSection = typeof SECTIONS[number][0]
+interface Row { key: string; label: string; hint: string; words: string; control: string }
+
+export function matchesSetting(query: string, text: string): boolean {
+  const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
+  return words.every((word) => text.toLocaleLowerCase().includes(word))
+}
+
+// The sync listener replaces only this row. Search and fields keep their state.
+export function syncRow(sync: SyncView): string {
+  return `<div class="sr" data-testid="sync-row"><span class="lab">Sync<small>${esc(syncLine(sync.state, sync.address))}</small></span><span class="dot ${sync.state}" data-testid="sync-state" data-state="${sync.state}" title="${SYNC_WORDS[sync.state]}" aria-label="${SYNC_WORDS[sync.state]}"></span></div>`
+}
+
+export function settingsContent(v: ViewData, look: Pick<Look, "theme" | "displaySizes">, sync: SyncView, section: SettingsSection, query: string): string {
+  const { d, s } = v
+  const sizes = look.displaySizes
+  const seg = (label: string, act: string, choices: readonly string[], value: string): string => `<span class="seg" role="group" aria-label="${label}">${choices.map((key) => `<button data-act="${act}" data-v="${key}" aria-pressed="${value === key}">${key[0]!.toUpperCase() + key.slice(1)}</button>`).join("")}</span>`
+  const rows: Record<SettingsSection, Row[]> = {
+    display: [
+      { key: "theme", label: "Theme", hint: "Light, Dark or follow this device", words: "appearance color colour system", control: seg("Theme", "theme", ["light", "dark", "system"], look.theme) },
+      { key: "text", label: "Text size", hint: "Change text without changing the row size", words: "size font type reading small normal large", control: `<select class="inp" data-f="text-size" aria-label="Text size">${["small", "normal", "large"].map((key) => `<option value="${key}" ${sizes.text === key ? "selected" : ""}>${key[0]!.toUpperCase() + key.slice(1)}</option>`).join("")}</select>` },
+      { key: "rows", label: "Button and row size", hint: "Compact is denser only with a mouse on the Mac", words: "size density spacing touch compact normal large", control: seg("Button and row size", "row-size", ["compact", "normal", "large"], sizes.rows) },
+      { key: "zoom", label: "Overall zoom", hint: "80% to 150%, in 5% steps", words: "size scale magnify interface", control: `<span class="zoom-control"><input type="range" min="80" max="150" step="5" value="${Math.round(sizes.zoom * 100)}" data-f="ui-zoom" aria-label="Overall zoom"><output data-testid="ui-scale">${Math.round(sizes.zoom * 100)}%</output></span>` },
+      { key: "preview", label: "Live preview", hint: "These sizes stay on this device", words: "size sample reset defaults", control: `<div class="size-preview" data-testid="size-preview"><div class="row" style="--d:0;--c:var(--ac)"><span class="nm"><b>Read a book</b><small>120 this round</small></span><button class="vb" type="button" aria-label="Sample +20" tabindex="-1">+20</button></div></div><button class="btn ghost" data-act="sizes-reset">Reset sizes</button>` },
+    ],
+    goal: [
+      { key: "goal", label: "Goal per round", hint: "Applies to the current round", words: "points target total", control: `<input class="inp num wide" data-f="goal-round" inputmode="numeric" aria-label="Goal per round" value="${fmt(d.goal)}">` },
+      { key: "bar", label: "Bar zoom", hint: `0 to ${fmt(d.goal / 100)}, then ${fmt(d.goal / 10)}, then ${fmt(d.goal)}`, words: "scale progress switch", control: `<button class="sw2" data-act="zoom" aria-pressed="${s.settings.barZoom}" aria-label="Bar zoom"><i></i></button>` },
+      { key: "round", label: `Round ${d.round?.number ?? 1}`, hint: `Started ${d.round ? shortDate(d.round.start) : "today"}. Only you start a new round.`, words: "new round reset start history", control: `<button class="btn" data-act="newround">New round</button>` },
+    ],
+    sync: [{ key: "sync", label: "Sync", hint: "Hub address and connection state", words: "synced syncing offline off hub address connection wifi device", control: syncRow(sync) }],
+    shortcuts: [
+      { key: "undo", label: "Undo", hint: "Undo the last action on this device", words: "keyboard shortcut cmd command z", control: "<kbd>Cmd+Z</kbd>" },
+      { key: "redo", label: "Redo", hint: "Redo the last undone action", words: "keyboard shortcut shift cmd command z", control: "<kbd>Shift+Cmd+Z</kbd>" },
+      { key: "settings", label: "Open Settings", hint: "Open this window on the Mac", words: "keyboard shortcut cmd command comma ,", control: "<kbd>Cmd+,</kbd>" },
+      { key: "close", label: "Close window", hint: "Close the top dialog", words: "keyboard shortcut escape esc", control: "<kbd>Esc</kbd>" },
+    ],
+    about: [{ key: "about", label: "x-habit", hint: `Version ${__X_HABIT_VERSION__}`, words: "about version build app", control: `<span class="build-id">Build ${esc(__X_HABIT_COMMIT__)}</span>` }],
+  }
+  const searching = Boolean(query.trim())
+  const result = SECTIONS.flatMap(([key, label]) => {
+    if (!searching && key !== section) return []
+    const found = rows[key].filter((r) => !searching || matchesSetting(query, `${label} ${r.label} ${r.hint} ${r.words}`))
+    if (!found.length) return []
+    return [`<section aria-label="${label}"><h3>${label}</h3>${found.map((r) => r.key === "sync" ? r.control : `<div class="settings-row${r.key === "preview" ? " preview-setting" : ""}" data-setting="${r.key}"><span class="lab">${esc(r.label)}<small>${esc(r.hint)}</small></span><div class="settings-control">${r.control}</div></div>`).join("")}</section>`]
+  }).join("")
+  return result || `<p class="empty" role="status">No settings match “${esc(query)}”. Try theme, size, zoom or goal.</p>`
+}
+
+export class SettingsWindow {
+  readonly dialog = document.createElement("dialog")
+  private section: SettingsSection = "display"
+  private query = ""
+  private view: ViewData | undefined
+  private opener: HTMLElement | null = null
+
+  constructor(root: HTMLElement, private readonly look: Look, private readonly sync: SyncView) {
+    this.dialog.className = "settings-window"
+    this.dialog.setAttribute("aria-labelledby", "settings-title")
+    this.dialog.dataset["testid"] = "settings-window"
+    this.dialog.innerHTML = `<header class="settings-head"><h2 id="settings-title">Settings</h2><label class="settings-search"><span class="sr-only">Search settings</span><input class="inp" type="search" aria-label="Search settings" placeholder="Search settings" data-f="settings-search"></label><button class="btn ghost" data-act="settings-close">Done</button></header><div class="settings-layout"><nav class="settings-sections" aria-label="Settings sections">${SECTIONS.map(([key, label, icon, color]) => `<button data-act="settings-section" data-v="${key}"><span class="sicon" style="background:${color}">${ic(icon, 17)}</span><span>${label}</span></button>`).join("")}</nav><div class="settings-content" tabindex="-1"></div></div>`
+    root.append(this.dialog)
+    this.dialog.addEventListener("cancel", (e) => { e.preventDefault(); this.close() })
+    this.dialog.addEventListener("click", (e) => {
+      const button = (e.target as Element).closest<HTMLElement>("[data-act]")
+      if (button?.dataset["act"] === "settings-close") this.close()
+      if (button?.dataset["act"] === "settings-section") {
+        this.section = button.dataset["v"] as SettingsSection
+        this.query = ""
+        this.dialog.querySelector<HTMLInputElement>('[data-f="settings-search"]')!.value = ""
+        this.update()
+        this.dialog.querySelector(".settings-content")!.scrollTop = 0
+      }
+    })
+    this.dialog.addEventListener("input", (e) => {
+      const input = e.target as HTMLInputElement
+      if (input.dataset["f"] !== "settings-search") return
+      this.query = input.value
+      this.update()
+      this.dialog.querySelector(".settings-content")!.scrollTop = 0
+    })
+    this.dialog.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !e.isComposing) {
+        e.preventDefault()
+        e.stopPropagation()
+        this.close()
+        return
+      }
+      if (e.key === "Tab") {
+        // WebKit can otherwise skip buttons when macOS keyboard access is off.
+        const controls = [...this.dialog.querySelectorAll<HTMLElement>("button, input, select, [tabindex]")].filter((el) => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length)
+        const index = controls.indexOf(document.activeElement as HTMLElement)
+        e.preventDefault()
+        controls[(index + (e.shiftKey ? -1 : 1) + controls.length) % controls.length]?.focus()
+        return
+      }
+      const button = (e.target as Element).closest<HTMLButtonElement>('[data-act="settings-section"]')
+      if (!button || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return
+      e.preventDefault()
+      const buttons = [...this.dialog.querySelectorAll<HTMLButtonElement>('[data-act="settings-section"]')]
+      const index = buttons.indexOf(button)
+      const next = e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1 : (index + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length
+      buttons[next]?.click()
+      buttons[next]?.focus()
+    })
+  }
+
+  get open(): boolean { return this.dialog.open }
+
+  show(v: ViewData, opener?: HTMLElement): void {
+    if (!this.open) {
+      this.opener = opener ?? (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null)
+      this.section = "display"
+      this.query = ""
+      this.dialog.querySelector<HTMLInputElement>('[data-f="settings-search"]')!.value = ""
+      this.dialog.showModal()
+    }
+    this.update(v)
+    this.dialog.querySelector<HTMLInputElement>('[data-f="settings-search"]')?.focus()
+  }
+
+  close(): void {
+    this.dialog.close()
+    const fallback = [...document.querySelectorAll<HTMLElement>('[data-act="settings"]')].find((el) => el.getClientRects().length)
+    const focus = this.opener?.isConnected ? this.opener : fallback
+    focus?.focus({ preventScroll: true })
+  }
+
+  update(v = this.view): void {
+    if (v) this.view = v
+    if (!this.open || !this.view) return
+    const pane = this.dialog.querySelector<HTMLElement>(".settings-content")!
+    const scroll = pane.scrollTop
+    const focused = document.activeElement as HTMLElement | null
+    const field = focused?.dataset["f"]
+    const draft = focused instanceof HTMLInputElement && field === "goal-round" ? { text: focused.value, start: focused.selectionStart, end: focused.selectionEnd } : null
+    const act = focused?.dataset["act"]
+    const value = focused?.dataset["v"]
+    pane.innerHTML = settingsContent(this.view, this.look, this.sync, this.section, this.query)
+    pane.scrollTop = scroll
+    for (const button of this.dialog.querySelectorAll<HTMLElement>('[data-act="settings-section"]')) {
+      const chosen = !this.query.trim() && button.dataset["v"] === this.section
+      button.setAttribute("aria-current", String(chosen))
+      button.tabIndex = chosen || this.query.trim() && button.dataset["v"] === this.section ? 0 : -1
+    }
+    if (focused && !focused.isConnected) {
+      const selector = field ? `[data-f="${CSS.escape(field)}"]` : act ? `[data-act="${CSS.escape(act)}"]${value ? `[data-v="${CSS.escape(value)}"]` : ""}` : ""
+      const next = selector ? pane.querySelector<HTMLElement>(selector) : null
+      if (draft && next instanceof HTMLInputElement) {
+        next.value = draft.text
+        next.setSelectionRange(draft.start, draft.end)
+      }
+      next?.focus({ preventScroll: true })
+    }
+  }
+}

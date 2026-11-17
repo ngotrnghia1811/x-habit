@@ -4,7 +4,7 @@ import type { ChartRange, LogFilter } from "../data/stats"
 
 // The state of the screen on this device. Not saved, except the closed groups.
 
-export type TabName = "main" | "tasks" | "calendar" | "stats" | "setting"
+export type TabName = "main" | "tasks" | "calendar" | "stats"
 
 export interface UiState {
   tab: TabName

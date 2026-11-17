@@ -179,12 +179,17 @@ async function openDevice(label, browserType, contextOptions, phone) {
     press: (locator) => (phone ? locator.tap() : locator.click()),
     total: async () => ((await page.getByTestId("total").textContent()) ?? "").trim(),
     tab: async (name) => {
+      if (await page.getByTestId("settings-window").isVisible()) await device.press(page.locator('[data-act="settings-close"]'))
       await device.press(page.getByTestId(`tab-${name}`))
       await page.waitForTimeout(120)
     },
     // Waits until the Sync row shows the state. Returns the state it shows.
     syncState: async (state, timeout = 15_000) => {
-      await device.tab("setting")
+      if (!await page.getByTestId("settings-window").isVisible()) {
+        await device.tab("main")
+        await device.press(page.locator('[data-act="settings"]:visible'))
+      }
+      await device.press(page.locator('[data-act="settings-section"][data-v="sync"]'))
       const dot = page.getByTestId("sync-state")
       await page.waitForSelector(`[data-testid="sync-state"][data-state="${state}"]`, { timeout }).catch(() => {})
       return dot.getAttribute("data-state")

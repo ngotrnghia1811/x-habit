@@ -4,6 +4,7 @@
 const circle = (x: number, y: number, r: number): string => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`
 
 const PATHS: Record<string, string> = {
+  cog: circle(12, 12, 3) + "M10 3h4l.6 2.5 2 .9L19 5l2 3.5-1.8 1.8.2 2.4L22 14l-2 3.5-2.5-.7-2 1.4L15 21h-4l-.7-2.5-2.2-.9L6 19l-2-3.5 1.8-1.8-.2-2.4L3 10l2-3.5 2.5.7 2-1.4z",
   home: "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z",
   tasks: "M10 6h10M10 12h10M10 18h10M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5 2.5-2.5M3.5 18l1.5 1.5 2.5-2.5",
   stats: "M4 20V11M10 20V5M16 20v-6M21 20H3",

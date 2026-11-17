@@ -1,13 +1,18 @@
 import { randomId } from "./doc"
 
 // The small values that stay on this device only, in localStorage:
-// the device id, the theme, the UI scale and the open groups.
+// the device id, the theme, display sizes and the open groups.
 
 export type ThemeChoice = "light" | "dark" | "system"
+export type TextSize = "small" | "normal" | "large"
+export type RowSize = "compact" | "normal" | "large"
+export interface DisplaySizes { text: TextSize; rows: RowSize; zoom: number }
+export const DEFAULT_SIZES: DisplaySizes = { text: "normal", rows: "normal", zoom: 1 }
 
 const DEVICE_KEY = "x-habit.device"
 const THEME_KEY = "x-habit.theme"
 const UI_SCALE_KEY = "x-habit.ui-scale"
+const SIZES_KEY = "x-habit.display-sizes"
 const CLOSED_GROUPS_KEY = "x-habit.closed-groups"
 
 export const UI_SCALE_MIN = 0.8
@@ -56,10 +61,10 @@ export function saveTheme(choice: ThemeChoice): void {
   writeJson(THEME_KEY, choice)
 }
 
-// 80% to 150% in steps of 10%.
+// Keep the old scale key readable. Zoom now uses 5% steps (Q-A 11.5).
 export function clampUiScale(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return 1
-  return Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, Math.round(value * 10) / 10))
+  return Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, Math.round(value * 20) / 20))
 }
 
 export function loadUiScale(): number {
@@ -68,6 +73,26 @@ export function loadUiScale(): number {
 
 export function saveUiScale(scale: number): void {
   writeJson(UI_SCALE_KEY, clampUiScale(scale))
+}
+
+export function parseSizes(value: unknown, oldScale?: unknown): DisplaySizes {
+  const v = value && typeof value === "object" ? value as Record<string, unknown> : {}
+  return {
+    text: v["text"] === "small" || v["text"] === "large" ? v["text"] : "normal",
+    rows: v["rows"] === "compact" || v["rows"] === "large" ? v["rows"] : "normal",
+    zoom: clampUiScale(v["zoom"] ?? oldScale),
+  }
+}
+
+export function loadSizes(): DisplaySizes {
+  const sizes = parseSizes(readJson(SIZES_KEY), readJson(UI_SCALE_KEY))
+  saveSizes(sizes)
+  return sizes
+}
+
+export function saveSizes(sizes: DisplaySizes): void {
+  writeJson(SIZES_KEY, parseSizes(sizes))
+  saveUiScale(sizes.zoom)
 }
 
 // WHY the closed groups: a new group shows open, as in the mockup.

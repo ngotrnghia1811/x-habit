@@ -14,7 +14,7 @@ import { ic } from "./icons"
 import { mainTab } from "./main-tab"
 import { rowMenu, wireRowMenu } from "./row-menu"
 import type { SyncView } from "../sync/room-link"
-import { settingTab, syncRow } from "./setting-tab"
+import { SettingsWindow, syncRow } from "./settings-window"
 import { tasksTab } from "./tasks-tab"
 import { statsTab } from "./stats-tab"
 import { calendarTab } from "./calendar-tab"
@@ -30,7 +30,6 @@ const TABS: [TabName, string, string][] = [
   ["tasks", "tasks", "Tasks"],
   ["calendar", "calendar", "Calendar"],
   ["stats", "stats", "Stats"],
-  ["setting", "set", "Setting"],
 ]
 
 const STATE_DONE: Record<TaskState, string> = { active: "restored", hidden: "hidden", archived: "archived", deleted: "deleted" }
@@ -56,6 +55,7 @@ export class App {
   private readonly view = document.createElement("main")
   private readonly ovl = document.createElement("div")
   private readonly toast: Toast
+  private readonly settings: SettingsWindow
   private d!: Derived
   private lastScale: number | null = null
   private pointerDown = false
@@ -77,10 +77,17 @@ export class App {
     this.ovl.className = "ovl"
     root.append(this.tabs, this.view, this.ovl)
     this.toast = new Toast(() => this.undo())
+    this.settings = new SettingsWindow(root, look, sync)
     root.addEventListener("click", (e) => this.onClick(e))
     root.addEventListener("change", (e) => this.onChange(e))
     root.addEventListener("keydown", (e) => this.onFieldKey(e))
-    root.addEventListener("input", (e) => this.onDayInput(e))
+    root.addEventListener("input", (e) => {
+      const el = e.target as HTMLInputElement
+      if (el.dataset["f"] === "ui-zoom") {
+        this.look.setUiScale(Number(el.value) / 100)
+        this.settings.dialog.querySelector('[data-testid="ui-scale"]')!.textContent = `${Math.round(this.look.uiScale * 100)}%`
+      } else this.onDayInput(e)
+    })
     root.addEventListener("submit", (e) => {
       if ((e.target as Element).matches(".day-entry")) {
         e.preventDefault()
@@ -106,7 +113,7 @@ export class App {
     })
     // WHY only the row: a full redraw would reset a field that the user types in.
     sync.onChange(() => {
-      const el = this.view.querySelector('[data-testid="sync-row"]')
+      const el = this.settings.dialog.querySelector('[data-testid="sync-row"]')
       if (el) el.outerHTML = syncRow(sync)
     })
     // Changes from another origin (the saved data, the hub) redraw too.
@@ -145,8 +152,8 @@ export class App {
     if (this.dayEntry && (this.dayEntry.day !== dayStart(Date.now()) || this.ui.tab !== "calendar" || this.ui.calendarView !== "day" || dayStart(this.ui.calendarDay) !== this.dayEntry.day)) this.dayEntry = null
     this.tabs.innerHTML = TABS.map(
       ([k, icon, label]) =>
-        `<button class="tab${k === "setting" ? " end" : ""}" data-act="tab" data-v="${k}" data-testid="tab-${k}" ${this.ui.tab === k ? 'aria-current="page"' : ""}>${ic(icon, 22)}<span>${label}</span></button>`,
-    ).join("")
+        `<button class="tab" data-act="tab" data-v="${k}" data-testid="tab-${k}" ${this.ui.tab === k ? 'aria-current="page"' : ""}>${ic(icon, 22)}<span>${label}</span></button>`,
+    ).join("") + `<button class="ib desktop-settings" data-act="settings" aria-label="Settings" title="Settings (Cmd+,)">${ic("cog")}</button>`
     const scroll = this.view.scrollTop
     let pct: number | null = null
     if (this.ui.tab === "main") {
@@ -156,7 +163,6 @@ export class App {
     } else if (this.ui.tab === "tasks") this.view.innerHTML = tasksTab(v)
     else if (this.ui.tab === "stats") this.view.innerHTML = statsTab(v, logEntries(this.store.doc), Date.now())
     else if (this.ui.tab === "calendar") this.view.innerHTML = calendarTab(v, logEntries(this.store.doc), this.dayEntry)
-    else this.view.innerHTML = settingTab(v, this.look.theme, this.look.uiScale, this.sync)
     this.view.scrollTop = scroll
     const timeline = this.view.querySelector<HTMLElement>(".day-scroll")
     if (timeline) {
@@ -178,6 +184,7 @@ export class App {
     this.ovl.innerHTML = rowMenu(v) + editSheet(v)
     const sheet = this.ovl.querySelector(".sheet")
     if (sheet) sheet.scrollTop = sheetScroll
+    this.settings.update(v)
     if (pct !== null) {
       this.ui.lastPct = pct
       const fill = this.view.querySelector<HTMLElement>(".fill")
@@ -290,6 +297,7 @@ export class App {
   }
 
   private startRound(): void {
+    if (this.settings.open) this.settings.close()
     const r = this.store.newRound()
     this.ui.tab = "main"
     this.refresh(`Round ${r.number} started. The bar starts again at 0.`, true)
@@ -331,6 +339,9 @@ export class App {
     const id = a.dataset["id"] ?? a.closest<HTMLElement>("[data-id]")?.dataset["id"] ?? ""
     const edit = this.ui.editId ? this.store.task(this.ui.editId) : undefined
     switch (act) {
+      case "settings":
+        this.settings.show(this.data(), a)
+        return
       case "tab":
         this.ui.tab = v as TabName
         this.ui.menu = null
@@ -466,8 +477,12 @@ export class App {
         this.look.setTheme(v === "light" || v === "dark" ? v : "system")
         this.render()
         return
-      case "scale":
-        this.look.setUiScale(this.look.uiScale + Number(v) / 10)
+      case "row-size":
+        this.look.setRowSize(v === "compact" || v === "large" ? v : "normal")
+        this.render()
+        return
+      case "sizes-reset":
+        this.look.resetSizes()
         this.render()
         return
     }
@@ -506,6 +521,11 @@ export class App {
   private onChange(e: Event): void {
     const el = e.target as HTMLInputElement | HTMLSelectElement
     const f = el.dataset["f"]
+    if (f === "text-size") {
+      this.look.setTextSize(el.value === "small" || el.value === "large" ? el.value : "normal")
+      this.render()
+      return
+    }
     if (f === "log-action" || f === "log-date" || f === "log-device") {
       this.ui.logFilter[f === "log-action" ? "action" : f === "log-date" ? "date" : "device"] = el.value
       this.ui.logLimit = 30
@@ -545,6 +565,7 @@ export class App {
   // Enter in a field: a new tag is added, any other field is done.
   private onFieldKey(e: KeyboardEvent): void {
     const el = e.target as HTMLInputElement
+    if (el.dataset["f"] === "settings-search" || el.type === "range") return
     if (el.dataset["f"] === "day-query" && this.dayEntry) {
       if (e.isComposing) return
       const choices = taskChoices(snapshot(this.store.doc).tasks, this.dayEntry.query)
@@ -583,6 +604,11 @@ export class App {
   }
 
   private onKey(e: KeyboardEvent): void {
+    if (e.metaKey && e.key === "," && !e.altKey) {
+      e.preventDefault()
+      if (!document.querySelector(".ask-dialog[open]")) this.settings.show(this.data())
+      return
+    }
     if (e.key === "Escape" && (this.ui.menu || this.ui.editId) && !document.querySelector("dialog[open]")) {
       this.ui.menu = null
       this.ui.editId = null

@@ -104,7 +104,14 @@ async function closeDesktop(trace) {
   await app.close()
 }
 
-const tab = (page, name) => page.getByTestId(`tab-${name}`).click()
+const tab = async (page, name) => {
+  if (await page.getByTestId("settings-window").isVisible()) await page.locator('[data-act="settings-close"]').click()
+  await page.getByTestId(`tab-${name}`).click()
+}
+async function settings(page, section = "display") {
+  if (!await page.getByTestId("settings-window").isVisible()) await page.locator('[data-act="settings"]:visible').click()
+  await page.locator(`[data-act="settings-section"][data-v="${section}"]`).click()
+}
 const shot = (page, step) => page.screenshot({ path: path.join(LOG_DIR, `desktop-${step}.png`) })
 async function waitTotal(page, total) {
   await tab(page, "main")
@@ -112,7 +119,7 @@ async function waitTotal(page, total) {
   return page.getByTestId("total").textContent()
 }
 async function sync(page, state) {
-  await tab(page, "setting")
+  await settings(page, "sync")
   await page.locator(`[data-testid="sync-state"][data-state="${state}"]`).waitFor()
 }
 
@@ -141,6 +148,21 @@ try {
   const line = await page.getByTestId("sync-row").locator("small").textContent()
   expect(line.trim() === `Synced with 127.0.0.1:${HTTP_PORT}`, "Sync row shows Synced with the test hub", line.trim())
   await shot(page, "setting-synced")
+  expect(await page.getByTestId("tab-setting").count() === 0 && await page.locator('.tabs [data-act="tab"]').count() === 4, "desktop has four tabs and no Setting tab")
+  await page.keyboard.press("Escape")
+  expect(!await page.getByTestId("settings-window").isVisible(), "Esc closes Settings in Electron")
+  await page.keyboard.press("Meta+,")
+  expect(await page.getByTestId("settings-window").isVisible() && await page.getByRole("searchbox", { name: "Search settings" }).evaluate((el) => el === document.activeElement), "Cmd+, opens Settings with search focused in Electron")
+  await page.getByRole("searchbox", { name: "Search settings" }).fill("font")
+  expect(await page.locator('.settings-content [data-setting="text"]').count() === 1 && await page.locator(".settings-content [data-setting]").count() === 1, "desktop Settings search finds the Text size synonym")
+  await settings(page)
+  await page.locator('[data-act="theme"][data-v="light"]').click()
+  await shot(page, "settings-display-light")
+  const beforeSize = await page.getByTestId("size-preview").locator(".vb").evaluate((el) => el.getBoundingClientRect().height)
+  await page.locator('[data-act="row-size"][data-v="large"]').click()
+  expect(await page.getByTestId("size-preview").locator(".vb").evaluate((el) => el.getBoundingClientRect().height) > beforeSize, "desktop size preview updates with row size")
+  await page.locator('[data-act="sizes-reset"]').click()
+  expect(await page.getByTestId("ui-scale").textContent() === "100%" && await page.getByTestId("size-preview").locator(".vb").evaluate((el) => el.getBoundingClientRect().height) === beforeSize, "desktop Reset restores display sizes")
   await tab(page, "tasks")
   await page.locator('.th [data-act="addtask"]').click()
   const field = page.locator('[data-f="name"]')
@@ -201,12 +223,13 @@ try {
   await waitTotal(page, "20")
 
   // The preload follows the existing page theme, without changing the web UI.
-  await tab(page, "setting")
+  await settings(page)
   await page.locator('[data-act="theme"][data-v="dark"]').click()
   await page.waitForFunction(() => document.documentElement.dataset.theme === "dark")
   const color = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor())
   expect(color.toLowerCase() === "#09090b", "window background follows the page theme", color)
   await shot(page, "setting-dark")
+  await shot(page, "settings-display-dark")
   await tab(page, "calendar")
   await shot(page, "calendar-day-dark")
   await page.getByTestId("day-now").click()

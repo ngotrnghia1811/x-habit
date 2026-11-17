@@ -958,7 +958,7 @@ button {
   margin: 2px 2px 0.5rem;
 }
 
-/* ---- setting ---- */
+/* ---- Stats and Calendar ---- */
 
 /* Stats and Calendar use the same compact list panels as Main. */
 .stat-panel, .stat-card {
@@ -1255,4 +1255,93 @@ button {
     border-radius: 0;
     border-left: 1px solid var(--ln);
   }
+}
+
+/* Display sizes stay on this device. Zoom changes rem, text does not. */
+:root { --text-scale: 1; --control-height: max(44px, 2.75rem); --row-height: max(50px, 3rem); }
+:root[data-row-size="large"] { --control-height: max(44px, 3.25rem); --row-height: max(56px, 3.75rem); }
+body { font-size: calc(.9375rem * var(--text-scale)); }
+.row, .trow { min-height: var(--row-height); }
+.ib, .vb, .btn, .pen, .grip, .inp, .seg button, .sw2, .tab { min-height: var(--control-height); }
+.ib, .pen { min-width: var(--control-height); }
+.vb { height: var(--control-height); }
+.sw2 { min-width: max(52px, 3.25rem); }
+.sw2 i { top: calc(50% - .75rem); }
+.nm small, .scale, .tab span { font-size: calc(.7188rem * var(--text-scale)); }
+.pill, .seg.sm button { font-size: calc(.7813rem * var(--text-scale)); }
+.vb { font-size: calc(.9688rem * var(--text-scale)); }
+.tot b { font-size: calc(1.875rem * var(--text-scale)); }
+.vh, .th h2 { font-size: calc(1.3125rem * var(--text-scale)); }
+.btn, .seg button, .vt, .menu button, .toast { font-size: calc(.875rem * var(--text-scale)); }
+.chip, .btn.sm, .breakdown, .task-streak-row, .round-row, .tap-detail, .log-row, .day-event > .nm, .day-now span, .day-option { font-size: calc(.8125rem * var(--text-scale)); }
+.inp { font-size: calc(1rem * var(--text-scale)); }
+.stat-card h3, .stat-card small, .scope-note, .chart-values, .sr .lab small, .log-filters label { font-size: calc(.75rem * var(--text-scale)); }
+.stat-big { font-size: calc(1.5rem * var(--text-scale)); }
+.day-event > small, .day-hour > span, .cal-day small, .cal-day > b { font-size: calc(.6875rem * var(--text-scale)); }
+.log-meta { font-size: calc(.7188rem * var(--text-scale)); }
+.points-chart text { font-size: calc(12px * var(--text-scale)); }
+.hd .top { flex-wrap: wrap; }
+.desktop-settings { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* One stable native dialog keeps focus trapped while its content updates. */
+.settings-window { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--sf); color: var(--tx); overflow: hidden; }
+.settings-window[open] { display: flex; flex-direction: column; }
+.settings-window::backdrop { background: rgb(0 0 0 / .35); }
+.settings-window button { min-width: 44px; }
+.settings-head { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .625rem; padding: .75rem max(.75rem, env(safe-area-inset-right)) .75rem max(.75rem, env(safe-area-inset-left)); border-bottom: 1px solid var(--ln); flex: none; background: var(--sf); }
+.settings-head h2 { margin: 0; font-size: calc(1.125rem * var(--text-scale)); }
+.settings-head .btn { grid-column: 2; grid-row: 1; }
+.settings-search { grid-column: 1 / -1; min-width: 0; }
+.settings-search .inp { width: 100%; font-size: calc(.875rem * var(--text-scale)); }
+.settings-layout { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.settings-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem; padding: .5rem .625rem; background: var(--sf2); border-bottom: 1px solid var(--ln); flex: none; }
+.settings-sections button { display: flex; align-items: center; gap: .5rem; min-width: 0; min-height: var(--control-height); padding: .25rem .375rem; border: 1px solid transparent; border-radius: .5rem; font-size: calc(.8125rem * var(--text-scale)); font-weight: 650; background: transparent; color: var(--tx); cursor: pointer; text-align: left; }
+.settings-sections button > span:last-child { overflow-wrap: anywhere; }
+.settings-sections .sicon { width: 1.625rem; height: 1.625rem; border-radius: .375rem; }
+.settings-sections button[aria-current="true"] { color: var(--ac); background: color-mix(in srgb, var(--ac) 12%, var(--sf)); border-color: color-mix(in srgb, var(--ac) 25%, var(--ln)); }
+.settings-content { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: .875rem .875rem calc(1rem + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+.settings-content h3 { margin: 0 0 .625rem; font-size: calc(1rem * var(--text-scale)); }
+.settings-content section + section { margin-top: 1rem; }
+.settings-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .625rem; border-top: 1px solid var(--ln); padding: .625rem 0; }
+.settings-row > .lab { flex: 1 1 11rem; min-width: 0; font-weight: 650; }
+.settings-row .lab small { display: block; font-size: calc(.75rem * var(--text-scale)); font-weight: 450; color: var(--mu); margin-top: .1875rem; line-height: 1.4; }
+.settings-control { display: flex; flex: 0 1 auto; max-width: 100%; min-width: 0; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.settings-control .seg { max-width: 100%; }
+.settings-control .seg button { font-size: calc(.7813rem * var(--text-scale)); padding-inline: .5rem; }
+.settings-control select { width: auto; min-width: 7rem; height: var(--control-height); font-size: calc(.875rem * var(--text-scale)); }
+.zoom-control { display: flex; align-items: center; gap: .625rem; width: 100%; min-width: 0; }
+.zoom-control input { width: 100%; min-width: 44px; height: var(--control-height); accent-color: var(--ac); }
+.zoom-control output { min-width: 3.25rem; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+[data-setting="zoom"] .settings-control { flex: 1 1 13rem; }
+.preview-setting { align-items: start; }
+.preview-setting > .lab { flex-basis: 100%; }
+.preview-setting .settings-control { width: 100%; }
+.size-preview { flex: 1 1 16rem; min-width: 0; border: 1px solid var(--ln); border-radius: .625rem; overflow: hidden; }
+.size-preview .row { padding-inline: .625rem; gap: .5rem; }
+.size-preview .nm small { white-space: normal; }
+.settings-content .sr { padding: .625rem 0; gap: .625rem; }
+.settings-content .sr .lab small, .build-id { overflow-wrap: anywhere; }
+.settings-content kbd { background: var(--sf2); border: 1px solid var(--ln); border-bottom-width: 2px; border-radius: .375rem; padding: .25rem .5rem; font: inherit; font-size: calc(.8125rem * var(--text-scale)); white-space: nowrap; }
+.settings-window :focus-visible, [data-act="settings"]:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
+@media (hover: hover) {
+  .settings-window button:hover, [data-act="settings"]:hover { filter: brightness(.95); }
+  .settings-sections button:hover { background: color-mix(in srgb, var(--ac) 7%, var(--sf)); }
+}
+@media (min-width: 720px) {
+  .phone-settings { display: none; }
+  .desktop-settings { display: grid; margin: .25rem 0 .25rem auto; }
+  .tab span { font-size: inherit; }
+  .settings-window { width: min(760px, calc(100vw - 32px)); height: min(520px, calc(100dvh - 32px)); margin: auto; border: 1px solid var(--ln); border-radius: .875rem; box-shadow: 0 1rem 4rem rgb(0 0 0 / .3); }
+  .settings-head { display: flex; gap: 1rem; padding: .75rem 1rem; }
+  .settings-head h2 { flex: 1; }
+  .settings-search { width: 45%; }
+  .settings-layout { flex-direction: row; }
+  .settings-sections { display: flex; flex-direction: column; width: clamp(170px, 11rem, 215px); border-bottom: 0; border-right: 1px solid var(--ln); padding: .75rem .5rem; }
+  .settings-sections button { flex: none; }
+  .settings-content { padding: 1rem 1.125rem; }
+  .cal-day > b { font-size: calc(.8125rem * var(--text-scale)); }
+}
+@media (min-width: 720px) and (hover: hover) and (pointer: fine) {
+  :root[data-row-size="compact"] { --control-height: max(32px, 2.25rem); --row-height: max(40px, 2.5rem); }
 }
