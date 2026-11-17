@@ -2,6 +2,19 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-17 Unit P17 Pending panel and Day planning (2e338bc)
+
+- Add Pending: active tasks with a value and no tap today, by group (Q-A 11.4).
+  - Mac: a right panel on Main and Calendar Day that you can close. Phone: a sheet from a button.
+- Plan a task for today by a drag to a Day time or to Morning, Afternoon or Evening (Q-A 11.2, Q-A 11.3).
+  - Plans are dashed slots with no points. Done records one normal tap at press time (Q-A 12.3).
+  - Plans sync, move, and hide at midnight. A Plan menu works without a drag.
+- Keep the builder details (Q-A 14.2): bands 05-12, 12-17, 17-24, 15-minute snap, past times today, one plan per task per day.
+- Main verification: unit_check P17.1 passed five scripted checks. The builder reported 97 tests.
+  - Inspect Electron Main and Day with the panel, and the phone sheet at 150% in dark.
+- Install with `--restart`. Restart after each checked unit from now on (Q-A 14.3).
+- Not verified: HTTPS sync, the real phone, and two offline devices that press Done on one plan.
+
 ## 2026-11-17 Unit P18 Mac desktop layout (5aa09ba)
 
 - Replace the top tabs on the Mac with a left sidebar: Main, Tasks, Calendar, Stats, and Settings at the bottom (Q-A 11.7, Q-A 12.2).

@@ -19,7 +19,8 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 | P15 | Calendar Day timeline and task autocomplete | checked, committed as 238aadf (Q-A 9.1 to 9.4) |
 | P8 | Settings window with display sizes | checked, committed as b44fa17 (Q-A 5.5, Q-A 11.5) |
 | P18 | Mac desktop layout: sidebar, header line, task table | checked, committed as 5aa09ba, installed (Q-A 12.2) |
-| P17 | Pending panel and Day planning | next (Q-A 11.2 to 11.4, Q-A 12.3) |
+| P17 | Pending panel and Day planning | checked, committed as 2e338bc, installed (Q-A 11.2 to 11.4, Q-A 12.3) |
+| P9 | Pomodoro timer | next, mockup first (Q-A 5.4) |
 
 ## Words
 
@@ -67,6 +68,10 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - A message at the bottom shows "+20 Push-ups" with an Undo button for 5 seconds.
 - Row menu: right-click on the Mac, or a long press of 520 ms on the phone. Items: Edit, Hide from Main, Archive, Delete (Q-A 1.8, Q-A 2.4).
   - On the Mac, Edit and a menu button show on hover or focus in the Actions column (Q-A 12.2).
+- Pending lists active tasks with a value and no effective tap today, grouped by parent (Q-A 11.4).
+  - Exclude hidden branches, archived tasks, deleted tasks and groups with no value.
+  - A tap takes the task out of Pending. Undo brings it back.
+  - Planned tasks show first under "Planned", with their time or band and Done, Remove and Move (Q-A 12.3).
 - Empty state: with no tasks, Main shows one line and a "New task" button.
 
 ### Daily streak
@@ -138,6 +143,17 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - Day shows an hourly timeline with real time spacing and a Now line. Today opens near Now (Q-A 9.3).
   - Dots mark exact tap times. Nearby cards stack below so that every tap stays readable.
   - Only Today has the Now entry. Other days are read-only.
+- Plan only for Today. A plan adds no points (Q-A 11.2, Q-A 12.3).
+  - Drag a pending task to a time. It snaps to the nearest 15 minutes. The last time is 23:45.
+  - Past times of today are allowed (Q-A 14.2).
+  - Drag to a band: Morning 05:00 to 12:00, Afternoon 12:00 to 17:00, Evening 17:00 to 24:00 (Q-A 11.3, Q-A 14.2).
+  - The Plan menu gives Now, a time picker and the three bands without a drag.
+  - A task has at most one plan per day. A new plan moves it.
+  - Draw a plan as a dashed slot in the task color. Recorded taps stay readable.
+  - Done records one normal tap at the moment of the press, with the current task value (Q-A 12.3).
+  - Plan add, move and remove are Undo steps and add log rows. Original rows stay unchanged (Q-A 7.2).
+  - Plans hide at midnight. Nothing carries over. No points and no penalty (Q-A 12.3).
+  - A clock change skips a time: the plan moves forward. A repeated time uses its first occurrence.
 - At Now, autocomplete selects an existing tappable task. Show its parent path and signed value (Q-A 9.2).
   - Do not create a task or guess a value. A task without a match links to Tasks.
 - Submit one normal tap at submission time with the configured value of the selected task (Q-A 9.1).
@@ -190,7 +206,8 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - Main has one header line: Round, total / goal, the bar, the streak, Undo and Redo.
   - Main tasks form a dense table: Name, Value, This round, Streak / goal, Actions.
   - Row heights at 100%: Compact 38 px, Normal 46 px, Large 54 px.
-  - Main keeps room at the right for the pending panel (P17).
+  - Main and Calendar Day have a right pending panel that you can close. Each device remembers open or closed (Q-A 11.4).
+- Phone and narrow windows: Pending opens as a sheet from a button. The sheet closes after you pick a target (Q-A 11.4, Q-A 14.2).
 - Display sizes apply to both layouts (Q-A 11.5).
 - Touch targets are at least 44 px. Only Compact with a mouse or trackpad is denser (Q-A 11.5).
 - Look: the colors, icons and spacing of `docs/mockup.html`. Text has high contrast. Every task has a color and an icon (Q-A 2.1).
@@ -204,6 +221,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - `rounds`: id to round. A round has id, number, start time, goal.
   - `tags`: name to color.
   - `log`: id to log entry. An entry has id, time, deviceId, kind and a short text.
+  - `plans`: id to plan. A plan has taskId, local date, a minute of the day or a band, created time, deviceId, and a mark (none, removed, done). Plans sync like taps (Q-A 12.3). Old documents may have no plans.
   - `settings`: shared settings, for example the goal and the bar zoom switch.
 - A tap belongs to the round with the latest start time at or before the tap time. A tap that syncs late still lands in the right round.
 - Each device makes a random device id once and keeps it in localStorage, with a name such as "Mac" or "Phone".
@@ -320,9 +338,10 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - Save light and dark screenshots, plus 360px layouts at 150% scale. Save browser traces too.
   - Check the Settings cog, search, sections, Esc, display sizes, preview, Reset and touch targets (Q-A 5.5, Q-A 11.5).
   - Check the Mac sidebar, Cmd+1 to Cmd+4, the header line, table columns, row menus, sizes and the narrow fallback (Q-A 12.2).
+  - Check Pending, mouse and touch drops, Plan menus, Done, Undo and midnight expiry, in both themes and at 360px with 150% (Q-A 11.2 to Q-A 12.3).
 - `pnpm check:sync`: builds the app and starts the real hub on the test ports 17067 and 17068 with a temp data folder.
   - The phone is a Chromium with the Pixel 7 profile. The Mac is a WebKit of 1280 x 800. Both load the app from the hub.
-  - Steps: both show Synced. A task and taps on one device show on the other. The second device makes no second round.
+  - Steps: both show Synced. A task, taps and a plan on one device show on the other (Q-A 12.3). The second device makes no second round.
   - It stops the hub. Both show Offline and keep their taps. It starts the hub again, and both show the same total.
   - It restarts the hub, and a new device gets the total from `rooms/x-habit.ybin`.
   - It checks the refusal of a wrong room and of a foreign page, the setup page, the certificate or the `pnpm cert` hint, the manifest icons, and the service worker in Chromium.
@@ -333,7 +352,7 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - The test hub uses HTTP 17097. Port 17098 is reserved for HTTPS, which stays off in this check.
   - It checks Main, a +20 tap, Cmd+Z, Shift+Cmd+Z, the native Undo menu, and the window theme.
   - It checks Settings with Cmd+, and Esc, and the sidebar, shortcuts, table, row menus, sizes and minimum window size (Q-A 5.5, Q-A 12.2).
-  - It checks Stats, immutable action rows, and Calendar Month and Week with the real Electron shell.
+  - It checks Stats, immutable action rows, Calendar Month, Week and Day, Pending, a planned Done and Undo with the real Electron shell.
   - It checks Synced, a second Chromium client, and an offline restart with the saved total.
   - It fails on page errors or unexpected console errors. Failed sockets after the hub stops are expected.
   - It watches focus with `lsappinfo`. The Electron window stays inactive and Chromium runs headless.
@@ -350,14 +369,16 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
     - `types.ts`: the records of the document. `doc.ts`: the document and its maps.
     - `derive.ts`: totals, rounds, bar scale, streaks, days clean, tags and moves.
     - `stats.ts`: local Calendar dates, daily points, chart bins, best streak, breakdowns, rounds, and log filters.
+    - `plans.ts`: pending eligibility, plan times, bands and the plans of today (Q-A 11.2 to Q-A 12.3).
     - `actions.ts`: every user action as one transaction with a log entry and an Undo step.
     - `history.ts`: Undo and Redo, 100 steps in memory.
-    - `prefs.ts`: the device id, the theme, the display sizes, the old scale migration and the closed groups in localStorage (Q-A 11.5).
+    - `prefs.ts`: the device id, the theme, the display sizes, the old scale migration, the closed groups and the pending panel state in localStorage (Q-A 11.5).
   - `src/sync/`: the hub link. `hub-url.ts`: the hub address and the sync states. `room-link.ts`: the y-websocket link with the retry.
     - `*.test.ts`: the Vitest unit tests.
   - `src/ui/`: the screen. `app.ts` draws the navigation, the views and the overlays, and handles the clicks.
     - `main-tab.ts`: the phone and Mac layouts of Main (Q-A 12.2).
     - `settings-window.ts`: the Settings sections, search, focus and keys (Q-A 5.5).
+    - `pending-panel.ts`: the pending groups and Plan controls. `plan-drag.ts`: mouse and touch planning (Q-A 11.2 to Q-A 12.3).
     - Other files: one for each view, the edit sheet, the row menu, the drag, the message, the dialog, the icons and the theme.
   - `src/style.css`: the phone look of `docs/mockup.html` and the approved Mac layout, in rem, Light and Dark (Q-A 3.2, Q-A 12.2).
   - `build/`: the icon drawing and the service worker text. `vite.config.ts` adds them, with the manifest, to the build.
