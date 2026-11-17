@@ -14,8 +14,12 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 |---|---|---|
 | P3 | Main, Tasks and Setting tabs, data on this device, Undo and Redo, click log data | done |
 | P4 | Hub, sync, Android install | checked and committed, phone confirmed working (Q-A 6.1) |
-| P5 | Rich Stats, Calendar Month and Week, click log view | implemented, checks below (Q-A 8.1 to 8.3) |
+| P5 | Rich Stats, Calendar Month and Week, click log view | checked, committed as 03247e9 (Q-A 8.1 to 8.3) |
 | P6 | Mac app and install script | checked, committed as 2e20ff2, installed |
+| P15 | Calendar Day timeline and task autocomplete | checked, committed as 238aadf (Q-A 9.1 to 9.4) |
+| P8 | Settings window with display sizes | checked, committed as b44fa17 (Q-A 5.5, Q-A 11.5) |
+| P18 | Mac desktop layout: sidebar, header line, task table | checked, committed as 5aa09ba, installed (Q-A 12.2) |
+| P17 | Pending panel and Day planning | next (Q-A 11.2 to 11.4, Q-A 12.3) |
 
 ## Words
 
@@ -31,7 +35,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 
 ### Main tab
 
-- Header card (`docs/mockup.html`, Main):
+- Phone header card (`docs/mockup.html`, Main). The Mac header is in Layout (Q-A 12.2):
   - A Round pill ("Round 3"), a streak pill with a flame ("28 day streak"), and Undo and Redo buttons at the right.
   - The round total and the goal, for example "4,510 / 10,000", and a pill with the points of today.
   - One total bar for all tasks (Q-A 1.3).
@@ -40,27 +44,29 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - The scale zooms in steps: 0 to goal/100, then 0 to goal/10, then 0 to goal (Q-A 2.1, Q-A 3.4).
     - The scale is the smallest step that holds the round total.
     - A step change animates the bar and shows the message "Bar zoomed out: 0 to 1,000".
-    - A switch "Bar zoom" in Setting turns the steps off. Then the scale is always 0 to goal.
+    - A switch "Bar zoom" in Settings, Goal and rounds turns the steps off. Then the scale is always 0 to goal.
   - The bar has a line at each 10% of the current scale. The 50% line is darker.
   - Bad taps lower the total. The bar stops at 0. The number can go below 0 and then shows in red (Q-A 3.7).
   - At the goal the bar is full and orange. A banner shows "Goal reached! Start round N". Points above the goal still count in the round (Q-A 3.3).
 - Tag chips: "All" and one chip for each tag. A chip filters the tree to the tasks with that tag (Q-A 2.1).
 - Task tree, layout A (Q-A 1.5, Q-A 3.2):
-  - Rows of 48 px: a color strip, a chevron for a group, a colored icon, the name, and a small line "1,480 this round, 3x today".
+  - Phone rows: a color strip, a chevron for a group, a colored icon, the name, and a small line "1,480 this round, 3x today". The Display controls set their size (Q-A 11.5).
+  - The Mac uses a table instead. See Layout (Q-A 12.2).
   - The subtotal counts the current round for the task and all tasks inside it. The top rows add up to the bar total (Q-A 2.3).
   - The chevron opens or closes a group. Each device keeps its own open groups.
-  - The value button sits at the right. It shows the value, for example a green "+20" or a red "-30" (Q-A 2.2).
+  - The value button sits at the right on the phone and in the Value column on the Mac. It shows the value, for example a green "+20" or a red "-30" (Q-A 2.2).
   - A task with no value has no button.
   - Hidden, archived and deleted tasks do not show on Main.
 - Task streak and task bar (Q-A 3.5, default until the user confirms it):
   - Each task row shows its own streak, a small flame and a number.
     - Good task or group: the days in a row with at least one good tap on it or inside it.
     - Bad task: the days in a row with no tap on it, shown as "N days clean".
-  - A task can have its own goal for the round, set in the edit sheet. If it has one, a thin bar in the task color shows under its row, with "120 / 500".
+  - A task can have its own goal for the round, set in the edit sheet. If it has one, a thin bar in the task color shows with "120 / 500". The phone shows it under the row. The Mac shows it in the Streak / goal column (Q-A 12.2).
 - One tap (Q-A 1.6):
   - A tap adds at once. A small "+20" floats up from the button.
   - A message at the bottom shows "+20 Push-ups" with an Undo button for 5 seconds.
 - Row menu: right-click on the Mac, or a long press of 520 ms on the phone. Items: Edit, Hide from Main, Archive, Delete (Q-A 1.8, Q-A 2.4).
+  - On the Mac, Edit and a menu button show on hover or focus in the Actions column (Q-A 12.2).
 - Empty state: with no tasks, Main shows one line and a "New task" button.
 
 ### Daily streak
@@ -147,23 +153,46 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - Use local calendar arithmetic across clock changes, month ends, and year ends.
 - At high UI scale, scroll the dates inside their panel. Keep the page within the window.
 
-### Setting tab
+### Settings window
 
-- Goal per round, a number, 10,000 by default. A change applies to the current round (Q-A 1.8, Q-A 2.5).
-- Bar zoom: a switch, on by default.
-- Round: "Round N, started <date>" and a New round button with a confirm dialog.
-- Theme: Light, Dark, System. UI scale: 80% to 150%. Both are per device.
+- The cog button opens Settings (Q-A 5.5).
+  - Phone: the cog sits in the Main header. Settings opens as a full-screen sheet.
+  - Mac: the cog sits at the bottom of the sidebar. Settings opens as a centered dialog.
+  - Cmd+, opens Settings on the Mac. Esc or Done closes it.
+- A search box filters the rows of all sections.
+- Sections: Display, Goal and rounds, Sync, Shortcuts, About.
+- Display. Each device keeps its own choices (Q-A 11.5):
+  - Theme: Light, Dark or System.
+  - Text size: Small 90%, Normal 100% or Large 115%.
+  - Button and row size: Compact, Normal or Large. Compact is denser only with a mouse or trackpad.
+  - Overall zoom: 80% to 150%, in 5% steps. The old UI scale moves into it.
+  - A live sample task row shows the sizes.
+  - Reset sizes sets Normal text, Normal rows and 100% zoom. It does not change the theme.
+  - Size changes make no shared records and no log rows.
+- Goal and rounds:
+  - Goal per round, a number, 10,000 by default. A change applies to the current round (Q-A 1.8, Q-A 2.5).
+  - Bar zoom: a switch, on by default.
+  - Round: "Round N, started <date>" and a New round button with a confirm dialog.
 - Sync: a dot and a line with the state and the hub address, for example "Synced with 192.0.2.237:17038".
   - The states are Synced, Syncing, Offline and Off. Off means this device only (Hub and sync).
+- Shortcuts: a read-only list of Cmd+Z, Shift+Cmd+Z, Cmd+1 to Cmd+4, Cmd+, and Esc.
 - About: the version and the build id.
 
 ### Layout
 
-- Tabs: Main, Tasks, Calendar, Stats, Setting (Q-A 7.3).
-  - On a narrow window (the phone) the tabs sit at the bottom, where the thumb reaches.
-  - On a wide window (the Mac) they sit at the top. Setting sits at the right end.
-  - P8 replaces the Setting tab with a cog window (Q-A 5.5).
-- Tap targets are at least 44 px, or 40 px for the value buttons inside a 48 px row.
+- Views: Main, Tasks, Calendar and Stats (Q-A 7.3).
+- Phone and narrow windows: tabs at the bottom, where the thumb reaches.
+- Mac (Q-A 11.7, Q-A 12.2):
+  - A window of 1000 px or wider, with a mouse or trackpad, gets a left sidebar. A narrower window falls back to bottom tabs.
+  - The sidebar is 200 px wide and grows up to 260 px with zoom. Settings sits at its bottom.
+  - Cmd+1 to Cmd+4 switch the views. They do nothing while a text field has the focus.
+  - The smallest Electron window is 1060 x 640 px.
+  - Main has one header line: Round, total / goal, the bar, the streak, Undo and Redo.
+  - Main tasks form a dense table: Name, Value, This round, Streak / goal, Actions.
+  - Row heights at 100%: Compact 38 px, Normal 46 px, Large 54 px.
+  - Main keeps room at the right for the pending panel (P17).
+- Display sizes apply to both layouts (Q-A 11.5).
+- Touch targets are at least 44 px. Only Compact with a mouse or trackpad is denser (Q-A 11.5).
 - Look: the colors, icons and spacing of `docs/mockup.html`. Text has high contrast. Every task has a color and an icon (Q-A 2.1).
 
 ## Data
@@ -217,7 +246,7 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
 5. Pick `x-habit-ca.crt` in Downloads.
 6. Open Chrome and go to https://192.0.2.237:17038/. If the page does not open, go to https://my-mac.local:17038/.
 7. Tap the menu (three dots), then "Install app". On some phones, tap "Add to Home screen", then "Install".
-8. Open x-habit from the home screen. Setting, Sync shows Synced.
+8. Open x-habit from the home screen. Open Settings, then Sync. It shows Synced.
 
 - The IP address comes first, because Chrome on Android may not resolve `.local` names. This is not verified.
 - If the hub has no certificate, step 2 says to run `pnpm cert`. Without a certificate the phone can use http://192.0.2.237:17037/index.html. It syncs, but Chrome keeps no offline copy and can leave out "Install app".
@@ -241,7 +270,7 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - It opens without a hub and keeps taps in IndexedDB.
   - It syncs through `ws://127.0.0.1:17037/sync/x-habit` with the existing hub service.
   - It does not start a hub or need a certificate.
-  - The Setting tab shows Synced when the hub runs, or Offline when it stops.
+  - Settings, Sync shows Synced when the hub runs, or Offline when it stops.
 - Run `pnpm install-mac` on this arm64 MacBook to install `/Applications/x-habit.app` (Q-A 6.4).
   - It builds the last commit, not uncommitted files, in a temporary clone.
   - It keeps the old app as `/Applications/x-habit.app.previous`.
@@ -289,6 +318,8 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - Check Stats cards, chart ranges, tags, historical points, rounds, log filters, pagination, and unchanged Undo/Redo rows.
   - Check Month and Week selection, arrows, Today, seconds, devices, empty days, negative days, and balanced days.
   - Save light and dark screenshots, plus 360px layouts at 150% scale. Save browser traces too.
+  - Check the Settings cog, search, sections, Esc, display sizes, preview, Reset and touch targets (Q-A 5.5, Q-A 11.5).
+  - Check the Mac sidebar, Cmd+1 to Cmd+4, the header line, table columns, row menus, sizes and the narrow fallback (Q-A 12.2).
 - `pnpm check:sync`: builds the app and starts the real hub on the test ports 17067 and 17068 with a temp data folder.
   - The phone is a Chromium with the Pixel 7 profile. The Mac is a WebKit of 1280 x 800. Both load the app from the hub.
   - Steps: both show Synced. A task and taps on one device show on the other. The second device makes no second round.
@@ -301,6 +332,7 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - It uses a temporary app profile and hub data folder. It never touches the real data.
   - The test hub uses HTTP 17097. Port 17098 is reserved for HTTPS, which stays off in this check.
   - It checks Main, a +20 tap, Cmd+Z, Shift+Cmd+Z, the native Undo menu, and the window theme.
+  - It checks Settings with Cmd+, and Esc, and the sidebar, shortcuts, table, row menus, sizes and minimum window size (Q-A 5.5, Q-A 12.2).
   - It checks Stats, immutable action rows, and Calendar Month and Week with the real Electron shell.
   - It checks Synced, a second Chromium client, and an offline restart with the saved total.
   - It fails on page errors or unexpected console errors. Failed sockets after the hub stops are expected.
@@ -320,11 +352,14 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
     - `stats.ts`: local Calendar dates, daily points, chart bins, best streak, breakdowns, rounds, and log filters.
     - `actions.ts`: every user action as one transaction with a log entry and an Undo step.
     - `history.ts`: Undo and Redo, 100 steps in memory.
-    - `prefs.ts`: the device id, the theme, the UI scale and the closed groups in localStorage.
+    - `prefs.ts`: the device id, the theme, the display sizes, the old scale migration and the closed groups in localStorage (Q-A 11.5).
   - `src/sync/`: the hub link. `hub-url.ts`: the hub address and the sync states. `room-link.ts`: the y-websocket link with the retry.
     - `*.test.ts`: the Vitest unit tests.
-  - `src/ui/`: the screen. `app.ts` draws the tabs and handles the clicks. One file for each tab, the edit sheet, the row menu, the drag, the message, the dialog, the icons and the theme.
-  - `src/style.css`: the look of `docs/mockup.html` in rem, Light and Dark.
+  - `src/ui/`: the screen. `app.ts` draws the navigation, the views and the overlays, and handles the clicks.
+    - `main-tab.ts`: the phone and Mac layouts of Main (Q-A 12.2).
+    - `settings-window.ts`: the Settings sections, search, focus and keys (Q-A 5.5).
+    - Other files: one for each view, the edit sheet, the row menu, the drag, the message, the dialog, the icons and the theme.
+  - `src/style.css`: the phone look of `docs/mockup.html` and the approved Mac layout, in rem, Light and Dark (Q-A 3.2, Q-A 12.2).
   - `build/`: the icon drawing and the service worker text. `vite.config.ts` adds them, with the manifest, to the build.
 - `packages/hub`: the hub (Node, run with tsx, no build step).
   - `src/server.ts`: the start. `src/hub-server.ts`: the HTTP and HTTPS servers. `src/sync-hub.ts`: the Yjs room over WebSocket.

@@ -2,6 +2,33 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-17 Unit P18 Mac desktop layout (5aa09ba)
+
+- Replace the top tabs on the Mac with a left sidebar: Main, Tasks, Calendar, Stats, and Settings at the bottom (Q-A 11.7, Q-A 12.2).
+  - Show the sidebar at 1000 px or wider with a mouse or trackpad. Fall back to bottom tabs on narrow windows.
+  - Add Cmd+1 to Cmd+4. Ignore them while a text field has the focus.
+  - Set the smallest Electron window to 1060 x 640 px.
+- Put Round, total, bar, streak, Undo and Redo in one header line on the Mac.
+- Show Main tasks as a dense table: Name, Value, This round, Streak / goal, Actions.
+  - Show Edit and the menu on hover, focus and right-click.
+  - Keep the phone layout and bottom tabs unchanged.
+- Main verification: unit_check P18.1 passed five scripted checks. The builder reported 87 tests.
+  - Inspect Electron Main and dark Calendar, and the Mac WebKit right-click menu.
+- Install `/Applications/x-habit.app` from 5aa09ba with `--restart` (Q-A 13.2). The app started without focus.
+- Keep the builder details (Q-A 13.3). Update README.md Settings, Layout, Checks and Files (Q-A 13.1).
+- Not verified: HTTPS sync in check:sync, the real phone, and a manual look at the installed app.
+
+## 2026-11-16 Unit P8 Settings window (b44fa17)
+
+- Replace the Setting tab with a Settings window behind a cog (Q-A 5.5).
+  - Phone: a full-screen sheet. Mac: a centered dialog with a section sidebar.
+  - Add search, Cmd+, and Esc. Sections: Display, Goal and rounds, Sync, Shortcuts, About.
+- Add Display sizes for each device: Text size, Button and row size, Overall zoom 80% to 150% in 5% steps, a live preview, and Reset sizes (Q-A 11.5).
+  - Move the old UI scale into Overall zoom. Reset sizes keeps the theme.
+- Main verification: unit_check P8.1 passed five scripted checks. The builder reported 85 tests.
+  - Inspect Electron Settings in light and phone Settings in dark.
+  - check:sync ran without the certificate. HTTPS stays unverified.
+
 ## 2026-11-15 Unit P15 Calendar Day (238aadf)
 
 - Add Day beside Month and Week, with an hourly downward timeline (Q-A 9.1, Q-A 9.3).
