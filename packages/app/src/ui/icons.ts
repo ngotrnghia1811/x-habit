@@ -30,6 +30,7 @@ const PATHS: Record<string, string> = {
   minus: "M5 12h14",
   chev: "M9 6l6 6-6 6",
   grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
+  more: circle(5, 12, 1) + circle(12, 12, 1) + circle(19, 12, 1),
   hide: "M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a16.8 16.8 0 0 1-3 3.6M6.6 7.6C4.3 9.2 3 12 3 12s4 6 9 6a9 9 0 0 0 4.2-1",
   archive: "M3 4h18v4H3zM5 8v12h14V8M10 12h4",
   trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",

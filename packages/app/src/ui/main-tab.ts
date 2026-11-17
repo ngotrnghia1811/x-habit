@@ -20,12 +20,12 @@ function header(v: ViewData): { html: string; pct: number } {
     : ""
   const round = d.round?.number ?? 1
   const done = d.total >= goal
-  const html = `<div class="hd">
+  const html = `<div class="hd"><div class="header-line">
   <div class="top"><span class="pill rd" data-testid="round">${ic("trophy", 14)} Round ${round}</span><span class="pill fl" data-testid="streak" title="Days in a row with a good tap">${ic("flame", 14)} ${d.streak} day streak</span><span class="sp"></span>
-   <button class="ib" data-act="undo" data-testid="undo" title="Undo (Cmd+Z)" aria-label="Undo" ${v.canUndo ? "" : "disabled"}>${ic("undo")}</button><button class="ib" data-act="redo" data-testid="redo" title="Redo (Shift+Cmd+Z)" aria-label="Redo" ${v.canRedo ? "" : "disabled"}>${ic("redo")}</button><button class="ib phone-settings" data-act="settings" aria-label="Settings" title="Settings">${ic("cog")}</button></div>
+    <span class="header-actions"><button class="ib" data-act="undo" data-testid="undo" title="Undo (Cmd+Z)" aria-label="Undo" ${v.canUndo ? "" : "disabled"}>${ic("undo")}</button><button class="ib" data-act="redo" data-testid="redo" title="Redo (Shift+Cmd+Z)" aria-label="Redo" ${v.canRedo ? "" : "disabled"}>${ic("redo")}</button><button class="ib phone-settings" data-act="settings" aria-label="Settings" title="Settings">${ic("cog")}</button></span></div>
   <div class="tot"><b class="${d.total < 0 ? "neg" : ""}" data-testid="total">${fmt(d.total)}</b><span>/ ${fmt(goal)}</span><span class="sp"></span><span class="pill ${d.today < 0 ? "neg" : "pos"}" data-testid="today">${signed(d.today)} today</span></div>
-  <div class="bar" role="img" aria-label="${fmt(d.total)} of ${fmt(d.scale)}"><div class="fill${done ? " done" : ""}" data-testid="fill" data-to="${pct}" style="width:${from}%"></div>${ticks}</div>
-  <div class="scale"><span>0</span><span class="stages">${stages}</span><span data-testid="scale">${fmt(d.scale)}</span></div>
+   <div class="header-progress"><div class="bar" role="img" aria-label="${fmt(d.total)} of ${fmt(d.scale)}"><div class="fill${done ? " done" : ""}" data-testid="fill" data-to="${pct}" style="width:${from}%"></div>${ticks}</div>
+   <div class="scale"><span>0</span><span class="stages">${stages}</span><span data-testid="scale">${fmt(d.scale)}</span></div></div></div>
   ${done ? `<div class="banner" data-testid="banner">${ic("trophy", 18)}<span class="sp">Goal reached!</span><button class="btn sm" data-act="newround-now">Start round ${round + 1}</button></div>` : ""}
 </div>`
   return { html, pct }
@@ -52,12 +52,16 @@ function taskBar(v: ViewData, t: Task): string {
 }
 
 function row(v: ViewData, t: Task, depth: number, group: boolean, open: boolean): string {
+  const info = v.d.info.get(t.id)
+  const streak = info && info.clean !== null
+    ? `<span class="${info.clean ? "cln" : "mu"}">${ic("shield", 12)} ${info.clean} ${info.clean === 1 ? "day" : "days"} clean</span>`
+    : `<span class="${info?.streak ? "stk" : "mu"}">${ic("flame", 12)} ${info?.streak ?? 0} ${info?.streak === 1 ? "day" : "days"}</span>`
   const btn =
     t.value !== null
       ? `<button class="vb${t.value < 0 ? " n" : ""}" data-act="tap" aria-label="Add ${signed(t.value)} for ${esc(t.name)}">${signed(t.value)}</button>`
       : ""
   return `<div class="row${group ? " g" : ""}${group && open ? " open" : ""}" data-id="${t.id}" data-name="${esc(t.name)}" data-depth="${depth}" ${group ? 'data-act="toggle"' : ""} style="--d:${depth};--c:${t.color}">
-<span class="chv">${group ? ic("chev", 16) : ""}</span><span class="ico">${ic(t.icon, 18)}</span><span class="nm"><b>${esc(t.name)}</b><small>${meta(v, t)}</small>${taskBar(v, t)}</span>${btn}</div>`
+ <span class="chv" ${group ? `role="button" tabindex="0" data-act="toggle" aria-label="${open ? "Collapse" : "Expand"} ${esc(t.name)}" aria-expanded="${open}"` : ""}>${group ? ic("chev", 16) : ""}</span><span class="ico">${ic(t.icon, 18)}</span><span class="nm"><b title="${esc(t.name)}">${esc(t.name)}</b><small>${meta(v, t)}</small><span class="row-progress"><span class="desktop-streak">${streak}</span>${taskBar(v, t)}</span></span>${btn}<span class="row-subtotal ${(info?.subtotal ?? 0) < 0 ? "neg" : ""}">${fmt(info?.subtotal ?? 0)}</span><span class="row-actions"><button class="pen" data-act="edit" aria-label="Edit ${esc(t.name)}" title="Edit">${ic("edit", 16)}</button><button class="pen" data-act="row-menu" aria-label="Actions for ${esc(t.name)}" aria-haspopup="menu" title="Task actions">${ic("more", 16)}</button></span></div>`
 }
 
 export function mainTab(v: ViewData): { html: string; pct: number } {
@@ -80,5 +84,5 @@ export function mainTab(v: ViewData): { html: string; pct: number } {
   const body = anyActive
     ? out.join("") || '<p class="empty">No task with this tag.</p>'
     : `<div class="empty" data-testid="empty"><p>No tasks yet. Add the first habit that you want to count.</p><button class="btn" data-act="addtask">${ic("plus", 18)} New task</button></div>`
-  return { html: h.html + tagChips(v.s.tags, ui.tag) + `<div class="list">${body}</div>`, pct: h.pct }
+  return { html: `<div class="main-workspace">${h.html}${tagChips(v.s.tags, ui.tag)}<div class="main-table-scroll"><div class="list main-list"><div class="main-table-head" aria-hidden="true"><span>Name</span><span>Value</span><span>This round</span><span>Streak / goal</span><span>Actions</span></div>${body}</div></div></div>`, pct: h.pct }
 }

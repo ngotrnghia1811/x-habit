@@ -3,6 +3,7 @@ import { derive } from "../data/derive"
 import { DEFAULT_SETTINGS, type LogEntry, type Snapshot } from "../data/types"
 import { calendarTab } from "./calendar-tab"
 import { statsTab } from "./stats-tab"
+import { mainTab } from "./main-tab"
 import type { ViewData } from "./view-state"
 
 const NOW = new Date(2026, 10, 15, 14).getTime()
@@ -18,6 +19,43 @@ function view(): ViewData {
 const LOG: LogEntry[] = [{ id: "log", time: NOW, deviceId: "one", device: TEXT, kind: "tap", text: `+20 ${TEXT}`, tapId: "tap" }]
 
 describe("Stats and Calendar rendering", () => {
+  it("renders Main column values from taps, with safe names and one task goal bar", () => {
+    const v = view()
+    v.s.tasks[0]!.state = "active"
+    v.s.tasks[0]!.name = TEXT
+    v.s.tasks[0]!.goal = 100
+    v.d = derive(v.s, NOW)
+    const { html, pct } = mainTab(v)
+    expect(html).not.toContain("<img")
+    expect(html).toContain("&lt;img")
+    expect(html).toContain("Streak / goal")
+    expect(html).toContain('aria-label="Actions for &lt;img')
+    expect(html.match(/data-testid="task-bar"/g)).toHaveLength(1)
+    expect(html.match(/class="tick/g)).toHaveLength(9)
+    expect(html).toContain('data-testid="total">20</b>')
+    expect(pct).toBe(20)
+    expect(v.s.taps).toHaveLength(1)
+  })
+
+  it("keeps Main negative totals, tag filtering and collapsed children derived", () => {
+    const v = view()
+    const parent = v.s.tasks[0]!
+    parent.state = "active"
+    parent.value = null
+    v.s.tasks.push({ ...parent, id: "child", parentId: parent.id, name: "Child", value: -30, tags: [] })
+    v.s.taps.push({ ...v.s.taps[0]!, id: "bad", taskId: "child", value: -30 })
+    v.d = derive(v.s, NOW)
+    v.ui.closed.add(parent.id)
+    const { html, pct } = mainTab(v)
+    expect(html).toContain('aria-expanded="false"')
+    expect(html).not.toContain('data-name="Child"')
+    expect(html).toContain('data-testid="total">−10</b>')
+    expect(pct).toBe(0)
+    v.ui.closed.clear()
+    expect(mainTab(v).html).toContain("0 days clean")
+    v.ui.tag = "missing"
+    expect(mainTab(v).html).toContain("No task with this tag.")
+  })
   it("escapes saved text, device names, tags, and task names", () => {
     const v = view()
     v.s.tasks[0]!.name = TEXT

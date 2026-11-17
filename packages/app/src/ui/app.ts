@@ -32,6 +32,8 @@ const TABS: [TabName, string, string][] = [
   ["stats", "stats", "Stats"],
 ]
 
+const DESKTOP_LAYOUT = "(min-width: 1000px) and (hover: hover) and (pointer: fine)"
+
 const STATE_DONE: Record<TaskState, string> = { active: "restored", hidden: "hidden", archived: "archived", deleted: "deleted" }
 
 export class App {
@@ -150,10 +152,10 @@ export class App {
     const focusedDayButton = document.activeElement?.closest<HTMLElement>(".day-entry button")
     const caret = input?.selectionStart ?? 0
     if (this.dayEntry && (this.dayEntry.day !== dayStart(Date.now()) || this.ui.tab !== "calendar" || this.ui.calendarView !== "day" || dayStart(this.ui.calendarDay) !== this.dayEntry.day)) this.dayEntry = null
-    this.tabs.innerHTML = TABS.map(
-      ([k, icon, label]) =>
-        `<button class="tab" data-act="tab" data-v="${k}" data-testid="tab-${k}" ${this.ui.tab === k ? 'aria-current="page"' : ""}>${ic(icon, 22)}<span>${label}</span></button>`,
-    ).join("") + `<button class="ib desktop-settings" data-act="settings" aria-label="Settings" title="Settings (Cmd+,)">${ic("cog")}</button>`
+    this.tabs.innerHTML = `<div class="sidebar-brand" aria-hidden="true">${ic("spark", 22)} x-habit</div>` + TABS.map(
+      ([k, icon, label], index) =>
+        `<button class="tab nav-${k}" data-act="tab" data-v="${k}" data-testid="tab-${k}" title="${label} (Cmd+${index + 1})" ${this.ui.tab === k ? 'aria-current="page"' : ""}><span class="nav-icon">${ic(icon, 22)}</span><span>${label}</span><kbd class="nav-key" aria-hidden="true">⌘${index + 1}</kbd></button>`,
+    ).join("") + `<button class="ib desktop-settings" data-act="settings" aria-label="Settings" title="Settings (Cmd+,)"><span class="nav-icon">${ic("cog")}</span><span class="sidebar-label">Settings</span><kbd class="nav-key" aria-hidden="true">⌘,</kbd></button>`
     const scroll = this.view.scrollTop
     let pct: number | null = null
     if (this.ui.tab === "main") {
@@ -362,6 +364,13 @@ export class App {
         saveClosedGroups(this.ui.closed)
         this.render()
         return
+      case "row-menu": {
+        const box = a.getBoundingClientRect()
+        this.ui.menu = { id, x: box.right - 190, y: box.bottom }
+        this.render()
+        this.ovl.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true })
+        return
+      }
       case "undo":
         return this.undo()
       case "redo":
@@ -565,6 +574,11 @@ export class App {
   // Enter in a field: a new tag is added, any other field is done.
   private onFieldKey(e: KeyboardEvent): void {
     const el = e.target as HTMLInputElement
+    if (el.matches?.('.chv[role="button"]') && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault()
+      el.click()
+      return
+    }
     if (el.dataset["f"] === "settings-search" || el.type === "range") return
     if (el.dataset["f"] === "day-query" && this.dayEntry) {
       if (e.isComposing) return
@@ -604,15 +618,28 @@ export class App {
   }
 
   private onKey(e: KeyboardEvent): void {
+    const target = e.target as Element
+    const editing = Boolean(target.closest?.("input,select,textarea,[contenteditable]"))
+    if (e.metaKey && !e.altKey && !e.shiftKey && !e.ctrlKey && /^[1-4]$/.test(e.key) && !editing && !document.querySelector('dialog[open],.sheet') && matchMedia(DESKTOP_LAYOUT).matches) {
+      e.preventDefault()
+      this.ui.tab = TABS[Number(e.key) - 1]![0]
+      this.ui.menu = null
+      this.render()
+      this.view.scrollTop = 0
+      this.tabs.querySelector<HTMLElement>(`[data-v="${this.ui.tab}"]`)?.focus({ preventScroll: true })
+      return
+    }
     if (e.metaKey && e.key === "," && !e.altKey) {
       e.preventDefault()
       if (!document.querySelector(".ask-dialog[open]")) this.settings.show(this.data())
       return
     }
     if (e.key === "Escape" && (this.ui.menu || this.ui.editId) && !document.querySelector("dialog[open]")) {
+      const menuId = this.ui.menu?.id
       this.ui.menu = null
       this.ui.editId = null
       this.render()
+      if (menuId) this.view.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(menuId)}"] [data-act="row-menu"]`)?.focus({ preventScroll: true })
       return
     }
     // Cmd+Z and Shift+Cmd+Z, but not while a text field has the focus.

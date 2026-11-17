@@ -6,8 +6,8 @@ export function createWindow(preload: string, background: boolean, inactive: boo
   const window = new BrowserWindow({
     width: 1200,
     height: 860,
-    minWidth: 520,
-    minHeight: 420,
+    minWidth: 1060,
+    minHeight: 640,
     title: "x-habit",
     show: false,
     backgroundColor: color,
