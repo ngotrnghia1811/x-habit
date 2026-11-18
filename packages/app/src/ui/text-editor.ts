@@ -3,19 +3,19 @@ import { snapshot, randomId } from "../data/doc"
 import { highlightHtml } from "../data/task-highlight"
 import { HIDDEN_MARK, ICON_EMOJI, INDENT, parseText, planTree, printTree, reconcileIds, type TreePlan } from "../data/task-text"
 import type { Task } from "../data/types"
-import { esc } from "./icons"
+import { esc, ibtn } from "./icons"
 import type { ViewData } from "./view-state"
 
 // The Text view of the Tasks tab, on the Mac (Q-A 17.8). A plain textarea with a line-number gutter.
 // The element lives as long as the app, so a redraw never moves the caret or drops unsaved text.
 
-const SKELETON = `<div class="th"><h2>Tasks</h2><div class="seg" role="group" aria-label="Tasks view"><button data-act="tasks-view" data-v="list" aria-pressed="false" data-testid="tasks-view-list">List</button><button data-act="tasks-view" data-v="text" aria-pressed="true">Text</button></div></div>
-<div class="text-bar"><span class="text-state" data-testid="text-state" role="status"></span><button class="btn ghost" data-act="text-revert" data-testid="text-revert">Revert</button><button class="btn" data-act="text-save" data-testid="text-save" title="Save (Cmd+S)">Save <kbd>⌘S</kbd></button></div>
+const SKELETON = `<div class="th"><h2>Tasks</h2><span class="ibg" role="group" aria-label="Tasks view" data-testid="tasks-view">${ibtn("tasks-view", "list", "List", { v: "list", pressed: false, testid: "tasks-view-list", tone: "ac" })}${ibtn("tasks-view", "para", "Text", { v: "text", pressed: true, testid: "tasks-view-text", tone: "ac" })}</span></div>
+<div class="text-bar"><span class="text-state" data-testid="text-state" role="status"></span>${ibtn("text-revert", "undo", "Revert", { testid: "text-revert", tone: "warn" })}${ibtn("text-save", "tick", "Save (Cmd+S)", { testid: "text-save", tone: "ok", extra: 'aria-keyshortcuts="Meta+S"' })}</div>
 <p class="text-notice" data-testid="text-notice" role="status" hidden>The task tree changed on another device. Your edits stay. Revert loads the new tree. Save applies only the lines that you changed.</p>
 <div class="text-frame"><div class="text-gutter" data-testid="text-gutter" aria-hidden="true"></div><div class="text-code"><div class="text-hl" aria-hidden="true"><div class="text-hl-in" data-testid="text-hl"></div></div><textarea class="text-area" data-testid="text-area" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" aria-label="Task tree as text"></textarea></div></div>
 <ul class="text-errors" data-testid="text-errors" aria-live="polite"></ul>
 <div class="text-summary" data-testid="text-summary" role="alertdialog" aria-label="Save summary" hidden></div>
-<p class="hint text-help">Two spaces make a child. <b class="hl-pos">+20</b> or <b class="hl-neg">-40</b> is the value. <b class="hl-tag">#tag</b> <b class="hl-goal">goal 600</b> <b class="hl-hidden">${HIDDEN_MARK}</b> The first emoji is the icon. Tab indents. <button type="button" class="link" data-act="text-icons" data-testid="text-icons-toggle" aria-expanded="false">Show icons</button></p>
+<p class="hint text-help">Two spaces make a child. <b class="hl-pos">+20</b> or <b class="hl-neg">-40</b> is the value. <b class="hl-tag">#tag</b> <b class="hl-goal">goal 600</b> <b class="hl-hidden">${HIDDEN_MARK}</b> The first emoji is the icon. Tab indents. ${ibtn("text-icons", "spark", "Show icons", { testid: "text-icons-toggle", tone: "pu", expanded: false })}</p>
 <p class="hint text-icons" data-testid="text-icons" hidden>${Object.values(ICON_EMOJI).join(" ")}</p>`
 
 const q = <T extends Element>(root: Element, selector: string): T => root.querySelector(selector) as T
@@ -54,7 +54,9 @@ export class TextEditor {
         list.hidden = !list.hidden
         const button = q<HTMLElement>(this.root, '[data-act="text-icons"]')
         button.setAttribute("aria-expanded", String(!list.hidden))
-        button.textContent = list.hidden ? "Show icons" : "Hide icons"
+        const label = list.hidden ? "Show icons" : "Hide icons"
+        button.title = label
+        button.setAttribute("aria-label", label)
       }
     })
   }
@@ -194,5 +196,5 @@ export class TextEditor {
 
 function summaryHtml(plan: TreePlan): string {
   const part = (word: string, names: string[]): string => names.length ? `<li><b>${names.length} ${word}</b> <span>${esc(names.slice(0, 6).join(", "))}${names.length > 6 ? ", …" : ""}</span></li>` : ""
-  return `<h3>Save these changes?</h3><ul>${part("added", plan.added)}${part("changed", plan.changed)}${part("moved", plan.moved)}${part("archived", plan.archived)}</ul><p class="mu">Points stay. An archived task goes to Archived. One Undo step.</p><div class="text-summary-buttons"><button class="btn ghost" data-act="text-back" data-testid="text-back">Back</button><button class="btn" data-act="text-confirm" data-testid="text-confirm">Confirm</button></div>`
+  return `<h3>Save these changes?</h3><ul>${part("added", plan.added)}${part("changed", plan.changed)}${part("moved", plan.moved)}${part("archived", plan.archived)}</ul><p class="mu">Points stay. An archived task goes to Archived. One Undo step.</p><div class="text-summary-buttons">${ibtn("text-back", "back", "Back", { testid: "text-back" })}${ibtn("text-confirm", "tick", "Confirm", { testid: "text-confirm", tone: "ok" })}</div>`
 }

@@ -1,7 +1,7 @@
 import { subtreeIds } from "../data/derive"
 import { COLORS, TASK_ICONS } from "../data/palette"
 import type { Task, TaskState } from "../data/types"
-import { esc, ic } from "./icons"
+import { esc, ibtn, ic } from "./icons"
 import type { ViewData } from "./view-state"
 
 // The edit sheet of a task: a bottom sheet on a narrow window, a panel at the
@@ -21,11 +21,11 @@ function depthOf(v: ViewData, t: Task): number {
 
 // Hide, Archive and Delete. The button of the current state becomes Restore.
 function stateButtons(t: Task): string {
-  const b = (st: TaskState, icon: string, label: string, cls = ""): string => {
+  const b = (st: TaskState, icon: string, label: string, tone: string): string => {
     const restore = t.state === st
-    return `<button class="${cls}" data-act="state" data-v="${restore ? "active" : st}">${ic(restore ? "restore" : icon, 18)} ${restore ? "Restore" : label}</button>`
+    return ibtn("state", restore ? "restore" : icon, restore ? "Restore" : label, { v: restore ? "active" : st, tone: restore ? "ok" : tone })
   }
-  return `<div class="acts">${b("hidden", "hide", "Hide")}${b("archived", "archive", "Archive")}${b("deleted", "trash", "Delete", "dz")}</div>`
+  return `<div class="acts">${b("hidden", "hide", "Hide", "warn")}${b("archived", "archive", "Archive", "info")}${b("deleted", "trash", "Delete", "bad")}</div>`
 }
 
 // Own Pomodoro lengths. Empty uses Settings (Q-A 15.1).
@@ -74,16 +74,16 @@ export function editSheet(v: ViewData): string {
     .join("")
 
   return `<div class="scrim" data-act="scrim"><div class="sheet" role="dialog" aria-label="Edit ${esc(t.name)}" data-testid="sheet" style="--c:${t.color}">
-<div class="shd"><span class="ico">${ic(t.icon, 18)}</span><h3 data-testid="sheet-title">Edit: ${esc(t.name)}</h3><button class="ib" data-act="close" aria-label="Close">${ic("x")}</button></div>
+<div class="shd"><span class="ico">${ic(t.icon, 18)}</span><h3 data-testid="sheet-title">Edit: ${esc(t.name)}</h3>${ibtn("close", "x", "Close")}</div>
 <div class="fld"><label for="f-name">Name</label><input id="f-name" class="inp" data-f="name" value="${esc(t.name)}" autocomplete="off"></div>
-<div class="fld"><label>Each tap adds</label><div class="vrow"><span class="seg" role="group" aria-label="Kind of value"><button class="p" data-act="sign" data-v="1" aria-pressed="${has && !bad}">+ Good</button><button class="n" data-act="sign" data-v="-1" aria-pressed="${bad}">\u2212 Bad</button><button data-act="sign" data-v="0" aria-pressed="${!has}">No value</button></span>${has ? `<input class="inp num" data-f="value" inputmode="numeric" aria-label="Value" value="${Math.abs(t.value ?? 0)}">` : ""}</div>${has ? `<div class="quick">${QUICK.map((q) => `<button data-act="quick" data-v="${q}">${q}</button>`).join("")}</div>` : ""}</div>
+<div class="fld"><label>Each tap adds</label><div class="vrow"><span class="seg" role="group" aria-label="Kind of value"><button class="p" data-act="sign" data-v="1" aria-pressed="${has && !bad}">+ Good</button><button class="n" data-act="sign" data-v="-1" aria-pressed="${bad}">\u2212 Bad</button>${t.oneOff ? "" : `<button data-act="sign" data-v="0" aria-pressed="${!has}">No value</button>`}</span>${has ? `<input class="inp num" data-f="value" inputmode="numeric" aria-label="Value" value="${Math.abs(t.value ?? 0)}">` : ""}</div>${has ? `<div class="quick">${QUICK.map((q) => `<button data-act="quick" data-v="${q}">${q}</button>`).join("")}</div>` : ""}</div>
 <div class="fld"><label for="f-goal">Goal this round</label><div class="vrow"><input id="f-goal" class="inp num wide" data-f="goal" inputmode="numeric" placeholder="none" value="${t.goal ?? ""}"><span class="mu sm">A thin bar under the row shows the points of this round toward it.</span></div></div>
 ${has ? pomodoroField(v, t) : ""}
 <div class="fld"><label>Icon</label><div class="icgrid">${TASK_ICONS.map((k) => `<button data-act="icon" data-v="${k}" aria-pressed="${t.icon === k}" aria-label="Icon ${k}">${ic(k, 18)}</button>`).join("")}</div></div>
 <div class="fld"><label>Color</label><div class="sw">${COLORS.map((k) => `<button data-act="color" data-v="${k}" style="background:${k}" aria-pressed="${t.color === k}" aria-label="Color ${k}"></button>`).join("")}</div></div>
 <div class="fld"><label for="f-tag">Tags</label><div class="chips wrap">${ownChips}${fromGroups}${others}</div><input id="f-tag" class="inp sm" data-f="newtag" placeholder="New tag, then Enter" autocomplete="off" enterkeyhint="done"></div>
-<div class="fld"><label for="f-parent">Inside</label><select id="f-parent" class="inp" data-f="parent"><option value="">Top level</option>${options}</select></div>
-<button class="btn ghost wide" data-act="addsub">${ic("plus", 18)} Add an item inside</button>
+${t.oneOff ? "" : `<div class="fld"><label for="f-parent">Inside</label><select id="f-parent" class="inp" data-f="parent"><option value="">Top level</option>${options}</select></div>
+<div class="fld">${ibtn("addsub", "plus", "Add an item inside", { tone: "ok" })}</div>`}
 ${stateButtons(t)}
 <p class="hint">Hide: off Main for now. Archive: a finished habit. Delete: off every list. All three keep the points.</p>
 </div></div>`

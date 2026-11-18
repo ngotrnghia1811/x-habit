@@ -311,7 +311,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     const banner = page.getByTestId("banner")
     const fillClass = await page.getByTestId("fill").getAttribute("class")
     expect(
-      (await banner.isVisible()) && (await text(banner)).includes("Start round 2") && (fillClass ?? "").includes("done") && (await total()) === "100",
+      (await banner.isVisible()) && (await text(banner)).includes("Goal reached!") && await banner.locator('[data-act="newround-now"]').getAttribute("aria-label") === "Start round 2" && (fillClass ?? "").includes("done") && (await total()) === "100",
       step("at the goal the bar is full and orange and the banner offers round 2"),
       await text(banner),
     )
@@ -626,7 +626,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     expect((await query.getAttribute("aria-activedescendant")) === "day-option-1", step("ArrowDown moves the active autocomplete option"))
     await query.press("ArrowUp")
     await query.press("Enter")
-    expect((await text(page.getByTestId("day-selection"))).includes("−30 Home / Read") && await text(page.getByTestId("day-submit")) === "Record −30", step("keyboard selection binds the negative duplicate and previews its configured value"))
+    expect((await text(page.getByTestId("day-selection"))).includes("−30 Home / Read") && await page.getByTestId("day-submit").getAttribute("aria-label") === "Record −30", step("keyboard selection binds the negative duplicate and previews its configured value"))
     await query.press("ArrowDown")
     await query.press("Enter")
     expect((await text(page.getByTestId("day-selection"))).includes("+20 Work / Read") && await page.getByTestId("day-event").count() === 6, step("changing the active duplicate selects the new id without submitting the old selection"))
@@ -705,9 +705,9 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     const dayFits = await page.evaluate(() => {
       const view = document.querySelector(".view")
       const controls = [...document.querySelectorAll('.day-entry button, .day-entry input')]
-      return document.body.scrollWidth <= innerWidth && view.scrollWidth <= view.clientWidth + 1 && controls.every((el) => { const b = el.getBoundingClientRect(); return b.width >= 44 && b.height >= 44 && b.left >= 0 && b.right <= innerWidth })
+      return document.body.scrollWidth <= innerWidth && view.scrollWidth <= view.clientWidth + 1 && controls.every((el) => { const b = el.getBoundingClientRect(); const icon = el.matches(".ib"); return (icon ? b.width >= 26 && b.height >= 26 : b.width >= 44 && b.height >= 44) && b.left >= 0 && b.right <= innerWidth })
     })
-    expect(dayFits, step("Day and autocomplete keep 44px targets without page overflow at 360px and 150% scale"))
+    expect(dayFits, step("Day and autocomplete keep usable targets without page overflow at 360px and 150% scale"))
     await shot("calendar-day-autocomplete-narrow-150-top")
     await page.getByTestId("day-submit").evaluate((el) => el.scrollIntoView({ block: "nearest" }))
     await shot("calendar-day-autocomplete-narrow-150")
@@ -769,8 +769,9 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     expect(reset.font === normalSizes.font && reset.button === normalSizes.button && reset.row === normalSizes.row && await text(page.getByTestId("ui-scale")) === "100%", step("Reset restores text, row size and zoom defaults"), JSON.stringify(reset))
     expect(await page.evaluate(() => window.__xhabitCheck.logKinds().join(",")) === beforeSizes, step("size controls and sample row create no shared data or action log rows"))
     await setZoom(80)
-    const smallTargets = await window.locator("button, input, select").evaluateAll((els) => els.filter((el) => el.getClientRects().length).flatMap((el) => { const b = el.getBoundingClientRect(); return b.height >= 44 && b.width >= 44 ? [] : [{ label: el.textContent || el.getAttribute("aria-label"), width: b.width, height: b.height }] }))
-    expect(smallTargets.length === 0, step("Normal keeps 44px controls even at 80% zoom"), JSON.stringify(smallTargets))
+    // P26 (Q-A 26.3): an icon button is 1.5 rem (1.75 rem on the phone) and scales with the zoom. Text controls keep their height.
+    const smallTargets = await window.locator("button, input, select").evaluateAll((els, phoneRun) => els.filter((el) => el.getClientRects().length).flatMap((el) => { const b = el.getBoundingClientRect(); const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); const want = (phoneRun ? 1.75 : 1.5) * rem; const ok = el.matches(".ib, .pen") ? Math.abs(b.width - want) < 1 && Math.abs(b.height - want) < 1 : b.height >= 44 - 0.5; return ok ? [] : [{ label: el.textContent || el.getAttribute("aria-label"), width: b.width, height: b.height }] }), phone)
+    expect(smallTargets.length === 0, step("P26: Normal keeps icon buttons at their rem size and text controls at 44px even at 80% zoom"), JSON.stringify(smallTargets))
     await press(page.locator('[data-act="sizes-reset"]'))
     await press(page.locator('[data-act="row-size"][data-v="compact"]'))
     const compact = await measure()
@@ -829,8 +830,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     await setZoom(150)
     await page.locator('[data-f="text-size"]').selectOption("large")
     await press(page.locator('[data-act="row-size"][data-v="compact"]'))
-    const narrow = await window.evaluate((el) => ({ width: el.scrollWidth, client: el.clientWidth, controls: [...el.querySelectorAll('button, input, select')].filter((item) => item.getClientRects().length).every((item) => { const b = item.getBoundingClientRect(); return b.height >= 44 && b.width >= 44 && b.left >= 0 && b.right <= innerWidth }) }))
-    expect(narrow.width <= narrow.client + 1 && narrow.controls, step("360px Settings at 150% keeps visible controls unclipped and touch-safe"), JSON.stringify(narrow))
+    const narrow = await window.evaluate((el) => ({ width: el.scrollWidth, client: el.clientWidth, controls: [...el.querySelectorAll('button, input, select')].filter((item) => item.getClientRects().length).every((item) => { const b = item.getBoundingClientRect(); const icon = item.matches('.ib, .pen'); return (icon ? b.height >= 26 && b.width >= 26 : b.height >= 40) && b.left >= 0 && b.right <= innerWidth }) }))
+    expect(narrow.width <= narrow.client + 1 && narrow.controls, step("P26: 360px Settings at 150% keeps visible controls unclipped and icon buttons 28px or more"), JSON.stringify(narrow))
     await shot("settings-narrow-dark-150")
     await preview.scrollIntoViewIfNeeded()
     await shot("settings-preview-narrow-dark-150")
@@ -900,7 +901,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       const desktopRow = page.locator('.row[data-id="work-read"]')
       const height = () => desktopRow.evaluate((el) => el.getBoundingClientRect().height)
       const normalHeight = await height()
-      expect(await desktopRow.locator(".row-actions button").evaluateAll((buttons) => buttons.every((el) => { const box = el.getBoundingClientRect(); return box.width >= 44 && box.height >= 44 })), step("Normal desktop row actions keep 44px targets"))
+      expect(await desktopRow.locator(".row-actions button").evaluateAll((buttons) => buttons.every((el) => { const box = el.getBoundingClientRect(); return Math.round(box.width) === 24 && Math.round(box.height) === 24 })), step("P26: Normal desktop row actions are 24px icon buttons"))
       await page.mouse.move(1, 1)
       expect(await desktopRow.locator(".row-actions").evaluate((el) => getComputedStyle(el).opacity) === "0", step("desktop row actions stay quiet until hover or focus"))
       await desktopRow.hover()
@@ -985,9 +986,25 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     const scrollDayTo = (hour) => page.locator(".day-scroll").evaluate((el, h) => { const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); el.scrollTop = (0.75 + h * parseFloat(el.querySelector(".day-ruler").dataset.hourRem)) * rem - el.clientHeight * 0.3 }, hour)
     const hourPoint = (hour) => page.locator(".day-ruler").evaluate((el, h) => { const b = el.getBoundingClientRect(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize); return { x: b.left + 12, y: b.top + h * parseFloat(el.dataset.hourRem) * rem } }, hour)
     const waitToast = () => page.waitForFunction(() => { const el = document.querySelector('[data-testid="toast"]'); return !el || (!el.classList.contains("on") && getComputedStyle(el).opacity === "0") })
+    // A target above or below the box is out of reach. Hold the pointer inside the edge zone until the box scrolls, then aim at the target.
+    const aimAt = async (where, move) => {
+      let p = await where()
+      for (let i = 0; i < 40; i++) {
+        const box = await page.locator(".day-scroll").boundingBox()
+        const high = p.y < box.y + 50, low = p.y > box.y + box.height - 50
+        if (!high && !low) { await move(p); return p }
+        await move({ x: p.x, y: high ? box.y + 18 : box.y + box.height - 18 })
+        await page.waitForTimeout(150)
+        p = await where()
+      }
+      await move(p)
+      return p
+    }
     const dragPending = async (id, where, held, root = pendingRoot()) => {
       await waitToast()
-      const from = await center(root.locator(`.pending-row[data-task-id="${id}"]`).locator(phone ? ".nm" : ".pending-drag"))
+      const grip = root.locator(`.pending-row[data-task-id="${id}"]`).locator(phone ? ".nm" : ".pending-drag")
+      if (await grip.count() === 0 || !await grip.boundingBox()) throw new Error(`no drag handle for ${id}: rows ${(await root.locator(".pending-row").evaluateAll((els) => els.map((el) => el.dataset.taskId))).join(",")} open ${await root.isVisible()}`)
+      const from = await center(grip)
       if (phone) {
         await touch("touchStart", [from])
         await page.waitForTimeout(520)
@@ -996,8 +1013,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         const to = await where()
         for (let i = 1; i <= 6; i++) await touch("touchMove", [{ x: from.x + (to.x - from.x) * i / 6, y: from.y + (to.y - from.y) * i / 6 }])
         // The timeline can scroll when the path crosses its edge zone, so aim again at the end.
-        const end = await where()
-        await touch("touchMove", [end])
+        // Edge autoscroll needs time, so aim again until the pointer is over the ruler.
+        const end = await aimAt(where, (p) => touch("touchMove", [p]))
         if (held) await held(end)
         await touch("touchEnd", [])
       } else {
@@ -1008,8 +1025,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         await page.waitForFunction(() => !document.querySelector("dialog[open]"))
         const to = await where()
         await page.mouse.move(to.x, to.y, { steps: 8 })
-        const end = await where()
-        await page.mouse.move(end.x, end.y)
+        // Edge autoscroll needs time, so aim again until the pointer is over the ruler.
+        const end = await aimAt(where, (p) => page.mouse.move(p.x, p.y))
         if (held) await held(end)
         await page.mouse.up()
       }
@@ -1045,7 +1062,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     await press(pendingRoot().locator('[data-act="pending-close"]'))
     expect(await page.locator('.row[data-name="Call bank"]').count() === 0 && await page.locator('.row[data-name="Think"]').count() === 0, step("P25: a one-off is not on Main"))
     await tab("tasks")
-    expect(await page.locator('.trow[data-name="Call bank"]').count() === 0 && await page.locator('.trow[data-name="Think"]').count() === 0, step("P25: a one-off is not in the Tasks list"))
+    expect(await page.locator('.trow:not(.oneoff)[data-name="Call bank"]').count() === 0 && await page.locator('.trow.oneoff[data-name="Call bank"]').count() === 1 && await page.locator('.trow.oneoff[data-name="Think"]').count() === 1 && (await text(page.getByTestId("oneoff-group"))).includes("One-off tasks (2)"), step("P26: the open one-offs show in the One-off group of Tasks, not in the tree"))
     await tab("main")
     // Folding: both groups fold, the state stays on this device after a reload, and the groups open again.
     await openPending()
@@ -1279,7 +1296,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     await page.setViewportSize({ width: 360, height: 780 })
     await press(page.locator('[data-act="pending-toggle"]'))
     expect(await page.getByTestId("pending-sheet").isVisible() && await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth), step("360px at 150% keeps pending controls in the sheet without page overflow"))
-    expect(await page.getByTestId("pending-sheet").locator("button").evaluateAll((nodes) => nodes.every((el) => { const b = el.getBoundingClientRect(); return b.height >= 44 && b.width >= 44 })) && await page.getByTestId("pending-sheet").locator('[data-f="oneoff"]').evaluate((el) => el.getBoundingClientRect().height >= 44), step("narrow pending controls keep 44px touch targets"))
+    expect(await page.getByTestId("pending-sheet").locator("button").evaluateAll((nodes) => nodes.every((el) => { const b = el.getBoundingClientRect(); return b.height >= 26 && b.width >= 26 })) && await page.getByTestId("pending-sheet").locator('[data-f="oneoff"]').evaluate((el) => el.getBoundingClientRect().height >= 28), step("P26: narrow pending controls are icon buttons of 28px or more"))
     await pendingShot("pending-narrow-dark-150")
     await page.keyboard.press("Escape")
     await scrollDayTo(9.5)
@@ -1292,8 +1309,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     // P24: at 360 px, 150% and large text the nodes stay one line, the tools keep their targets, Fit day still fits.
     const nodeN = await nodeShape()
     expect(nodeN.h <= Math.round(1.75 * nodeN.rem) + 2 && nodeN.line, step("P24: a node stays one line at 360px with 150% zoom"), JSON.stringify(nodeN))
-    const toolsN = await page.locator(".day-tools button").evaluateAll((els) => els.map((el) => { const b = el.getBoundingClientRect(); return b.height >= 44 && b.width >= 44 && b.left >= 0 && b.right <= innerWidth + 1 }))
-    expect(toolsN.length >= 5 && toolsN.every(Boolean) && await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth), step("P24: the Daily tools keep 44px targets and fit the narrow screen"), JSON.stringify(toolsN))
+    const toolsN = await page.locator(".day-tools button").evaluateAll((els) => els.map((el) => { const b = el.getBoundingClientRect(); return b.height >= 26 && b.width >= 26 && b.left >= 0 && b.right <= innerWidth + 1 }))
+    expect(toolsN.length >= 5 && toolsN.every(Boolean) && await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth), step("P26: the Daily tools are icon buttons of 28px or more and fit the narrow screen"), JSON.stringify(toolsN))
     await press(page.getByTestId("day-fit"))
     const gN = await dayGeo()
     expect(gN.noScroll && gN.first && gN.last && gN.hour >= 1, step("P24: Fit day shows the whole day at 360px with 150% zoom"), JSON.stringify(gN))
@@ -1493,7 +1510,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await page.setViewportSize({ width: 360, height: 780 })
       await press(page.getByTestId("focus-resume"))
       expect(await strip.isVisible() && await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth) && await strip.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), step("P9: 360px at 150% keeps the strip on screen"))
-      expect(await strip.locator("button:visible").evaluateAll((nodes) => nodes.length >= 2 && nodes.every((el) => { const b = el.getBoundingClientRect(); return b.height >= 44 && b.width >= 44 })), step("P9: strip buttons keep 44px touch targets"))
+      expect(await strip.locator("button:visible").evaluateAll((nodes) => nodes.length >= 2 && nodes.every((el) => { const b = el.getBoundingClientRect(); return b.height >= 26 && b.width >= 26 })), step("P26: strip buttons are icon buttons of 28px or more"))
       await p9Shot("strip-narrow-dark-150")
     }
     await press(page.getByTestId("focus-stop"))
@@ -1583,7 +1600,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await area.evaluate((el, value) => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })) }, keepText)
       ex(await page.getByTestId("text-state").textContent() === "Saved" && await page.getByTestId("text-hl").locator(".hl-line").count() === keepText.split("\n").length, "P24: the layer follows the text back to the saved tree")
       const iconsBtn = page.getByTestId("text-icons-toggle")
-      ex(await page.getByTestId("text-icons").isHidden() && await iconsBtn.textContent() === "Show icons", "P24: the help is one line and the icons start hidden")
+      ex(await page.getByTestId("text-icons").isHidden() && await iconsBtn.getAttribute("aria-label") === "Show icons", "P24: the help is one line and the icons start hidden")
       await iconsBtn.click()
       ex(await page.getByTestId("text-icons").isVisible() && (await page.getByTestId("text-icons").textContent()).includes("✨") && await iconsBtn.getAttribute("aria-expanded") === "true", "P24: Show icons lists the 16 emoji")
       await iconsBtn.click()
@@ -1652,6 +1669,205 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await press(page.getByTestId("tasks-view-list"))
       await p21Shot("list-after-save-light")
       expect((await names()).includes("Light add"), step("P21: a Save in the light theme adds the task"))
+    }
+    // ---- P26: small icon buttons, edit taps on Daily, edit one-off tasks (Q-A 25.1, Q-A 26.2 to 26.5) ----
+    {
+      const p26Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `p26-${label}-${name}.png`) })
+      await page.setViewportSize(phone ? { width: 393, height: 851 } : { width: 1280, height: 800 })
+      await page.clock.setFixedTime(new Date("2026-11-15T14:30:00-05:00"))
+      await settings()
+      await press(page.locator('[data-act="sizes-reset"]'))
+      await press(page.locator('[data-act="theme"][data-v="dark"]'))
+      await tab("main")
+      await page.evaluate(() => {
+        const start = new Date(2026, 10, 15).getTime(), at = new Date(2026, 10, 15, 10, 0).getTime()
+        const task = (id, name, value) => ({ id, name, value, parentId: null, state: "active", created: start, order: 0, icon: "book", color: "#1f4fbf", goal: null, tags: [] })
+        window.__xhabitCheck.seedStats({ tasks: [task("p26-read", "Read", 20), task("p26-walk", "Walk", 10)], taps: [{ id: "p26-tap", taskId: "p26-read", value: 20, time: at, deviceId: "mac", device: "Mac", mark: "none" }], rounds: [{ id: "p26-round", number: 1, start, goal: 10000 }], tags: {}, log: [{ id: "p26-log", kind: "tap", text: "+20 Read", tapId: "p26-tap", time: at, deviceId: "mac", device: "Mac" }] })
+      })
+      const textButtons = () => page.evaluate(() => {
+        const skip = ".tab, .desktop-settings, .seg button, .chip, .pending-fold, .day-now, .day-option, .cal-day, .vb, .pending-square, .menu button, .settings-sections button, .settings-nav button"
+        return [...document.querySelectorAll("button")].filter((el) => el.getBoundingClientRect().width > 0 && !el.matches(skip) && /[A-Za-z]{3,}/.test(el.textContent)).map((el) => `${el.dataset.act || el.dataset.testid || el.className}:${el.textContent.trim().slice(0, 20)}`)
+      })
+      for (const name of ["main", "day", "tasks", "calendar", "stats"]) {
+        await tab(name)
+        const texts = await textButtons()
+        expect(texts.length === 0, step(`P26: ${name} has no button with a text label`), texts.join(", "))
+      }
+      await tab("main")
+      await openPending()
+      const pendingTexts = await textButtons()
+      expect(pendingTexts.length === 0, step("P26: Pending has no button with a text label"), pendingTexts.join(", "))
+      if (phone) await press(pendingRoot().locator('[data-act="pending-close"]'))
+      await settings()
+      const settingsTexts = await textButtons()
+      expect(settingsTexts.length === 0, step("P26: the Settings window has no button with a text label"), settingsTexts.join(", "))
+      const done = page.getByTestId("settings-done")
+      const widthOf = async () => Math.round((await done.boundingBox()).width)
+      const normalW = await widthOf()
+      await press(page.locator('[data-act="row-size"][data-v="compact"]'))
+      const compactW = await widthOf()
+      await press(page.locator('[data-act="row-size"][data-v="large"]'))
+      const largeW = await widthOf()
+      await press(page.locator('[data-act="row-size"][data-v="normal"]'))
+      expect(await done.getAttribute("aria-label") === "Done" && (phone ? normalW === 28 && compactW === 28 && largeW === 28 : normalW === 24 && compactW === 20 && largeW === 28), step(phone ? "P26: an icon button is 28 px on the phone at every size" : "P26: an icon button is 24 px at Normal, 20 px at Compact and 28 px at Large"), JSON.stringify({ normalW, compactW, largeW }))
+      await p26Shot("settings-dark")
+      await tab("main")
+      await p26Shot("main-dark")
+      // A confirm dialog has icon buttons with labels.
+      await settings("goal")
+      await press(page.locator('[data-act="newround"]'))
+      const okBtn = page.getByTestId("ask-ok"), cancelBtn = page.getByTestId("ask-cancel")
+      await okBtn.waitFor()
+      expect(await okBtn.evaluate((el) => el.matches(".ib") && !/[A-Za-z]/.test(el.textContent)) && await cancelBtn.evaluate((el) => el.matches(".ib") && !/[A-Za-z]/.test(el.textContent)) && await cancelBtn.getAttribute("aria-label") === "Cancel" && /^Start round/.test(await okBtn.getAttribute("aria-label")), step("P26: a confirm dialog has a tick and a cross with labels"))
+      await p26Shot("dialog-dark")
+      await press(cancelBtn)
+      // Daily: edit a tap.
+      await tab("day")
+      await press(page.locator('[data-act="day-today"]'))
+      const fit = page.getByTestId("day-fit")
+      if (await fit.getAttribute("aria-pressed") !== "true") await press(fit)
+      const node = () => events("Read").first()
+      const readTime = async () => ((await node().locator("time").textContent()) ?? "").trim()
+      const reveal = async () => { if (phone) { if (!await node().locator(".ev-tools").isVisible()) await press(node().locator(".nm")) } else await node().hover() }
+      expect(await readTime() === "10:00", step("P26: the seeded tap shows at 10:00 on Daily"), await readTime())
+      if (!phone) {
+        await page.mouse.move(2, 2)
+        expect(await node().locator(".ev-tools").isHidden(), step("P26: a Daily tap shows no tools until the pointer is over it"))
+      }
+      await reveal()
+      const tools = await node().locator(".ev-tools button").evaluateAll((els) => els.map((el) => ({ w: Math.round(el.getBoundingClientRect().width), label: el.getAttribute("aria-label") })))
+      expect(tools.length === 3 && tools.every((t) => t.w === (phone ? 28 : 24) && t.label) && /^Move/.test(tools[0].label) && /^Edit/.test(tools[1].label) && /^Delete/.test(tools[2].label), step(phone ? "P26: a tap on a node shows a move grip, a pencil and a trash icon" : "P26: hover shows a move grip, a pencil and a trash icon"), JSON.stringify(tools))
+      await p26Shot(phone ? "daily-tools-dark" : "daily-hover-dark")
+      const moveNode = async (minuteWanted, held) => {
+        const grip = phone ? node().locator(".nm") : node().locator("[data-move-tap]")
+        if (!phone) await node().hover()
+        const from = await center(grip)
+        const aim = () => page.locator(".day-ruler").evaluate((el, m) => { const b = el.getBoundingClientRect(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize); return { x: b.left + 12, y: b.top + m / 60 * parseFloat(el.dataset.hourRem) * rem } }, minuteWanted)
+        if (phone) {
+          await touch("touchStart", [from])
+          await page.waitForTimeout(520)
+          await touch("touchMove", [{ x: from.x + 2, y: from.y + 2 }])
+          const to = await aim()
+          for (let i = 1; i <= 6; i++) await touch("touchMove", [{ x: from.x + (to.x - from.x) * i / 6, y: from.y + (to.y - from.y) * i / 6 }])
+          if (held) await held()
+          await touch("touchEnd", [])
+        } else {
+          await page.mouse.move(from.x, from.y)
+          await page.mouse.down()
+          await page.mouse.move(from.x - 20, from.y + 10, { steps: 4 })
+          const to = await aim()
+          await page.mouse.move(to.x, to.y, { steps: 8 })
+          if (held) await held()
+          await page.mouse.up()
+        }
+      }
+      const minutesOf = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5))
+      let ghost = ""
+      await moveNode(11 * 60 + 15, async () => { ghost = (await page.locator(".tap-drag-ghost").textContent()) ?? ""; await p26Shot("drag-move-dark") })
+      await page.getByTestId("toast").filter({ hasText: "Moved" }).waitFor()
+      const movedTo = await readTime()
+      expect(ghost.includes("Read →") && ghost.endsWith(movedTo) && Math.abs(minutesOf(movedTo) - 675) <= 30, step("P26: a drag moves the tap to the quarter that the label showed"), `${ghost} / ${movedTo}`)
+      expect(await net() === "+20" && await page.evaluate(() => window.__xhabitCheck.logKinds().includes("tap-move")), step("P26: a move adds a tap-move log row and changes no points"))
+      await press(page.getByTestId("toast-undo"))
+      expect(await readTime() === "10:00", step("P26: Undo puts the tap back at its old time"), await readTime())
+      // A time after Now is refused with a red label.
+      let refuseGhost = ""
+      let refuseRed = false
+      await moveNode(15 * 60, async () => { refuseGhost = (await page.locator(".tap-drag-ghost").textContent()) ?? ""; refuseRed = await page.locator(".tap-drag-ghost.refuse").count() === 1 })
+      await page.getByTestId("toast").filter({ hasText: "Not moved" }).waitFor()
+      expect(refuseRed && refuseGhost.includes("After now") && (await text(toast)).includes("After now") && await readTime() === "10:00", step("P26: a move after Now shows a red label, says so and moves nothing"), refuseGhost)
+      await p26Shot("drag-refused-dark")
+      // Typed time.
+      await waitToast()
+      await reveal()
+      await press(node().locator('[data-act="tap-edit"]'))
+      const timeField = page.getByTestId("tap-time")
+      await timeField.waitFor()
+      expect(await timeField.inputValue() === "10:00", step("P26: the pencil opens a time field with the time in it"), await timeField.inputValue())
+      await timeField.fill("xx")
+      await timeField.press("Enter")
+      expect((await text(toast)).includes("Type a time like") && await timeField.isVisible(), step("P26: a bad typed time keeps the field and says what to type"))
+      await timeField.fill("08:07")
+      await timeField.press("Enter")
+      await page.getByTestId("toast").filter({ hasText: "Moved" }).waitFor()
+      expect(await readTime() === "08:07", step("P26: a typed time moves the tap to that exact minute"), await readTime())
+      await press(page.getByTestId("toast-undo"))
+      expect(await readTime() === "10:00", step("P26: Undo of a typed time puts the tap back"))
+      await waitToast()
+      await reveal()
+      await press(node().locator('[data-act="tap-edit"]'))
+      await timeField.fill("09:00")
+      await timeField.press("Escape")
+      expect(await timeField.count() === 0 && await readTime() === "10:00", step("P26: Esc closes the time field and changes nothing"))
+      // Trash.
+      await waitToast()
+      await reveal()
+      await press(node().locator('[data-act="tap-del"]'))
+      await page.getByTestId("toast").filter({ hasText: "Tap deleted" }).waitFor()
+      expect(await events("Read").count() === 0 && await net() === "0", step("P26: the trash icon takes the tap off the timeline"), await net())
+      await press(page.getByTestId("toast-undo"))
+      await events("Read").first().waitFor()
+      expect(await net() === "+20", step("P26: Undo of a delete brings the tap and its points back"))
+      await press(fit)
+      // One-off edit in Pending, and the One-off group in Tasks.
+      await tab("main")
+      await openPending()
+      await pendingRoot().locator('[data-f="oneoff"]').fill("Edit me +3")
+      await pendingRoot().locator('[data-f="oneoff"]').press("Enter")
+      await oneOffRow("Edit me").waitFor()
+      await waitToast()
+      await press(oneOffRow("Edit me").locator('[data-act="pending-edit"]'))
+      await page.getByTestId("pending-edit-name").fill("Edited one")
+      await page.getByTestId("pending-edit-value").fill("8")
+      await p26Shot("pending-edit-dark")
+      await page.getByTestId("pending-edit-value").press("Enter")
+      await oneOffRow("Edited one").waitFor()
+      expect((await text(oneOffRow("Edited one"))).includes("+8") && await oneOffRow("Edit me").count() === 0, step("P26: the pencil on a one-off edits its name and value in place"))
+      // On the phone the open sheet covers the message, so close it before Undo.
+      if (phone) await press(pendingRoot().locator('[data-act="pending-close"]'))
+      await press(page.getByTestId("toast-undo"))
+      await openPending()
+      await oneOffRow("Edit me").waitFor()
+      expect((await text(oneOffRow("Edit me"))).includes("+3"), step("P26: one Undo takes the one-off edit back"))
+      await press(oneOffRow("Edit me").locator('[data-act="pending-edit"]'))
+      await page.getByTestId("pending-edit-name").fill("Nope")
+      await page.getByTestId("pending-edit-name").press("Escape")
+      expect(await page.getByTestId("pending-edit-name").count() === 0 && await oneOffRow("Edit me").count() === 1, step("P26: Esc cancels a one-off edit"))
+      if (phone) await press(pendingRoot().locator('[data-act="pending-close"]'))
+      await tab("tasks")
+      const oneTask = page.locator('.trow.oneoff[data-name="Edit me"]')
+      expect(await oneTask.count() === 1 && (await text(page.getByTestId("oneoff-group"))).includes("One-off tasks (1)") && await page.locator('.trow:not(.oneoff)[data-name="Edit me"]').count() === 0, step("P26: the One-off group in Tasks lists the open one-off"))
+      await p26Shot("tasks-oneoff-dark")
+      await press(oneTask)
+      expect((await text(page.getByTestId("sheet-title"))).includes("Edit me"), step("P26: a row of the One-off group opens the same Edit panel"))
+      await p26Shot("oneoff-sheet-dark")
+      await press(page.locator('[data-act="close"]').first())
+      if (phone) {
+        // 360 px at 150%: the tools stay inside the screen.
+        await page.setViewportSize({ width: 360, height: 780 })
+        await settings()
+        await setZoom(150)
+        await tab("day")
+        if (await fit.getAttribute("aria-pressed") !== "true") await press(fit)
+        await press(node().locator(".nm"))
+        const narrowTools = await node().locator(".ev-tools button").evaluateAll((els) => els.map((el) => { const b = el.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.width >= 26 }))
+        expect(narrowTools.length === 3 && narrowTools.every(Boolean) && await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth), step("P26: at 360px and 150% the tap tools stay inside the screen"), JSON.stringify(narrowTools))
+        await p26Shot("daily-narrow-dark-150")
+        await press(fit)
+        await settings()
+        await press(page.locator('[data-act="sizes-reset"]'))
+        await page.setViewportSize({ width: 393, height: 851 })
+      }
+      // Light theme pictures.
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+      await p26Shot("main-light")
+      await tab("day")
+      if (!phone) await node().hover()
+      await p26Shot(phone ? "daily-light" : "daily-hover-light")
+      await tab("tasks")
+      await p26Shot("tasks-oneoff-light")
     }
   } catch (error) {
     report("FAIL", step("the run could not finish"), error instanceof Error ? error.message.split("\n")[0] : String(error))

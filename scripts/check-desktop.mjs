@@ -143,7 +143,7 @@ const nowLow = (page) => page.evaluate(() => {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
   if (box && now) box.scrollTop = parseFloat(now.style.top) * rem - box.clientHeight * 0.85
 })
-// A visible earlier quarter of the Daily ruler: a point 60 px below the top of the timeline box, at least 15 minutes before now.
+// A visible earlier quarter of the Daily ruler: a point 90 px below the top of the timeline box, at least 15 minutes before now.
 // It is computed after the drag has started, because the first drag opens Daily and scrolls it.
 const earlierMinute = (page) => page.evaluate(() => {
   const box = document.querySelector(".day-scroll").getBoundingClientRect()
@@ -152,7 +152,7 @@ const earlierMinute = (page) => page.evaluate(() => {
   const hour = parseFloat(document.querySelector(".day-ruler").dataset.hourRem)
   const d = new Date()
   const nowQuarter = Math.floor((d.getHours() * 60 + d.getMinutes()) / 15) * 15
-  return Math.max(0, Math.min(Math.floor((box.top + 60 - ruler.top) / rem / hour * 60 / 15) * 15, nowQuarter - 15))
+  return Math.max(0, Math.min(Math.floor((box.top + 90 - ruler.top) / rem / hour * 60 / 15) * 15, nowQuarter - 15))
 })
 const snapText = (minute) => { const m = Math.max(0, Math.min(1425, Math.round(minute / 15) * 15)); return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}` }
 // Drag a grip to an earlier visible quarter of the Daily ruler. Returns the time text of the drop.
@@ -423,7 +423,7 @@ try {
   await oneRow.waitFor()
   expect(await page.locator('.row[data-name="Call bank"]').count() === 0 && (await panel.locator('[data-group="oneoff"]').textContent()).includes("+10"), "P25: a one-off added in Pending shows only there, not on Main")
   await tab(page, "tasks")
-  expect(await page.locator('.trow[data-name="Call bank"]').count() === 0, "P25: a one-off is not in the Tasks list")
+  expect(await page.locator('.trow:not(.oneoff)[data-name="Call bank"]').count() === 0 && await page.locator('.trow.oneoff[data-name="Call bank"]').count() === 1 && (await page.getByTestId("oneoff-group").textContent()).includes("One-off tasks (1)"), "P26: a one-off is in the One-off group of Tasks, not in the tree")
   await tab(page, "main")
   await oneRow.getByRole("button", { name: "Done" }).click()
   expect((await waitTotal(page, "30")).trim() === "30" && await oneRow.count() === 0, "P25: Done on a one-off adds its value and removes it from Pending")
@@ -727,6 +727,152 @@ try {
   await settings(page)
   await page.locator('[data-act="theme"][data-v="dark"]').click()
   await tab(page, "main")
+  // ---- P26: small icon buttons, edit taps on Daily, edit one-off tasks (Q-A 25.1, Q-A 26.2 to 26.5) ----
+  const p26Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `desktop-p26-${name}.png`) })
+  const textButtons = () => page.evaluate(() => {
+    const skip = ".tab, .desktop-settings, .seg button, .chip, .pending-fold, .day-now, .day-option, .cal-day, .vb, .pending-square, .menu button, .settings-sections button, .settings-nav button"
+    return [...document.querySelectorAll("button")].filter((el) => el.getBoundingClientRect().width > 0 && !el.matches(skip) && /[A-Za-z]{3,}/.test(el.textContent)).map((el) => `${el.dataset.act || el.dataset.testid || el.className}:${el.textContent.trim().slice(0, 20)}`)
+  })
+  const iconButtons = () => page.evaluate(() => [...document.querySelectorAll(".ib:not(.desktop-settings):not(.side-toggle), .pen")].filter((el) => el.getBoundingClientRect().width > 0).map((el) => ({ w: Math.round(el.getBoundingClientRect().width), h: Math.round(el.getBoundingClientRect().height), label: el.getAttribute("aria-label") || el.title })))
+  for (const name of ["main", "day", "tasks", "calendar", "stats"]) {
+    await tab(page, name)
+    const texts = await textButtons()
+    expect(texts.length === 0, `P26: ${name} has no button with a text label`, texts.join(", "))
+  }
+  await tab(page, "main")
+  await settings(page)
+  const settingsTexts = await textButtons()
+  expect(settingsTexts.length === 0, "P26: the Settings window has no button with a text label", settingsTexts.join(", "))
+  const done = page.getByTestId("settings-done")
+  const sizeOf = async () => { const b = await done.boundingBox(); return [Math.round(b.width), Math.round(b.height)] }
+  expect(JSON.stringify(await sizeOf()) === "[24,24]" && await done.getAttribute("aria-label") === "Done", "P26: Normal size gives a 24 px Done tick with a label", JSON.stringify(await sizeOf()))
+  await p26Shot("settings-dark")
+  await page.locator('[data-act="row-size"][data-v="compact"]').click()
+  const compactSize = await sizeOf()
+  await page.locator('[data-act="row-size"][data-v="large"]').click()
+  const largeSize = await sizeOf()
+  expect(compactSize[0] === 20 && largeSize[0] === 28, "P26: an icon button is 20 px at Compact and 28 px at Large", JSON.stringify({ compactSize, largeSize }))
+  await page.locator('[data-act="row-size"][data-v="normal"]').click()
+  await tab(page, "main")
+  const mainIcons = await iconButtons()
+  expect(mainIcons.length >= 4 && mainIcons.every((b) => b.w === 24 && b.h === 24 && b.label), "P26: every icon button on Main is 24 px and has a label", JSON.stringify(mainIcons.filter((b) => b.w !== 24 || !b.label)))
+  await p26Shot("main-dark")
+  // Daily: a tap shows move, edit and delete icons on hover, and nothing before.
+  await tab(page, "day")
+  const pushNode = page.locator('[data-testid="day-event"]').filter({ hasText: "Push-ups" }).first()
+  await pushNode.scrollIntoViewIfNeeded()
+  const pushTime = () => page.locator('[data-testid="day-event"]').filter({ hasText: "Push-ups" }).first().locator(".ev-meta time").textContent()
+  const time0 = (await pushTime()).trim()
+  await page.mouse.move(2, 2)
+  expect(await pushNode.locator(".ev-tools").isHidden(), "P26: a Daily tap shows no tools until the pointer is over it")
+  await pushNode.hover()
+  const toolInfo = await pushNode.locator(".ev-tools button").evaluateAll((els) => els.map((el) => ({ w: Math.round(el.getBoundingClientRect().width), label: el.getAttribute("aria-label") })))
+  expect(toolInfo.length === 3 && toolInfo.every((t) => t.w === 24 && t.label) && /^Move/.test(toolInfo[0].label) && /^Edit/.test(toolInfo[1].label) && /^Delete/.test(toolInfo[2].label), "P26: hover shows a move grip, a pencil and a trash icon", JSON.stringify(toolInfo))
+  await p26Shot("daily-hover-dark")
+  // Drag the grip to an earlier quarter.
+  let moveMinute = 0
+  let moveGhost = ""
+  await dragTo(page, pushNode.locator("[data-move-tap]"), async () => { moveMinute = await earlierMinute(page); return dayPoint(page, moveMinute) }, async () => {
+    moveGhost = (await page.locator(".tap-drag-ghost").textContent()) ?? ""
+    await p26Shot("drag-move-dark")
+  })
+  await page.getByTestId("toast").filter({ hasText: "Moved" }).waitFor()
+  expect(moveGhost.includes("Push-ups") && moveGhost.includes(snapText(moveMinute)) && (await pushTime()).trim() === snapText(moveMinute), "P26: a drag of the grip moves the tap to the quarter under the pointer", `${moveGhost} / ${await pushTime()}`)
+  expect(await page.evaluate(() => window.__xhabitCheck.logKinds().includes("tap-move")) && (await waitTotal(page, "20")).trim() === "20", "P26: a move adds a tap-move log row and changes no points")
+  await tab(page, "day")
+  await page.getByTestId("toast-undo").click().catch(() => {})
+  await tab(page, "main")
+  await page.getByTestId("undo").click().catch(() => {})
+  await tab(page, "day")
+  const afterUndo = (await pushTime()).trim()
+  expect(afterUndo === time0, "P26: one Undo puts the tap back at its old time", `${time0} / ${afterUndo}`)
+  // A time after Now is refused with a red label, and nothing moves.
+  const nowMin = await page.evaluate(() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() })
+  if (nowMin < 1320) {
+    await page.evaluate(() => { const box = document.querySelector(".day-scroll"), now = document.querySelector(".day-now"); const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); box.scrollTop = parseFloat(now.style.top) * rem - box.clientHeight * 0.3 })
+    await pushNode.scrollIntoViewIfNeeded().catch(() => {})
+    await pushNode.hover()
+    let refuseGhost = ""
+    let refuseRed = false
+    await dragTo(page, pushNode.locator("[data-move-tap]"), () => dayPoint(page, nowMin + 75), async () => {
+      refuseGhost = (await page.locator(".tap-drag-ghost").textContent()) ?? ""
+      refuseRed = await page.locator(".tap-drag-ghost.refuse").count() === 1
+    })
+    await page.getByTestId("toast").filter({ hasText: "Not moved" }).waitFor()
+    expect(refuseRed && refuseGhost.includes("After now") && (await page.getByTestId("toast").textContent()).includes("After now") && (await pushTime()).trim() === time0, "P26: a move after Now shows a red label, says so and moves nothing", refuseGhost)
+    await p26Shot("drag-refused-dark")
+  } else expect(true, "P26: a move after Now is refused (skipped, the run is near midnight)")
+  // Typed time: the pencil opens a small field.
+  await tab(page, "day")
+  await pushNode.scrollIntoViewIfNeeded()
+  await pushNode.hover()
+  await pushNode.locator('[data-act="tap-edit"]').click()
+  const timeField = page.getByTestId("tap-time")
+  await timeField.waitFor()
+  expect((await timeField.inputValue()) === time0.slice(0, 5) && await page.locator(":focus").evaluate((el) => el.dataset.testid === "tap-time"), "P26: the pencil opens a time field with the time in it and the focus", await timeField.inputValue())
+  await timeField.fill("xx")
+  await timeField.press("Enter")
+  expect((await page.getByTestId("toast").textContent()).includes("Type a time like") && await timeField.isVisible(), "P26: a bad typed time keeps the field and says what to type")
+  await timeField.fill("08:07")
+  await timeField.press("Enter")
+  await page.getByTestId("toast").filter({ hasText: "Moved" }).waitFor()
+  expect((await pushTime()).trim().startsWith("08:07"), "P26: a typed time moves the tap to that exact minute", await pushTime())
+  await page.getByTestId("toast-undo").click()
+  expect((await pushTime()).trim() === time0, "P26: Undo of a typed time puts the tap back")
+  await pushNode.hover()
+  await pushNode.locator('[data-act="tap-edit"]').click()
+  await timeField.fill("09:00")
+  await timeField.press("Escape")
+  expect(await timeField.count() === 0 && (await pushTime()).trim() === time0, "P26: Esc closes the time field and changes nothing")
+  // Trash: delete the tap, Undo brings it back.
+  await pushNode.hover()
+  await pushNode.locator('[data-act="tap-del"]').click()
+  await page.getByTestId("toast").filter({ hasText: "Tap deleted" }).waitFor()
+  expect(await page.locator('[data-testid="day-event"]').filter({ hasText: "Push-ups" }).count() === 0, "P26: the trash icon takes the tap off the timeline")
+  await page.getByTestId("toast-undo").click()
+  await page.locator('[data-testid="day-event"]').filter({ hasText: "Push-ups" }).first().waitFor()
+  expect((await waitTotal(page, "20")).trim() === "20", "P26: Undo of a delete brings the tap and its points back")
+  // One-off edit in Pending, and the One-off group in Tasks.
+  await tab(page, "main")
+  const oneEdit = panel.locator('[data-group="oneoff"] .pending-row').filter({ hasText: "Call bank" })
+  await oneEdit.locator('[data-act="pending-edit"]').click()
+  await page.getByTestId("pending-edit-name").fill("Edited one")
+  await page.getByTestId("pending-edit-value").fill("8")
+  await p26Shot("pending-edit-dark")
+  await page.getByTestId("pending-edit-value").press("Enter")
+  const editedRow = panel.locator('[data-group="oneoff"] .pending-row').filter({ hasText: "Edited one" })
+  await editedRow.waitFor()
+  expect((await editedRow.textContent()).includes("+8") && await panel.locator('[data-group="oneoff"] .pending-row').filter({ hasText: "Call bank" }).count() === 0, "P26: the pencil on a one-off edits its name and value in place")
+  await tab(page, "tasks")
+  const oneTasks = page.locator('.trow.oneoff[data-name="Edited one"]')
+  expect(await oneTasks.count() === 1 && (await oneTasks.textContent()).includes("+8"), "P26: the One-off group in Tasks shows the new name and value")
+  await p26Shot("tasks-oneoff-dark")
+  await oneTasks.click()
+  expect((await page.getByTestId("sheet-title").textContent()).includes("Edited one"), "P26: a row of the One-off group opens the same Edit panel")
+  await page.locator('[data-act="close"]').first().click()
+  await tab(page, "main")
+  await page.getByTestId("undo").click()
+  await panel.locator('[data-group="oneoff"] .pending-row').filter({ hasText: "Call bank" }).waitFor()
+  expect(true, "P26: one Undo takes the one-off edit back")
+  await panel.locator('[data-group="oneoff"] .pending-row').filter({ hasText: "Call bank" }).locator('[data-act="pending-edit"]').click()
+  await page.getByTestId("pending-edit-name").fill("Nope")
+  await page.getByTestId("pending-edit-name").press("Escape")
+  expect(await page.getByTestId("pending-edit-name").count() === 0 && await panel.locator('[data-group="oneoff"] .pending-row').filter({ hasText: "Call bank" }).count() === 1, "P26: Esc cancels a one-off edit")
+  // Light theme pictures.
+  await settings(page)
+  await page.locator('[data-act="theme"][data-v="light"]').click()
+  await p26Shot("settings-light")
+  await tab(page, "main")
+  await p26Shot("main-light")
+  await tab(page, "day")
+  await pushNode.scrollIntoViewIfNeeded()
+  await pushNode.hover()
+  await p26Shot("daily-hover-light")
+  await tab(page, "tasks")
+  await p26Shot("tasks-oneoff-light")
+  await settings(page)
+  await page.locator('[data-act="theme"][data-v="dark"]').click()
+  await tab(page, "main")
   // ---- P9: the Pomodoro strip and the Focus column in Electron (Q-A 15.1, Q-A 15.2) ----
   await settings(page)
   await page.locator('[data-act="theme"][data-v="light"]').click()
@@ -794,7 +940,7 @@ try {
   await area.evaluate((el, value) => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })) }, keepText)
   expect(await page.getByTestId("text-state").textContent() === "Saved" && await page.getByTestId("text-hl").locator(".hl-line").count() === keepText.split("\n").length, "P24: the layer follows the text back to the saved tree")
   const iconsBtn = page.getByTestId("text-icons-toggle")
-  expect(await page.getByTestId("text-icons").isHidden() && await iconsBtn.textContent() === "Show icons", "P24: the help is one line and the icons start hidden")
+  expect(await page.getByTestId("text-icons").isHidden() && await iconsBtn.getAttribute("aria-label") === "Show icons", "P24: the help is one line and the icons start hidden")
   await iconsBtn.click()
   expect(await page.getByTestId("text-icons").isVisible() && (await page.getByTestId("text-icons").textContent()).includes("✨") && await iconsBtn.getAttribute("aria-expanded") === "true", "P24: Show icons lists the 16 emoji")
   await iconsBtn.click()

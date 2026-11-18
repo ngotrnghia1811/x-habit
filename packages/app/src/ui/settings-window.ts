@@ -2,7 +2,7 @@ import { POMODORO_RANGE, type PomodoroNumber } from "../data/focus"
 import { fmt, shortDate } from "../data/format"
 import { SYNC_WORDS, syncLine } from "../sync/hub-url"
 import type { SyncView } from "../sync/room-link"
-import { esc, ic } from "./icons"
+import { esc, ibtn, ic } from "./icons"
 import type { Look } from "./theme"
 import type { ViewData } from "./view-state"
 
@@ -43,12 +43,12 @@ export function settingsContent(v: ViewData, look: Pick<Look, "theme" | "display
       { key: "text", label: "Text size", hint: "Change text without changing the row size", words: "size font type reading small normal large", control: `<select class="inp" data-f="text-size" aria-label="Text size">${["small", "normal", "large"].map((key) => `<option value="${key}" ${sizes.text === key ? "selected" : ""}>${key[0]!.toUpperCase() + key.slice(1)}</option>`).join("")}</select>` },
       { key: "rows", label: "Button and row size", hint: "Compact is denser only with a mouse on the Mac", words: "size density spacing touch compact normal large", control: seg("Button and row size", "row-size", ["compact", "normal", "large"], sizes.rows) },
       { key: "zoom", label: "Overall zoom", hint: "80% to 150%, in 5% steps", words: "size scale magnify interface", control: `<span class="zoom-control"><input type="range" min="80" max="150" step="5" value="${Math.round(sizes.zoom * 100)}" data-f="ui-zoom" aria-label="Overall zoom"><output data-testid="ui-scale">${Math.round(sizes.zoom * 100)}%</output></span>` },
-      { key: "preview", label: "Live preview", hint: "These sizes stay on this device", words: "size sample reset defaults", control: `<div class="size-preview" data-testid="size-preview"><div class="row" style="--d:0;--c:var(--ac)"><span class="nm"><b>Read a book</b><small>120 this round</small></span><button class="vb" type="button" aria-label="Sample +20" tabindex="-1">+20</button></div></div><button class="btn ghost" data-act="sizes-reset">Reset sizes</button>` },
+      { key: "preview", label: "Live preview", hint: "These sizes stay on this device", words: "size sample reset defaults", control: `<div class="size-preview" data-testid="size-preview"><div class="row" style="--d:0;--c:var(--ac)"><span class="nm"><b>Read a book</b><small>120 this round</small></span><button class="vb" type="button" aria-label="Sample +20" tabindex="-1">+20</button></div></div>${ibtn("sizes-reset", "undo", "Reset sizes", { tone: "warn" })}` },
     ],
     goal: [
       { key: "goal", label: "Goal per round", hint: "Applies to the current round", words: "points target total", control: `<input class="inp num wide" data-f="goal-round" inputmode="numeric" aria-label="Goal per round" value="${fmt(d.goal)}">` },
       { key: "bar", label: "Bar zoom", hint: `0 to ${fmt(d.goal / 100)}, then ${fmt(d.goal / 10)}, then ${fmt(d.goal)}`, words: "scale progress switch", control: `<button class="sw2" data-act="zoom" aria-pressed="${s.settings.barZoom}" aria-label="Bar zoom"><i></i></button>` },
-      { key: "round", label: `Round ${d.round?.number ?? 1}`, hint: `Started ${d.round ? shortDate(d.round.start) : "today"}. Only you start a new round.`, words: "new round reset start history", control: `<button class="btn" data-act="newround">New round</button>` },
+      { key: "round", label: `Round ${d.round?.number ?? 1}`, hint: `Started ${d.round ? shortDate(d.round.start) : "today"}. Only you start a new round.`, words: "new round reset start history", control: `${ibtn("newround", "round", "New round", { tone: "warn" })}` },
     ],
     pomodoro: [
       { key: "focusMin", label: "Focus length", hint: "Default 25 min. A task can have its own length in its edit sheet.", words: "pomodoro timer focus block work minutes length", control: step("focusMin", "Focus length", "min") },
@@ -90,7 +90,7 @@ export class SettingsWindow {
     this.dialog.className = "settings-window"
     this.dialog.setAttribute("aria-labelledby", "settings-title")
     this.dialog.dataset["testid"] = "settings-window"
-    this.dialog.innerHTML = `<header class="settings-head"><h2 id="settings-title">Settings</h2><label class="settings-search"><span class="sr-only">Search settings</span><input class="inp" type="search" aria-label="Search settings" placeholder="Search settings" data-f="settings-search"></label><button class="btn ghost" data-act="settings-close">Done</button></header><div class="settings-layout"><nav class="settings-sections" aria-label="Settings sections">${SECTIONS.map(([key, label, icon, color]) => `<button data-act="settings-section" data-v="${key}"><span class="sicon" style="background:${color}">${ic(icon, 17)}</span><span>${label}</span></button>`).join("")}</nav><div class="settings-content" tabindex="-1"></div></div>`
+    this.dialog.innerHTML = `<header class="settings-head"><h2 id="settings-title">Settings</h2><label class="settings-search"><span class="sr-only">Search settings</span><input class="inp" type="search" aria-label="Search settings" placeholder="Search settings" data-f="settings-search"></label>${ibtn("settings-close", "tick", "Done", { tone: "ok", testid: "settings-done" })}</header><div class="settings-layout"><nav class="settings-sections" aria-label="Settings sections">${SECTIONS.map(([key, label, icon, color]) => `<button data-act="settings-section" data-v="${key}"><span class="sicon" style="background:${color}">${ic(icon, 17)}</span><span>${label}</span></button>`).join("")}</nav><div class="settings-content" tabindex="-1"></div></div>`
     root.append(this.dialog)
     this.dialog.addEventListener("cancel", (e) => { e.preventDefault(); this.close() })
     this.dialog.addEventListener("click", (e) => {

@@ -3,7 +3,7 @@ import { currentTimer, focusStats, focusText } from "../data/focus"
 import { fmt, signed } from "../data/format"
 import type { Task, Timer } from "../data/types"
 import { focusStrip } from "./focus-strip"
-import { esc, ic } from "./icons"
+import { esc, ibtn, ic } from "./icons"
 import { matchesTag, tagChips } from "./tags"
 import type { ViewData } from "./view-state"
 
@@ -24,11 +24,11 @@ function header(v: ViewData): { html: string; pct: number } {
   const done = d.total >= goal
   const html = `<div class="hd"><div class="header-line">
   <div class="top"><span class="pill rd" data-testid="round">${ic("trophy", 14)} Round ${round}</span><span class="pill fl" data-testid="streak" title="Days in a row with a good tap">${ic("flame", 14)} ${d.streak} day streak</span><span class="sp"></span>
-    <span class="header-actions"><button class="ib" data-act="undo" data-testid="undo" title="Undo (Cmd+Z)" aria-label="Undo" ${v.canUndo ? "" : "disabled"}>${ic("undo")}</button><button class="ib" data-act="redo" data-testid="redo" title="Redo (Shift+Cmd+Z)" aria-label="Redo" ${v.canRedo ? "" : "disabled"}>${ic("redo")}</button><button class="ib phone-settings" data-act="settings" aria-label="Settings" title="Settings">${ic("cog")}</button></span></div>
+    <span class="header-actions"><button class="ib t-ac" data-act="undo" data-testid="undo" title="Undo (Cmd+Z)" aria-label="Undo" ${v.canUndo ? "" : "disabled"}>${ic("undo")}</button><button class="ib t-ac" data-act="redo" data-testid="redo" title="Redo (Shift+Cmd+Z)" aria-label="Redo" ${v.canRedo ? "" : "disabled"}>${ic("redo")}</button><button class="ib t-pu phone-settings" data-act="settings" aria-label="Settings" title="Settings">${ic("cog")}</button></span></div>
   <div class="tot"><b class="${d.total < 0 ? "neg" : ""}" data-testid="total">${fmt(d.total)}</b><span>/ ${fmt(goal)}</span><span class="sp"></span><span class="pill ${d.today < 0 ? "neg" : "pos"}" data-testid="today">${signed(d.today)} today</span></div>
    <div class="header-progress"><div class="bar" role="img" aria-label="${fmt(d.total)} of ${fmt(d.scale)}"><div class="fill${done ? " done" : ""}" data-testid="fill" data-to="${pct}" style="width:${from}%"></div>${ticks}</div>
    <div class="scale"><span>0</span><span class="stages">${stages}</span><span data-testid="scale">${fmt(d.scale)}</span></div></div></div>
-  ${done ? `<div class="banner" data-testid="banner">${ic("trophy", 18)}<span class="sp">Goal reached!</span><button class="btn sm" data-act="newround-now">Start round ${round + 1}</button></div>` : ""}
+  ${done ? `<div class="banner" data-testid="banner">${ic("trophy", 18)}<span class="sp">Goal reached!</span>${ibtn("newround-now", "flag", `Start round ${round + 1}`, { tone: "ok" })}</div>` : ""}
 </div>`
   return { html, pct }
 }
@@ -96,7 +96,7 @@ export function mainTab(v: ViewData, now = Date.now()): { html: string; pct: num
   const anyActive = v.s.tasks.some((t) => t.state === "active" && !t.oneOff)
   const body = anyActive
     ? out.join("") || '<p class="empty">No task with this tag.</p>'
-    : `<div class="empty" data-testid="empty"><p>No tasks yet. Add the first habit that you want to count.</p><button class="btn" data-act="addtask">${ic("plus", 18)} New task</button></div>`
+    : `<div class="empty" data-testid="empty"><p>No tasks yet. Add the first habit that you want to count.</p>${ibtn("addtask", "plus", "New task", { tone: "ac" })}</div>`
   const strip = focusStrip(timer, d.byId, v.s.settings, now)
   return { html: `<div class="main-workspace">${h.html}${strip}${tagChips(v.s.tags, ui.tag)}<div class="main-table-scroll"><div class="list main-list"><div class="main-table-head" aria-hidden="true"><span>Name</span><span>Value</span><span>This round</span><span>Streak / goal</span><span>Actions</span><span>Focus</span></div>${body}</div></div></div>`, pct: h.pct }
 }

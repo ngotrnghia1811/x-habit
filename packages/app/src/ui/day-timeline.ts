@@ -3,7 +3,7 @@ import { dayHours, entryTask, HOUR_REM, taskChoices, timelineItems, timelinePosi
 import { signed } from "../data/format"
 import { dateKey } from "../data/stats"
 import type { Tap } from "../data/types"
-import { esc, ic } from "./icons"
+import { esc, ibtn, ic } from "./icons"
 import type { ViewData } from "./view-state"
 
 const timeText = (time: number): string => new Date(time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })
@@ -19,18 +19,22 @@ export function entryOptions(v: ViewData, entry: DayEntry): string {
 export function dayEntryForm(v: ViewData, entry: DayEntry, now: number): string {
   const selected = entryTask(v.s.tasks, entry, v.ui.calendarDay, now)
   const active = taskChoices(v.s.tasks, entry.query).length ? ` aria-activedescendant="day-option-${entry.active}"` : ""
-  return `<form class="day-entry" data-testid="day-entry"><label for="day-query">Record a tap now</label><input id="day-query" data-f="day-query" role="combobox" aria-autocomplete="list" aria-controls="day-options" aria-expanded="true"${active} autocomplete="off" placeholder="Find an existing task" value="${esc(entry.query)}"><div data-testid="day-matches">${entryOptions(v, entry)}</div><p class="scope-note" data-testid="day-selection" aria-live="polite">${selected ? `${signed(selected.value ?? 0)} ${esc(taskChoices(v.s.tasks, "").find((c) => c.task.id === selected.id)?.path ?? selected.name)} · at submission time` : "Choose a task and check its value. No task is created here."}</p><div class="day-entry-actions"><button class="btn ghost" type="button" data-act="day-cancel">Cancel</button><button class="btn ghost" type="button" data-act="day-tasks">Open Tasks</button><button class="btn" type="submit" data-testid="day-submit" ${selected ? "" : "disabled"}>Record ${selected ? signed(selected.value ?? 0) : "tap"}</button></div></form>`
+  return `<form class="day-entry" data-testid="day-entry"><label for="day-query">Record a tap now</label><input id="day-query" data-f="day-query" role="combobox" aria-autocomplete="list" aria-controls="day-options" aria-expanded="true"${active} autocomplete="off" placeholder="Find an existing task" value="${esc(entry.query)}"><div data-testid="day-matches">${entryOptions(v, entry)}</div><p class="scope-note" data-testid="day-selection" aria-live="polite">${selected ? `${signed(selected.value ?? 0)} ${esc(taskChoices(v.s.tasks, "").find((c) => c.task.id === selected.id)?.path ?? selected.name)} · at submission time` : "Choose a task and check its value. No task is created here."}</p><div class="day-entry-actions">${ibtn("day-cancel", "x", "Cancel")}${ibtn("day-tasks", "tasks", "Open Tasks", { tone: "ac" })}${ibtn("", "tick", `Record ${selected ? signed(selected.value ?? 0) : "tap"}`, { type: "submit", tone: "ok", testid: "day-submit", disabled: !selected })}</div></form>`
 }
 
 // One tap is one line: icon, name, " - 20:40 - Mac" and the value (Q-A 20.7). The full text is the tooltip.
 // hourRem is the height of one hour. Fit day and the spacing control both set it.
-export function dayTimeline(v: ViewData, taps: readonly Tap[], name: (tap: Tap) => string, entry: DayEntry | null, now: number, hourRem = HOUR_REM): string {
+// The tap that has its time field open (Q-A 26.4) and the tap that a finger selected to show its tools.
+export interface TapUi { edit: { id: string; value: string } | null; sel: string | null }
+export function dayTimeline(v: ViewData, taps: readonly Tap[], name: (tap: Tap) => string, entry: DayEntry | null, now: number, hourRem = HOUR_REM, tapUi: TapUi = { edit: null, sel: null }): string {
   const day = dayStart(v.ui.calendarDay)
   const hours = dayHours(day)
   const items = timelineItems(day, taps, now, hourRem)
   const height = Math.max(timelinePosition(day, hours.at(-1)!, hourRem), ...items.map((item) => item.top + item.height))
   const dst = hours.length !== 25
   const tasks = new Map(v.s.tasks.map((t) => [t.id, t]))
+  // Only the taps of today can move or go (Q-A 26.4). Other days are read-only.
+  const editable = day === dayStart(now)
   return `${entry ? dayEntryForm(v, entry, now) : ""}<p class="scope-note">${day === dayStart(now) ? "Select Now to record an existing task. Drag a Pending task to an hour to log a tap there." : "Recorded taps only. Use Today to record a tap."} Dots mark exact times. Nearby nodes stack.${dst ? " Clock change: repeated hours include their time zone." : ""}</p>
   <div class="day-scroll" tabindex="0" role="region" aria-label="Hourly tap timeline" data-day="${dateKey(day)}" data-testid="day-scroll"><div class="day-ruler" data-hour-rem="${hourRem}" style="height:${height}rem">
   ${hours.map((hour) => `<div class="day-hour" style="top:${timelinePosition(day, hour, hourRem)}rem"><span>${dst ? esc(zoneText(hour)) : hour === hours.at(-1) ? "24:00" : `${String(new Date(hour).getHours()).padStart(2, "0")}:00`}</span></div>`).join("")}
@@ -42,6 +46,11 @@ export function dayTimeline(v: ViewData, taps: readonly Tap[], name: (tap: Tap) 
     const task = tasks.get(tap.taskId)
     const where = `${esc(tap.device)}${dst ? ` - ${esc(zoneText(item.time))}` : ""}`
     const full = `${label} - ${timeText(item.time)} - ${tap.device} ${signed(tap.value)}`
-    return dot + `<div class="day-event" data-testid="day-event" data-tap-id="${esc(tap.id)}" data-time="${item.time}" data-anchor="${item.anchor}" title="${esc(full)}" style="top:${item.top}rem;height:${item.height}rem;--c:${esc(task?.color ?? "var(--ac)")}"><span class="ev-ico" aria-hidden="true">${ic(task?.icon ?? "spark", 14)}</span><b class="nm">${esc(label)}</b><span class="ev-meta"> - <time datetime="${new Date(item.time).toISOString()}">${minuteTime(item.time)}</time> - ${where}</span><b class="ev-val ${tap.value < 0 ? "neg" : "pos"}">${signed(tap.value)}</b></div>`
+    const editing = editable && tapUi.edit?.id === tap.id
+    const tools = editable ? `<span class="ev-tools">${editing ? "" : `<button type="button" class="ib t-pu ev-grip" data-move-tap="${esc(tap.id)}" title="Drag to move ${esc(label)} to another time" aria-label="Move ${esc(label)}">${ic("grip", 16)}</button>${ibtn("tap-edit", "edit", `Edit the time of ${label}`, { id: tap.id, tone: "ac" })}${ibtn("tap-del", "trash", `Delete ${label} at ${minuteTime(item.time)}`, { id: tap.id, tone: "bad" })}`}</span>` : ""
+    const body = editing
+      ? `<span class="ev-ico" aria-hidden="true">${ic(task?.icon ?? "spark", 14)}</span><b class="nm">${esc(label)}</b><form class="ev-edit" data-testid="tap-edit-form" data-id="${esc(tap.id)}"><input class="inp" data-f="tap-time" data-testid="tap-time" aria-label="New time of ${esc(label)}" inputmode="numeric" placeholder="HH:MM" value="${esc(tapUi.edit?.value ?? "")}" autocomplete="off">${ibtn("", "tick", "Save the time", { type: "submit", tone: "ok", testid: "tap-time-save" })}${ibtn("tap-edit-cancel", "x", "Cancel", { testid: "tap-time-cancel" })}</form>`
+      : `<span class="ev-ico" aria-hidden="true">${ic(task?.icon ?? "spark", 14)}</span><b class="nm">${esc(label)}</b><span class="ev-meta"> - <time datetime="${new Date(item.time).toISOString()}">${minuteTime(item.time)}</time> - ${where}</span><b class="ev-val ${tap.value < 0 ? "neg" : "pos"}">${signed(tap.value)}</b>${tools}`
+    return dot + `<div class="day-event${editable ? " editable" : ""}${tapUi.sel === tap.id ? " sel" : ""}${editing ? " editing" : ""}" data-testid="day-event" data-tap-id="${esc(tap.id)}" data-time="${item.time}" data-anchor="${item.anchor}" title="${esc(full)}" style="top:${item.top}rem;height:${item.height}rem;--c:${esc(task?.color ?? "var(--ac)")}">${body}</div>`
   }).join("")}</div></div>${taps.length ? "" : '<p class="scope-note">No taps on this day.</p>'}`
 }

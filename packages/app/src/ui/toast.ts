@@ -1,3 +1,5 @@
+import { ic } from "./icons"
+
 // The message at the bottom: a short text and, after an action, an Undo
 // button. It stays for 5 seconds (README.md, One tap).
 
@@ -22,7 +24,10 @@ export class Toast {
     if (withUndo) {
       const b = document.createElement("button")
       b.type = "button"
-      b.textContent = "Undo"
+      b.className = "ib t-ac"
+      b.title = "Undo"
+      b.setAttribute("aria-label", "Undo")
+      b.innerHTML = ic("undo", 16)
       b.dataset["testid"] = "toast-undo"
       b.addEventListener("click", () => {
         this.hide()

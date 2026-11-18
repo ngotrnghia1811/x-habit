@@ -125,7 +125,7 @@ describe("Stats and Calendar rendering", () => {
     const html = dayTab(v, LOG, draft, NOW)
     expect(html).not.toContain("<img")
     expect(html).toContain('data-id="task"')
-    expect(html).toContain('data-testid="day-submit" disabled')
+    expect(html).toMatch(/data-testid="day-submit"[^>]* disabled/)
     const chosen = dayTab(v, LOG, { ...draft, selectedId: "task", value: 20 }, NOW)
     expect(chosen).toContain("Record +20")
     v.s.tasks[0]!.value = null

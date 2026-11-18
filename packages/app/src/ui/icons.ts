@@ -49,9 +49,52 @@ const PATHS: Record<string, string> = {
   play: "M7.5 4.5l11.5 7.5-11.5 7.5z",
   skip: "M5 5l9 7-9 7zM18.5 5v14",
   stop: "M6.5 6.5h11v11h-11z",
+  // Unit E (Q-A 26.2): the icons of the small buttons.
+  tick: "M4.5 12.5l5 5 10-11",
+  fit: "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7",
+  list: "M4 6h16M4 12h16M4 18h16",
+  para: "M13 4v16M17 4v16M17 4H9.5a4 4 0 0 0 0 8H13",
+  back: "M10 6l-6 6 6 6M4 12h16",
+  today: circle(12, 12, 8) + circle(12, 12, 2.5),
+  open: "M7 17L17 7M9 7h8v8",
+  down: "M6 9l6 6 6-6",
+  round: "M20 12a8 8 0 1 1-2.5-5.8M20 4v5h-5",
+  flag: "M5 21V4M5 4h11l-2 4 2 4H5",
   // Pending panel: float over the window, and dock at the right edge (Q-A 17.6).
   float: "M9 3h12v12h-4M3 9h12v12H3z",
   dock: "M4 12h11M11 8l4 4-4 4M20 4v16",
+}
+
+// The small icon button of unit E (Q-A 26.2, Q-A 26.3). The label is the hover tip and the accessible name.
+// tone: ok (green), bad (red), ac (accent), warn (amber), info (teal), pu (purple). No tone: plain.
+export interface IbOpts {
+  tone?: string
+  id?: string
+  v?: string
+  testid?: string
+  disabled?: boolean
+  pressed?: boolean
+  expanded?: boolean
+  cls?: string
+  type?: "button" | "submit"
+  extra?: string
+}
+export function ibtn(act: string, icon: string, label: string, o: IbOpts = {}): string {
+  const attrs = [
+    `type="${o.type ?? "button"}"`,
+    `class="ib${o.tone ? ` t-${o.tone}` : ""}${o.cls ? ` ${o.cls}` : ""}"`,
+    act ? `data-act="${act}"` : "",
+    o.id !== undefined ? `data-id="${esc(o.id)}"` : "",
+    o.v !== undefined ? `data-v="${esc(o.v)}"` : "",
+    o.testid ? `data-testid="${o.testid}"` : "",
+    `title="${esc(label)}"`,
+    `aria-label="${esc(label)}"`,
+    o.pressed !== undefined ? `aria-pressed="${o.pressed}"` : "",
+    o.expanded !== undefined ? `aria-expanded="${o.expanded}"` : "",
+    o.disabled ? "disabled" : "",
+    o.extra ?? "",
+  ].filter(Boolean).join(" ")
+  return `<button ${attrs}>${ic(icon, 16)}</button>`
 }
 
 export function ic(name: string, size = 20): string {

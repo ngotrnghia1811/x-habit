@@ -2,7 +2,11 @@
 // WHY not confirm(): the Mac app (Electron, unit P6) has no confirm(), and
 // one look on every device is simpler.
 
-export function askOk(text: string, okLabel: string): Promise<boolean> {
+import { ic } from "./icons"
+
+// Two small icon buttons: x to cancel and a tick to accept (Q-A 26.2). The old words are the hover tip and the name.
+// danger: the tick is red when the action costs something, for example stopping a running timer.
+export function askOk(text: string, okLabel: string, danger = false): Promise<boolean> {
   const dialog = document.createElement("dialog")
   dialog.className = "ask-dialog"
   const form = document.createElement("form")
@@ -14,16 +18,20 @@ export function askOk(text: string, okLabel: string): Promise<boolean> {
   buttons.className = "ask-buttons"
   const cancel = document.createElement("button")
   cancel.type = "button"
-  cancel.className = "btn ghost"
+  cancel.className = "ib"
   cancel.dataset["testid"] = "ask-cancel"
-  cancel.textContent = "Cancel"
+  cancel.title = "Cancel"
+  cancel.setAttribute("aria-label", "Cancel")
+  cancel.innerHTML = ic("x", 16)
   cancel.addEventListener("click", () => dialog.close(""))
   const ok = document.createElement("button")
   ok.type = "submit"
-  ok.className = "btn"
+  ok.className = `ib ${danger ? "t-bad" : "t-ok"}`
   ok.dataset["testid"] = "ask-ok"
   ok.value = "ok"
-  ok.textContent = okLabel
+  ok.title = okLabel
+  ok.setAttribute("aria-label", okLabel)
+  ok.innerHTML = ic("tick", 16)
   buttons.append(cancel, ok)
   form.append(label, buttons)
   dialog.append(form)

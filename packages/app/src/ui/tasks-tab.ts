@@ -1,6 +1,7 @@
 import { signed } from "../data/format"
 import type { Task, TaskState } from "../data/types"
-import { esc, ic } from "./icons"
+import { esc, ibtn, ic } from "./icons"
+import { openOneOffs } from "../data/pending"
 import { matchesTag, tagBadges, tagChips } from "./tags"
 import type { ViewData } from "./view-state"
 
@@ -32,7 +33,19 @@ function trow(v: ViewData, t: Task, depth: number, withPath: boolean): string {
   const value =
     t.value !== null ? `<span class="vt${t.value < 0 ? " n" : ""}">${signed(t.value)}</span>` : '<span class="vt mu">group</span>'
   return `<div class="trow${group ? " g" : ""}" data-act="edit" data-id="${t.id}" data-name="${esc(t.name)}" data-depth="${depth}" style="--d:${depth};--c:${t.color}">
-<span class="grip" data-testid="grip" title="Drag to reorder" aria-label="Drag ${esc(t.name)}">${ic("grip", 18)}</span><span class="ico">${ic(t.icon, 17)}</span><span class="nm"><b>${esc(t.name)}</b><small>${path}${tagBadges(v.s.tags, t.tags)}</small></span>${value}<button class="pen" data-act="edit" aria-label="Edit ${esc(t.name)}">${ic("edit", 16)}</button></div>`
+<span class="grip" data-testid="grip" title="Drag to reorder" aria-label="Drag ${esc(t.name)}">${ic("grip", 18)}</span><span class="ico">${ic(t.icon, 17)}</span><span class="nm"><b>${esc(t.name)}</b><small>${path}${tagBadges(v.s.tags, t.tags)}</small></span>${value}${ibtn("edit", "edit", `Edit ${t.name}`, { tone: "ac", cls: "pen" })}</div>`
+}
+
+// The open one-off tasks (Q-A 26.5). The same ones as Pending. A row opens the same Edit panel.
+// There is no grip: a one-off never turns into a repeated task, so it has no place in the tree.
+function oneOffGroup(v: ViewData): string {
+  const open = openOneOffs(v.s)
+  if (open.length === 0) return ""
+  const rows = open.map((t) => {
+    const value = t.value !== null ? `<span class="vt${t.value < 0 ? " n" : ""}">${signed(t.value)}</span>` : ""
+    return `<div class="trow oneoff" data-act="edit" data-id="${esc(t.id)}" data-name="${esc(t.name)}" data-depth="1" data-testid="oneoff-row" style="--d:1;--c:${esc(t.color)}"><span class="ico">${ic(t.icon, 17)}</span><span class="nm"><b>${esc(t.name)}</b></span>${value}${ibtn("edit", "edit", `Edit ${t.name}`, { tone: "ac", cls: "pen" })}</div>`
+  }).join("")
+  return `<div class="trow g oneoff-head" data-testid="oneoff-group" data-depth="0" style="--d:0;--c:var(--ac)"><span class="ico">${ic("spark", 17)}</span><span class="nm"><b>One-off tasks (${open.length})</b><small>Open ones. They are in Pending too.</small></span></div>${rows}`
 }
 
 // canText: the Mac layout shows the List/Text switch (Q-A 17.8). The phone has the List only.
@@ -52,11 +65,13 @@ export function tasksTab(v: ViewData, canText = false): string {
       }
     }
     walk(null, 0)
+    // WHY only without a tag filter: a one-off has no tags (Q-A 26.5).
+    if (ui.tag === "all") rows += oneOffGroup(v)
   } else {
     for (const t of s.tasks) if (t.state === ui.filter && !t.oneOff && matchesTag(d, t, ui.tag)) rows += trow(v, t, 0, true)
   }
-  const view = canText ? `<div class="seg" role="group" aria-label="Tasks view" data-testid="tasks-view"><button data-act="tasks-view" data-v="list" aria-pressed="true" data-testid="tasks-view-list">List</button><button data-act="tasks-view" data-v="text" aria-pressed="false" data-testid="tasks-view-text">Text</button></div>` : ""
-  return `<div class="th"><h2>Tasks</h2>${view}<button class="btn" data-act="addtask">${ic("plus", 18)} New task</button></div>
+  const view = canText ? `<span class="ibg" role="group" aria-label="Tasks view" data-testid="tasks-view">${ibtn("tasks-view", "list", "List", { v: "list", pressed: true, testid: "tasks-view-list", tone: "ac" })}${ibtn("tasks-view", "para", "Text", { v: "text", pressed: false, testid: "tasks-view-text", tone: "ac" })}</span>` : ""
+  return `<div class="th"><h2>Tasks</h2>${view}${ibtn("addtask", "plus", "New task", { tone: "ok" })}</div>
 <div class="seg full" role="group" aria-label="Show tasks" data-testid="filter">${seg}</div>${tagChips(s.tags, ui.tag)}
 <div class="list" data-testid="task-list">${rows || '<p class="empty">Nothing here.</p>'}</div>
 <p class="hint">${ic("grip", 14)} Drag the grip to reorder a row or to move it into a group. Tap a row to edit it.</p>`

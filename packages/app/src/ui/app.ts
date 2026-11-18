@@ -11,13 +11,13 @@ import type { TaskState, Timer } from "../data/types"
 import { focusMinutes, phaseLength, POMODORO_RANGE, type PomodoroNumber } from "../data/focus"
 import { beep, taskPath, updateStrip, wakeAudio } from "./focus-strip"
 import { dateKey } from "../data/stats"
-import { pendingPanel, type PanelMode } from "./pending-panel"
+import { pendingPanel, type OneOffEdit, type PanelMode } from "./pending-panel"
 import { wireTapDrag } from "./tap-drag"
 import { Panels } from "./panels"
 import { askOk } from "./ask-dialog"
 import { wireDrag } from "./drag"
 import { editSheet } from "./edit-sheet"
-import { ic } from "./icons"
+import { ibtn, ic } from "./icons"
 import { mainTab } from "./main-tab"
 import { rowMenu, wireRowMenu } from "./row-menu"
 import type { SyncView } from "../sync/room-link"
@@ -45,6 +45,9 @@ const TABS: [TabName, string, string][] = [
 const DESKTOP_LAYOUT = "(min-width: 1000px) and (hover: hover) and (pointer: fine)"
 
 const STATE_DONE: Record<TaskState, string> = { active: "restored", hidden: "hidden", archived: "archived", deleted: "deleted" }
+
+// The inputs that keep their focus and caret over a redraw.
+const FIELDS = ["oneoff", "oo-name", "oo-value", "tap-time"]
 
 export class App {
   private readonly ui: UiState = {
@@ -79,6 +82,10 @@ export class App {
   // The folded groups of Pending (Q-A 21.4) and the text of the one-off field. Both survive a redraw.
   private readonly folds = loadPendingFolds()
   private oneOffDraft = ""
+  // The one-off row that is open for editing (Q-A 26.5), the tap with its time field open and the tap that a finger selected (Q-A 26.4).
+  private oneOffEdit: OneOffEdit | null = null
+  private tapEdit: { id: string; value: string } | null = null
+  private selTap: string | null = null
   // Daily: Fit day and the hour spacing are per device (Q-A 20.7). fitRem is the last hour height that Fit day measured.
   private dayView = loadDayView()
   private fitRem = 0
@@ -130,8 +137,10 @@ export class App {
         return check.ok ? null : check.reason
       },
       drop: (task, date, minute) => this.dropTap(task, date, minute),
-      refused: (reason) => this.refresh(`Not logged: ${reason}.`),
-      finish: (dropped) => {
+      move: (tapId, date, minute) => this.moveTap(tapId, date, minute),
+      refused: (reason, moving) => this.refresh(`${moving ? "Not moved" : "Not logged"}: ${reason}.`),
+      finish: (dropped, moving) => {
+        if (moving) return
         this.dragging = false
         const back = before
         before = null
@@ -151,6 +160,9 @@ export class App {
         this.look.setUiScale(Number(el.value) / 100)
         this.settings.dialog.querySelector('[data-testid="ui-scale"]')!.textContent = `${Math.round(this.look.uiScale * 100)}%`
       } else if (el.dataset["f"] === "oneoff") this.oneOffDraft = el.value
+      else if (el.dataset["f"] === "oo-name" && this.oneOffEdit) this.oneOffEdit.name = el.value
+      else if (el.dataset["f"] === "oo-value" && this.oneOffEdit) this.oneOffEdit.value = el.value
+      else if (el.dataset["f"] === "tap-time" && this.tapEdit) this.tapEdit.value = el.value
       else this.onDayInput(e)
     })
     root.addEventListener("submit", (e) => {
@@ -160,6 +172,12 @@ export class App {
       } else if ((e.target as Element).matches(".pending-add")) {
         e.preventDefault()
         this.addOneOff()
+      } else if ((e.target as Element).matches(".pending-edit")) {
+        e.preventDefault()
+        this.saveOneOffEdit()
+      } else if ((e.target as Element).matches(".ev-edit")) {
+        e.preventDefault()
+        this.saveTapEdit()
       }
     })
     document.addEventListener("keydown", (e) => this.onKey(e))
@@ -228,7 +246,8 @@ export class App {
     const editingDay = input === document.activeElement
     const focusedDayButton = document.activeElement?.closest<HTMLElement>(".day-entry button")
     const caret = input?.selectionStart ?? 0
-    const typing = document.activeElement instanceof HTMLInputElement && document.activeElement.dataset["f"] === "oneoff" ? document.activeElement : null
+    const typing = document.activeElement instanceof HTMLInputElement && FIELDS.includes(document.activeElement.dataset["f"] ?? "") ? document.activeElement : null
+    const typingField = typing?.dataset["f"] ?? ""
     const typingCaret = typing?.selectionStart ?? 0
     if (this.dayEntry && (this.dayEntry.day !== dayStart(Date.now()) || this.ui.tab !== "day" || dayStart(this.ui.calendarDay) !== this.dayEntry.day)) this.dayEntry = null
     const collapsed = this.panels.collapsed
@@ -252,7 +271,7 @@ export class App {
     }
     else if (this.ui.tab === "stats") this.view.innerHTML = statsTab(v, logEntries(this.store.doc), Date.now())
     else if (this.ui.tab === "calendar") this.view.innerHTML = calendarTab(v, logEntries(this.store.doc))
-    else if (this.ui.tab === "day") this.view.innerHTML = dayTab(v, logEntries(this.store.doc), this.dayEntry, Date.now(), this.dayView, hourRemFor(this.dayView, this.fitRem))
+    else if (this.ui.tab === "day") this.view.innerHTML = dayTab(v, logEntries(this.store.doc), this.dayEntry, Date.now(), this.dayView, hourRemFor(this.dayView, this.fitRem), { edit: this.tapEdit, sel: this.selTap })
     const withPending = this.ui.tab === "main" || this.ui.tab === "day"
     const desktop = matchMedia(DESKTOP_LAYOUT).matches
     const floating = this.panels.floating
@@ -260,8 +279,8 @@ export class App {
     if (withPending) {
       const content = this.view.innerHTML
       // WHY no toolbar on the Mac: a folded Pending is the floating square, so there is one opener (Q-A 20.7).
-      const toolbar = desktop ? "" : `<div class="pending-toolbar"><button class="btn ghost" data-act="pending-toggle" aria-expanded="${this.pendingDialog.open}" aria-controls="pending-panel">${ic("tasks", 18)} Pending tasks</button></div>`
-      this.view.innerHTML = `${toolbar}<div class="planning-workspace"><div class="planning-content">${content}</div>${docked ? this.panels.pendingEdge() : ""}<aside id="pending-panel" class="pending-panel${docked ? " is-open" : ""}" aria-label="Pending tasks">${docked ? pendingPanel(v, Date.now(), "docked", this.folds, this.oneOffDraft) : ""}</aside></div>`
+      const toolbar = desktop ? "" : `<div class="pending-toolbar">${ibtn("pending-toggle", "tasks", "Pending tasks", { tone: "ac", expanded: this.pendingDialog.open, testid: "pending-toolbar-btn", extra: 'aria-controls="pending-panel"' })}</div>`
+      this.view.innerHTML = `${toolbar}<div class="planning-workspace"><div class="planning-content">${content}</div>${docked ? this.panels.pendingEdge() : ""}<aside id="pending-panel" class="pending-panel${docked ? " is-open" : ""}" aria-label="Pending tasks">${docked ? pendingPanel(v, Date.now(), "docked", this.folds, this.oneOffDraft, this.oneOffEdit) : ""}</aside></div>`
     } else this.pendingDialog.close()
     // The floating panel lives outside the view, so it stays over every tab.
     const showFloat = desktop && floating && this.pendingOpen
@@ -277,12 +296,12 @@ export class App {
       square.innerHTML = `${ic("tasks", 22)}<b class="pending-badge" data-testid="pending-badge">${left}</b>`
     } else delete square.dataset["act"]
     this.panels.float.hidden = !showFloat
-    this.panels.body.innerHTML = showFloat ? pendingPanel(v, Date.now(), "float", this.folds, this.oneOffDraft) : ""
+    this.panels.body.innerHTML = showFloat ? pendingPanel(v, Date.now(), "float", this.folds, this.oneOffDraft, this.oneOffEdit) : ""
     const floatGroups = this.panels.body.querySelector(".pending-groups")
     if (floatGroups) floatGroups.scrollTop = floatScroll
     if (!desktop && !this.dragging) {
       const pendingScroll = this.pendingDialog.querySelector(".pending-groups")?.scrollTop ?? 0
-      this.pendingDialog.innerHTML = pendingPanel(v, Date.now(), "sheet", this.folds, this.oneOffDraft)
+      this.pendingDialog.innerHTML = pendingPanel(v, Date.now(), "sheet", this.folds, this.oneOffDraft, this.oneOffEdit)
       const groups = this.pendingDialog.querySelector(".pending-groups")
       if (groups) groups.scrollTop = pendingScroll
     }
@@ -290,7 +309,7 @@ export class App {
     if (nextPanel) nextPanel.scrollTop = pendingPanelScroll
     if (focusedEdge) this.view.querySelector<HTMLElement>('[data-edge="pending"]')?.focus({ preventScroll: true })
     if (typing) {
-      const next = this.pendingField()
+      const next = this.fieldOf(typingField)
       next?.focus({ preventScroll: true })
       next?.setSelectionRange(typingCaret, typingCaret)
     }
@@ -369,7 +388,7 @@ export class App {
       this.render()
       return
     }
-    if (t && !(await askOk(`A timer runs for ${taskPath(this.d.byId, t.taskId)}. Stop it and start ${task.name}?`, "Stop and start"))) return
+    if (t && !(await askOk(`A timer runs for ${taskPath(this.d.byId, t.taskId)}. Stop it and start ${task.name}?`, "Stop and start", true))) return
     this.store.startFocus(id)
     this.refresh(`Focus ${Math.round(phaseLength("focus", task, snapshot(this.store.doc).settings) / 60_000)} min: ${task.name}`)
   }
@@ -527,8 +546,49 @@ export class App {
     this.refresh(`${task.name} added to One-off tasks`, true)
   }
 
+  // The input with this field name, in the panel or sheet of Pending or in the Daily timeline.
+  private fieldOf(f: string): HTMLInputElement | null {
+    const q = `[data-f="${f}"]`
+    return this.panels.body.querySelector<HTMLInputElement>(q) ?? this.pendingDialog.querySelector<HTMLInputElement>(q) ?? this.view.querySelector<HTMLInputElement>(`.pending-panel ${q}, .day-event ${q}`)
+  }
+
   private pendingField(): HTMLInputElement | null {
-    return this.panels.body.querySelector<HTMLInputElement>('[data-f="oneoff"]') ?? this.pendingDialog.querySelector<HTMLInputElement>('[data-f="oneoff"]') ?? this.view.querySelector<HTMLInputElement>('.pending-panel [data-f="oneoff"]')
+    return this.fieldOf("oneoff")
+  }
+
+  // The pencil of a one-off row opens its name and value in place (Q-A 26.5). Save is one Undo step.
+  private saveOneOffEdit(): void {
+    const edit = this.oneOffEdit
+    if (!edit) return
+    const value = edit.value.trim() === "" ? 0 : Number(edit.value.trim().replace("\u2212", "-"))
+    if (!edit.name.trim() || !Number.isInteger(value)) { this.refresh("Type a name and a whole number, for example Call bank and +10."); return }
+    this.oneOffEdit = null
+    if (this.store.editOneOff(edit.id, edit.name, value)) this.refresh(`Saved: ${edit.name.trim()}`, true)
+    else this.refresh("This task is no longer open.")
+  }
+
+  // Move a tap of today to another time (Q-A 26.4). The log gets one new row. Undo puts the old time back.
+  private moveTap(tapId: string, date: string, minute: number): void {
+    const tap = this.store.moveTap(tapId, date, minute)
+    if (typeof tap === "string") { this.refresh(`Not moved: ${tap}.`); return }
+    const when = new Date(tap.time)
+    this.selTap = null
+    this.refresh(`Moved ${signed(tap.value)} ${this.store.task(tap.taskId)?.name ?? "Task"} to ${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`, true)
+  }
+
+  // The time field of a tap: HH:MM of today. The exact minute counts, a drag snaps to 15 minutes.
+  private saveTapEdit(): void {
+    const edit = this.tapEdit
+    if (!edit) return
+    const m = /^\s*(\d{1,2})[:.](\d{2})\s*$/.exec(edit.value)
+    const minute = m ? Number(m[1]) * 60 + Number(m[2]) : -1
+    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) { this.refresh("Type a time like 14:30."); return }
+    const result = this.store.moveTap(edit.id, dateKey(Date.now()), minute)
+    if (typeof result === "string") { this.refresh(`Not moved: ${result}.`); return }
+    this.tapEdit = null
+    this.selTap = null
+    const when = new Date(result.time)
+    this.refresh(`Moved ${signed(result.value)} ${this.store.task(result.taskId)?.name ?? "Task"} to ${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`, true)
   }
 
   private redo(): void {
@@ -579,7 +639,16 @@ export class App {
         return
       }
     }
-    if (!a) return
+    if (!a) {
+      // A finger taps a tap of today on Daily to show its pencil and trash (Q-A 26.4). A mouse shows them on hover.
+      const node = target.closest<HTMLElement>(".day-event.editable[data-tap-id]")
+      if (node && !target.closest("form") && !matchMedia(DESKTOP_LAYOUT).matches) {
+        const id = node.dataset["tapId"] ?? ""
+        this.selTap = this.selTap === id ? null : id
+        this.render()
+      }
+      return
+    }
     const act = a.dataset["act"] ?? ""
     const v = a.dataset["v"] ?? ""
     const id = a.dataset["id"] ?? a.closest<HTMLElement>("[data-id]")?.dataset["id"] ?? ""
@@ -623,6 +692,41 @@ export class App {
         for (const root of [this.panels.body, this.pendingDialog, this.view]) root.querySelector<HTMLElement>(`[data-act="pending-fold"][data-v="${CSS.escape(v)}"]`)?.focus({ preventScroll: true })
         return
       }
+      case "pending-edit": {
+        const t = this.store.task(id)
+        if (!t?.oneOff) return
+        this.oneOffEdit = { id, name: t.name, value: String(t.value ?? 0) }
+        this.render()
+        const name = this.fieldOf("oo-name")
+        name?.focus({ preventScroll: true })
+        name?.select()
+        return
+      }
+      case "pending-edit-cancel":
+        this.oneOffEdit = null
+        this.render()
+        return
+      case "tap-edit": {
+        const tap = snapshot(this.store.doc).taps.find((x) => x.id === id)
+        if (!tap) return
+        const when = new Date(tap.time)
+        this.tapEdit = { id, value: `${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}` }
+        this.selTap = id
+        this.render()
+        const field = this.fieldOf("tap-time")
+        field?.focus({ preventScroll: true })
+        field?.select()
+        return
+      }
+      case "tap-edit-cancel":
+        this.tapEdit = null
+        this.render()
+        return
+      case "tap-del":
+        this.selTap = null
+        if (this.store.deleteTap(id)) this.refresh("Tap deleted. Saved log rows stay unchanged.", true)
+        else this.refresh("This tap does not count. Undo or Redo can restore it.")
+        return
       case "pending-done": {
         // Done on a one-off is a normal tap at press time. The task leaves Pending.
         const t = this.store.task(id)
@@ -950,7 +1054,19 @@ export class App {
       }
       return
     }
-    // The one-off field submits its form with Enter.
+    // The one-off field and the open edit fields submit their form with Enter. Esc cancels an edit.
+    const field = el.dataset?.["f"] ?? ""
+    if (field === "oo-name" || field === "oo-value" || field === "tap-time") {
+      if (e.key === "Escape") {
+        e.preventDefault()
+        const id = this.oneOffEdit?.id ?? this.tapEdit?.id
+        this.oneOffEdit = null
+        this.tapEdit = null
+        this.render()
+        if (id) document.querySelector<HTMLElement>(`.pending-row[data-task-id="${CSS.escape(id)}"] [data-act="pending-edit"], .day-event[data-tap-id="${CSS.escape(id)}"] [data-act="tap-edit"]`)?.focus({ preventScroll: true })
+      }
+      return
+    }
     if (el.dataset["f"] === "oneoff") return
     if (e.key !== "Enter" || !el.matches?.("input")) return
     e.preventDefault()

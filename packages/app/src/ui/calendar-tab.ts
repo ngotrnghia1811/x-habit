@@ -2,7 +2,7 @@ import { addDays, dayStart } from "../data/derive"
 import { fmt, signed } from "../data/format"
 import { dailyPoints, dateKey, monthDays, weekStart, type DayPoints } from "../data/stats"
 import type { LogEntry, Tap } from "../data/types"
-import { esc, ic } from "./icons"
+import { esc, ibtn, ic } from "./icons"
 import type { ViewData } from "./view-state"
 
 export const fullDate = (day: number): string => new Date(day).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short", year: "numeric" })
@@ -32,7 +32,15 @@ function dayButton(day: number, v: ViewData, points: DayPoints | undefined, week
   <b>${points ? fmt(points.net) : "·"}</b></button>`
 }
 
-export const savedTexts = (log: readonly LogEntry[]): Map<string, string> => new Map(log.filter((e) => e.kind === "tap" && e.tapId).map((e) => [e.tapId as string, e.text]))
+// The saved text of each tap. A moved tap lost the time of its drop, so its "at HH:MM" ends are cut here (Q-A 26.4).
+export function savedTexts(log: readonly LogEntry[]): Map<string, string> {
+  const texts = new Map(log.filter((e) => e.kind === "tap" && e.tapId).map((e) => [e.tapId as string, e.text] as const))
+  for (const e of log) {
+    const text = e.kind === "tap-move" && e.tapId ? texts.get(e.tapId) : undefined
+    if (e.tapId && text) texts.set(e.tapId, text.replace(/ at \d\d:\d\d$/, ""))
+  }
+  return texts
+}
 
 // The selected date with its effective taps. Calendar adds "Open in Daily". The Daily tab does not.
 export function dayDetail(v: ViewData, log: readonly LogEntry[], openDay: boolean): string {
@@ -44,7 +52,7 @@ export function dayDetail(v: ViewData, log: readonly LogEntry[], openDay: boolea
     const label = tapName(tap, v, saved)
     return `<div class="tap-detail" data-testid="calendar-tap" data-tap-id="${esc(tap.id)}" title="${esc(`${label} - ${clockTime(tap.time)} - ${tap.device} ${signed(tap.value)}`)}"><b class="nm">${esc(label)}</b><span class="td-meta"> - <time datetime="${new Date(tap.time).toISOString()}">${clockTime(tap.time)}</time> - ${esc(tap.device)}</span><b class="${tap.value < 0 ? "neg" : "pos"}">${signed(tap.value)}</b></div>`
   }).join("")
-  return `<section class="stat-panel" data-testid="calendar-detail"><div class="panel-head"><h3>${esc(fullDate(day))}</h3>${openDay ? `<button class="btn" data-act="calendar-open" data-testid="calendar-open" aria-label="Open Daily on ${esc(fullDate(day))}">${ic("clock", 18)} Open in Daily</button>` : ""}<b class="${(selected?.net ?? 0) < 0 ? "neg" : "pos"}" data-testid="calendar-net">${selected ? signed(selected.net) : "0"}</b></div>
+  return `<section class="stat-panel" data-testid="calendar-detail"><div class="panel-head"><h3>${esc(fullDate(day))}</h3>${openDay ? `${ibtn("calendar-open", "open", `Open in Daily: ${fullDate(day)}`, { testid: "calendar-open", tone: "info" })}` : ""}<b class="${(selected?.net ?? 0) < 0 ? "neg" : "pos"}" data-testid="calendar-net">${selected ? signed(selected.net) : "0"}</b></div>
   <p class="scope-note">${selected?.taps.length ?? 0} effective taps · All tags and rounds · Local time</p>${taps || '<p class="empty">No taps on this day.</p>'}<p class="scope-note">Undone and deleted taps do not count here. See Click log for the full history.</p></section>`
 }
 
@@ -57,7 +65,7 @@ export function calendarTab(v: ViewData, log: readonly LogEntry[]): string {
   const label = week ? `${new Date(start).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} – ${new Date(addDays(start, 6)).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`
     : new Date(day).toLocaleDateString("en-GB", { month: "long", year: "numeric" })
   return `<div class="th calendar-head"><h2>${ic("calendar", 21)} Calendar</h2><div class="seg" aria-label="Calendar view">${["month", "week"].map((view) => `<button data-act="calendar-view" data-v="${view}" aria-pressed="${v.ui.calendarView === view}">${view[0]?.toUpperCase()}${view.slice(1)}</button>`).join("")}</div></div>
-  <section class="stat-panel calendar-panel"><div class="calendar-nav"><h3 data-testid="calendar-label">${label}</h3><div class="vrow"><button class="ib cal-prev" data-act="calendar-move" data-v="-1" aria-label="Previous ${week ? "week" : "month"}">${ic("chev", 18)}</button><button class="btn ghost" data-act="calendar-today">Today</button><button class="ib" data-act="calendar-move" data-v="1" aria-label="Next ${week ? "week" : "month"}">${ic("chev", 18)}</button></div></div>
+  <section class="stat-panel calendar-panel"><div class="calendar-nav"><h3 data-testid="calendar-label">${label}</h3><div class="vrow"><button class="ib t-ac cal-prev" data-act="calendar-move" data-v="-1" aria-label="Previous ${week ? "week" : "month"}" title="Previous ${week ? "week" : "month"}">${ic("chev", 18)}</button>${ibtn("calendar-today", "today", "Today", { tone: "info" })}<button class="ib t-ac" data-act="calendar-move" data-v="1" aria-label="Next ${week ? "week" : "month"}" title="Next ${week ? "week" : "month"}">${ic("chev", 18)}</button></div></div>
   <div class="calendar-scroll" tabindex="0" aria-label="${week ? "Week" : "Month"} dates"><div class="calendar-grid ${week ? "week-grid" : "month-grid"}" data-testid="calendar-grid">${week ? "" : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => `<span class="weekday">${d}</span>`).join("")}${days.map((d) => dayButton(d, v, points.get(d), week)).join("")}</div></div><p class="scope-note">Net points · Flame = a good tap · 0 = taps balanced · · = no taps</p></section>
   ${dayDetail(v, log, true)}`
 }

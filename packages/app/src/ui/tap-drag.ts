@@ -4,6 +4,8 @@ import { dateKey, parseDateKey } from "../data/stats"
 
 // A drop on a Daily hour logs a tap at that time (Q-A 23.2). A mouse drags the grip.
 // A finger presses a pending row for 400 ms, then drags. A normal tap or scroll does nothing.
+// The same drag moves a tap of today on the Daily timeline to another time (Q-A 26.4): the grip of the
+// node with a mouse, a long press on the node with a finger.
 export const LONG_PRESS_MS = 400
 export const MOVE_LIMIT_PX = 8
 const MOUSE_START_PX = 6
@@ -31,10 +33,11 @@ export interface TapDragHooks {
   begin: () => void
   check: (date: string, minute: number) => string | null
   drop: (task: string, date: string, minute: number) => void
-  refused: (reason: string) => void
-  finish: (dropped: boolean) => void
+  move: (tapId: string, date: string, minute: number) => void
+  refused: (reason: string, moving: boolean) => void
+  finish: (dropped: boolean, moving: boolean) => void
 }
-export function wireTapDrag(root: HTMLElement, { begin, check, drop, refused, finish }: TapDragHooks): { takeSuppress: () => boolean } {
+export function wireTapDrag(root: HTMLElement, { begin, check, drop, move: moveTo, refused, finish }: TapDragHooks): { takeSuppress: () => boolean } {
   let suppress = false
   document.addEventListener("pointerdown", () => { suppress = false }, true)
   root.addEventListener("pointerdown", (e) => {
@@ -42,17 +45,20 @@ export function wireTapDrag(root: HTMLElement, { begin, check, drop, refused, fi
     const from = e.target as Element
     const touch = e.pointerType !== "mouse"
     const row = from.closest<HTMLElement>(".pending-row[data-task-id]")
-    const task = touch ? (from.closest("[data-act]") ? undefined : row?.dataset["taskId"]) : from.closest<HTMLElement>("[data-drag-task]")?.dataset["dragTask"]
-    if (!task) return
+    const node = from.closest<HTMLElement>(".day-event.editable[data-tap-id]")
+    const moveId = touch ? (from.closest("[data-act], form") ? undefined : node?.dataset["tapId"]) : from.closest<HTMLElement>("[data-move-tap]")?.dataset["moveTap"]
+    const task = moveId ? undefined : touch ? (from.closest("[data-act]") ? undefined : row?.dataset["taskId"]) : from.closest<HTMLElement>("[data-drag-task]")?.dataset["dragTask"]
+    if (!task && !moveId) return
+    const moving = Boolean(moveId)
     if (!touch) { e.preventDefault(); root.setPointerCapture(e.pointerId) }
     const date = dateKey(Date.now())
-    const name = row?.querySelector(".nm b")?.textContent ?? "Task"
+    const name = (moving ? node?.querySelector(".nm")?.textContent : row?.querySelector(".nm b")?.textContent) ?? "Task"
     let last = { x: e.clientX, y: e.clientY }
     let armed = false
     let target: HTMLElement | null = null
     let frame = 0
     const ghost = document.createElement("div")
-    ghost.className = "tap-drag-ghost"
+    ghost.className = `tap-drag-ghost${moving ? " move" : ""}`
     const line = document.createElement("div")
     line.className = "tap-drop-line"
     const moved = (): number => Math.hypot(last.x - e.clientX, last.y - e.clientY)
@@ -93,7 +99,8 @@ export function wireTapDrag(root: HTMLElement, { begin, check, drop, refused, fi
     const arm = (): void => {
       armed = true
       if (touch) root.setPointerCapture(e.pointerId)
-      begin()
+      if (moving) node?.classList.add("moving")
+      else begin()
       document.body.append(ghost)
       update()
       frame = requestAnimationFrame(scrollLoop)
@@ -122,8 +129,8 @@ export function wireTapDrag(root: HTMLElement, { begin, check, drop, refused, fi
       const ok = ev.type === "pointerup" && armed && Boolean(to) && !reason
       const asked = ev.type === "pointerup" && armed && Boolean(to) && reason
       stop(ok)
-      if (asked && reason) refused(reason)
-      else if (ok) drop(task, day, minute)
+      if (asked && reason) refused(reason, moving)
+      else if (ok) { if (moveId) moveTo(moveId, day, minute); else drop(task!, day, minute) }
     }
     const stop = (dropped: boolean): void => {
       clearTimeout(timer)
@@ -136,11 +143,12 @@ export function wireTapDrag(root: HTMLElement, { begin, check, drop, refused, fi
       document.removeEventListener("contextmenu", noMenu)
       ghost.remove()
       clear()
+      node?.classList.remove("moving")
       if (root.hasPointerCapture(e.pointerId)) root.releasePointerCapture(e.pointerId)
       if (!armed) return
       suppress = true
       armed = false
-      finish(dropped)
+      finish(dropped, moving)
     }
     const cancel = (ev: KeyboardEvent): void => { if (ev.key === "Escape") stop(false) }
     document.addEventListener("pointermove", move)

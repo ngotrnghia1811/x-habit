@@ -50,6 +50,7 @@ export type LogKind =
   | "undo"
   | "redo"
   | "tap-delete"
+  | "tap-move"
   | "hide"
   | "archive"
   | "delete"

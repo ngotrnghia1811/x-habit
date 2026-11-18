@@ -24,16 +24,16 @@ export function focusStrip(t: Timer | null, byId: ReadonlyMap<string, Task>, s: 
   const task = esc(taskPath(byId, t.taskId))
   const state = t.status === "paused" ? '<em class="focus-state">Paused</em>' : t.status === "waiting" ? '<em class="focus-state">Ready</em>' : ""
   const go = t.status === "waiting"
-    ? `<button class="btn focus-go" data-act="focus-resume" data-testid="focus-go">${ic("play", 16)} Start ${focus ? "focus" : "break"}</button>`
+    ? `<button class="ib t-ok focus-btn focus-go" data-act="focus-resume" data-testid="focus-go" aria-label="Start ${focus ? "focus" : "break"}" title="Start ${focus ? "focus" : "break"}">${ic("play", 18)}</button>`
     : t.status === "paused"
-      ? `<button class="ib focus-btn" data-act="focus-resume" data-testid="focus-resume" aria-label="Resume" title="Resume">${ic("play", 18)}</button>`
-      : `<button class="ib focus-btn" data-act="focus-pause" data-testid="focus-pause" aria-label="Pause" title="Pause">${ic("pause", 18)}</button>`
-  const skip = t.status === "waiting" ? "" : `<button class="ib focus-btn focus-skip" data-act="focus-skip" data-testid="focus-skip" aria-label="Skip" title="Skip">${ic("skip", 18)}</button>`
+      ? `<button class="ib t-ok focus-btn" data-act="focus-resume" data-testid="focus-resume" aria-label="Resume" title="Resume">${ic("play", 18)}</button>`
+      : `<button class="ib t-warn focus-btn" data-act="focus-pause" data-testid="focus-pause" aria-label="Pause" title="Pause">${ic("pause", 18)}</button>`
+  const skip = t.status === "waiting" ? "" : `<button class="ib t-info focus-btn focus-skip" data-act="focus-skip" data-testid="focus-skip" aria-label="Skip" title="Skip">${ic("skip", 18)}</button>`
   return `<section class="focus-strip ${focus ? "is-focus" : "is-break"}" data-testid="focus-strip" data-status="${t.status}" data-phase="${t.phase}" aria-label="Pomodoro timer">
 <svg class="focus-ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15.5"></circle><circle class="focus-ring-done" cx="18" cy="18" r="15.5" pathLength="100" style="stroke-dashoffset:${(100 - done(t, now)).toFixed(2)}"></circle></svg>
 <b class="focus-time" data-testid="focus-time" role="timer">${clockText(timeLeft(t, now))}</b>
 <span class="focus-what"><span class="focus-phase">${phase}${state}</span><span class="focus-sep" aria-hidden="true"> \u00b7 </span><span class="focus-task" data-testid="focus-task" title="${task}">${task}</span></span>
-<span class="focus-buttons">${go}${skip}<button class="ib focus-btn" data-act="focus-stop" data-testid="focus-stop" aria-label="Stop" title="Stop">${ic("stop", 18)}</button></span>
+<span class="focus-buttons">${go}${skip}<button class="ib t-bad focus-btn" data-act="focus-stop" data-testid="focus-stop" aria-label="Stop" title="Stop">${ic("stop", 18)}</button></span>
 </section>`
 }
 

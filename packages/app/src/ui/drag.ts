@@ -34,7 +34,7 @@ export function wireDrag(root: HTMLElement, drop: (id: string, targetId: string,
       row.classList.add("dragging")
       row.style.transform = `translateY(${ev.clientY - y0}px)`
       clear()
-      const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>(".trow[data-id]") ?? null
+      const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>(".trow[data-id]:not(.oneoff)") ?? null
       target = under && under !== row ? under : null
       if (!target) return
       const r = target.getBoundingClientRect()

@@ -2,6 +2,7 @@ import type * as Y from "yjs"
 import { canMoveInto, currentRound, nextTagColor, placeTask, roundTaps, sumTaps, type DropPlace } from "./derive"
 import { map, randomId, readSettings, snapshot } from "./doc"
 import { fmt, signed } from "./format"
+import { dateKey } from "./stats"
 import { applySide, History, type Change, type Step } from "./history"
 import { COLORS } from "./palette"
 import { canDrop, dropCheck, minuteText, parseOneOff } from "./pending"
@@ -148,6 +149,30 @@ export class Store {
     return count
   }
 
+  // Move a tap of today to another time of today (Q-A 26.4). The tap keeps its value and its round rules.
+  // Returns the moved tap, or the reason that the move is refused. One Undo step, one new log row.
+  // WHY a new row: the click log keeps its original rows unchanged (Q-A 7.2).
+  moveTap(tapId: string, date: string, minute: number): Tap | string {
+    const tap = map<Tap>(this.doc, "taps").get(tapId)
+    if (!tap || tap.mark !== "none") return "Not a counted tap"
+    if (dateKey(tap.time) !== dateKey(this.now())) return "Today only"
+    const check = dropCheck(snapshot(this.doc), date, minute, this.now())
+    if (!check.ok) return check.reason
+    if (dateKey(check.time) === dateKey(tap.time) && new Date(check.time).getHours() * 60 + new Date(check.time).getMinutes() === new Date(tap.time).getHours() * 60 + new Date(tap.time).getMinutes()) return "Same time"
+    const moved: Tap = { ...tap, time: check.time }
+    const clock = (time: number): string => minuteText(new Date(time).getHours() * 60 + new Date(time).getMinutes())
+    this.commit("tap-move", `Moved ${signed(tap.value)} ${this.task(tap.taskId)?.name ?? "task"} ${clock(tap.time)} \u2192 ${clock(check.time)}`, (w) => w.set("taps", tapId, moved), { tapId })
+    return moved
+  }
+
+  // The name and the value of an open one-off task, from the Pending panel (Q-A 26.5). A normal edit row and Undo step.
+  editOneOff(taskId: string, name: string, value: number): boolean {
+    const task = this.task(taskId)
+    const clean = name.trim()
+    if (!task?.oneOff || !clean || !Number.isInteger(value)) return false
+    return this.editTask(taskId, { name: clean, value })
+  }
+
   // The Delete (x) of the click log (unit P5). The tap stays with the mark "deleted".
   deleteTap(tapId: string): boolean {
     const tap = map<Tap>(this.doc, "taps").get(tapId)
@@ -227,6 +252,8 @@ export class Store {
   moveTask(id: string, targetId: string, place: DropPlace): boolean {
     const task = this.task(id)
     const s = snapshot(this.doc)
+    // WHY: a one-off has no place in the tree. It never turns into a repeated task (Q-A 26.5).
+    if (task?.oneOff || this.task(targetId)?.oneOff) return false
     const to = task ? placeTask(s.tasks, id, targetId, place) : null
     if (!task || !to) return false
     const parent = to.parentId ? this.task(to.parentId)?.name : "top level"
@@ -238,7 +265,7 @@ export class Store {
   setParent(id: string, parentId: string | null): boolean {
     const task = this.task(id)
     const s = snapshot(this.doc)
-    if (!task || task.parentId === parentId || !canMoveInto(s.tasks, id, parentId)) return false
+    if (!task || task.oneOff || this.task(parentId ?? "")?.oneOff || task.parentId === parentId || !canMoveInto(s.tasks, id, parentId)) return false
     const order = s.tasks.filter((t) => t.parentId === parentId).reduce((m, t) => Math.max(m, t.order + 1), 0)
     const parent = parentId ? this.task(parentId)?.name : "top level"
     this.commit("move", `${task.name} to ${parent ?? "top level"}`, (w) => w.set("tasks", id, { ...task, parentId, order }))
