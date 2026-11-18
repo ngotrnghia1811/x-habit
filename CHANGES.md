@@ -2,6 +2,18 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-17 Unit P9 Pomodoro timer (d24913a)
+
+- Add a timer button to each task row with a value, and a focus strip with Pause, Skip and Stop (Q-A 15.1).
+  - Mac Main gets a Focus column. Stats gets a Focus card. Settings gets a Pomodoro section.
+- Sync the timer through the shared document. The later start wins (Q-A 15.2).
+- Keep the timer defaults and builder details (Q-A 15.3, Q-A 17.3). Focus adds no points (Q-A 5.4).
+- Main verification: unit_check P9.1 passed five scripted checks. The builder reported 120 tests.
+  - Inspect the Electron strip and Focus column, Settings Pomodoro, phone Stats Focus card, and a 360 px phone at 150%.
+- Install with `--restart` (Q-A 14.3).
+- Not verified: the real phone, a beep that a person hears, and a Mac that sleeps through a block end.
+- Known issue: on a 360 px phone at 150%, row names shrink. P19 fixes it (Q-A 17.2).
+
 ## 2026-11-17 Unit P17 Pending panel and Day planning (2e338bc)
 
 - Add Pending: active tasks with a value and no tap today, by group (Q-A 11.4).

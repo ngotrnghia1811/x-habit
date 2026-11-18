@@ -20,7 +20,8 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 | P8 | Settings window with display sizes | checked, committed as b44fa17 (Q-A 5.5, Q-A 11.5) |
 | P18 | Mac desktop layout: sidebar, header line, task table | checked, committed as 5aa09ba, installed (Q-A 12.2) |
 | P17 | Pending panel and Day planning | checked, committed as 2e338bc, installed (Q-A 11.2 to 11.4, Q-A 12.3) |
-| P9 | Pomodoro timer | next, mockup first (Q-A 5.4) |
+| P9 | Pomodoro timer | checked, committed as d24913a, installed (Q-A 5.4, Q-A 15.1 to 15.4) |
+| P19 | Day as its own tab | approved, builder runs (Q-A 17.5) |
 
 ## Words
 
@@ -58,6 +59,12 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - The value button sits at the right on the phone and in the Value column on the Mac. It shows the value, for example a green "+20" or a red "-30" (Q-A 2.2).
   - A task with no value has no button.
   - Hidden, archived and deleted tasks do not show on Main.
+- Pomodoro (Q-A 5.4, Q-A 15.1 to 15.3, Q-A 17.3):
+  - A timer button ends each row with a value. One tap starts a focus block. One timer runs at a time.
+  - A focus strip under the header shows the time left, the phase, Pause, Skip (Mac only) and Stop.
+  - The timer syncs. The later start wins. The device that sees the end first writes the block once.
+  - Stop early counts 1 minute or more. The next focus block after a break waits for a tap.
+  - Focus adds no points. The open app beeps and shows a bottom message at the end of each phase. System alerts come with P10.
 - Task streak and task bar (Q-A 3.5, default until the user confirms it):
   - Each task row shows its own streak, a small flame and a number.
     - Good task or group: the days in a row with at least one good tap on it or inside it.
@@ -123,11 +130,14 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - Tags overlap. Their totals need not equal the global total.
 - Show individual task streaks. Good tasks and groups count good days. Bad tasks count clean days (Q-A 4.1).
 - Show round history with derived totals. New round asks for confirmation and never starts automatically (Q-A 3.3).
+- Show a Focus card: focus today, this week (Monday start), blocks done today, and minutes by task this week (Q-A 15.1).
+  - The tag chips filter only the task bars. A block counts on the local day it ended. Deleted tasks keep their minutes (Q-A 15.3, Q-A 17.3).
 
 ### Click log
 
 - The app saves each tap and each change with the time to the second and the device (Q-A 2.1, Q-A 3.6).
-- Changes: Undo, Redo, delete of a tap, Hide, Archive, Delete, Restore, edits, moves, New round, goal change.
+- Changes: Undo, Redo, delete of a tap, Hide, Archive, Delete, Restore, edits, moves, New round, goal change, focus blocks.
+- A focus block adds one row, for example "Focus 25 min, Write report". Undo and Redo do not change focus blocks (Q-A 15.3).
 - Tab switches, filters and opening a group leave no row.
 - Stats shows the saved text, local date, time to the second, action, and device.
   - Filter by action, local date, and exact device id. Devices can share a display name.
@@ -176,7 +186,9 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - Mac: the cog sits at the bottom of the sidebar. Settings opens as a centered dialog.
   - Cmd+, opens Settings on the Mac. Esc or Done closes it.
 - A search box filters the rows of all sections.
-- Sections: Display, Goal and rounds, Sync, Shortcuts, About.
+- Sections: Display, Goal and rounds, Pomodoro, Sync, Shortcuts, About.
+- Pomodoro: Focus 25 min, Short break 5 min, Long break 15 min, Long break after 4 blocks, Start break by itself On, Sound at the end On (Q-A 15.1).
+  - These are shared settings. A task can have its own lengths in its edit sheet.
 - Display. Each device keeps its own choices (Q-A 11.5):
   - Theme: Light, Dark or System.
   - Text size: Small 90%, Normal 100% or Large 115%.
@@ -204,7 +216,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - Cmd+1 to Cmd+4 switch the views. They do nothing while a text field has the focus.
   - The smallest Electron window is 1060 x 640 px.
   - Main has one header line: Round, total / goal, the bar, the streak, Undo and Redo.
-  - Main tasks form a dense table: Name, Value, This round, Streak / goal, Actions.
+  - Main tasks form a dense table: Name, Value, This round, Streak / goal, Actions, Focus. Focus shows the focus minutes of today (Q-A 15.1).
   - Row heights at 100%: Compact 38 px, Normal 46 px, Large 54 px.
   - Main and Calendar Day have a right pending panel that you can close. Each device remembers open or closed (Q-A 11.4).
 - Phone and narrow windows: Pending opens as a sheet from a button. The sheet closes after you pick a target (Q-A 11.4, Q-A 14.2).
@@ -222,7 +234,9 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - `tags`: name to color.
   - `log`: id to log entry. An entry has id, time, deviceId, kind and a short text.
   - `plans`: id to plan. A plan has taskId, local date, a minute of the day or a band, created time, deviceId, and a mark (none, removed, done). Plans sync like taps (Q-A 12.3). Old documents may have no plans.
-  - `settings`: shared settings, for example the goal and the bar zoom switch.
+  - `timers`: id to timer. A timer has taskId, created time, sequence, phase (focus, short, long), block number, length, start, time left when paused, and status (running, paused, waiting, stopped). The latest created timer wins (Q-A 15.2).
+  - `focus`: block key to focus block. A block has taskId, minutes, end time, how it ended (done, skipped, stopped) and the device. Focus totals come from these blocks.
+  - `settings`: shared settings, for example the goal, the bar zoom switch and the Pomodoro lengths.
 - A tap belongs to the round with the latest start time at or before the tap time. A tap that syncs late still lands in the right round.
 - Each device makes a random device id once and keeps it in localStorage, with a name such as "Mac" or "Phone".
 - Totals, subtotals, streaks and bars come from the taps. The app stores no totals.
@@ -370,6 +384,7 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
     - `derive.ts`: totals, rounds, bar scale, streaks, days clean, tags and moves.
     - `stats.ts`: local Calendar dates, daily points, chart bins, best streak, breakdowns, rounds, and log filters.
     - `plans.ts`: pending eligibility, plan times, bands and the plans of today (Q-A 11.2 to Q-A 12.3).
+    - `focus.ts`: the timer phases, the time left, the current timer and the focus totals (Q-A 15.2).
     - `actions.ts`: every user action as one transaction with a log entry and an Undo step.
     - `history.ts`: Undo and Redo, 100 steps in memory.
     - `prefs.ts`: the device id, the theme, the display sizes, the old scale migration, the closed groups and the pending panel state in localStorage (Q-A 11.5).
@@ -378,6 +393,7 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - `src/ui/`: the screen. `app.ts` draws the navigation, the views and the overlays, and handles the clicks.
     - `main-tab.ts`: the phone and Mac layouts of Main (Q-A 12.2).
     - `settings-window.ts`: the Settings sections, search, focus and keys (Q-A 5.5).
+    - `focus-strip.ts`: the focus strip, its 1-second update and the end beep (Q-A 15.1).
     - `pending-panel.ts`: the pending groups and Plan controls. `plan-drag.ts`: mouse and touch planning (Q-A 11.2 to Q-A 12.3).
     - Other files: one for each view, the edit sheet, the row menu, the drag, the message, the dialog, the icons and the theme.
   - `src/style.css`: the phone look of `docs/mockup.html` and the approved Mac layout, in rem, Light and Dark (Q-A 3.2, Q-A 12.2).
