@@ -2,6 +2,41 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-17 Unit P21 Mac task tree text editor (937dfd0)
+
+- Add List/Text on Mac Tasks. Keep List on the phone (Q-A 15.1, Q-A 17.8).
+  - Support indent, signed values, tags, goals, icons and hidden tasks.
+  - Show a summary before Save. Archive removed lines and keep their points.
+  - Keep unsaved edits when another device changes the tree.
+  - Make each Save one Undo step and one log row.
+- Earlier verification: main ran all five P21.1 command checks successfully and inspected the Save summary screenshot.
+  - The builder reported 143 app tests, 405 app rows and 111 desktop rows.
+- Install commit 937dfd0 with restart (Q-A 14.3).
+- Accept builder choices and approve these documentation changes (Q-A 20.4, Q-A 20.5).
+- Not verified: large trees, IME, real-phone behavior and installed-app visuals.
+
+## 2026-11-17 Unit P20 Resizable panels and drag planning (4467c96)
+
+- Resize the Mac sidebar and Pending panel by dragging their edges (Q-A 17.6).
+  - Float Pending over every tab. Move, resize or dock it. Keep preferences per device.
+  - Remove Plan and Move buttons. Use a mouse grip or phone long-press drag (Q-A 17.7).
+- Earlier verification: main ran all five P20.1 command checks successfully and inspected floating-panel and phone-drag screenshots.
+  - The builder reported 122 app tests, 388 app rows, 32 sync rows and 86 desktop rows.
+- Install commit 4467c96 with restart (Q-A 14.3).
+- Accept builder choices and approve these documentation changes (Q-A 20.3, Q-A 20.5).
+- Not verified: real Android touch, WebKit panel edges and Mac zoom above 100%.
+
+## 2026-11-17 Unit P19 Day tab and narrow phone rows (9bb36ed)
+
+- Add Day beside Main, Tasks, Calendar and Stats. Add Cmd+1 to Cmd+5 (Q-A 17.5).
+  - Keep Month and Week in Calendar. Open day uses the selected date.
+  - Hide narrow phone timer buttons. Keep Start focus in the row menu (Q-A 17.2).
+- Earlier verification: main ran all five P19.1 command checks successfully and inspected Mac and phone screenshots.
+  - The builder reported 107 app tests, 369 app rows, 31 sync rows and 59 desktop rows.
+- Install commit 9bb36ed with restart (Q-A 14.3).
+- Accept builder choices and approve these documentation changes (Q-A 20.2, Q-A 20.5).
+- Not verified: real Android operation and installed-app visuals.
+
 ## 2026-11-17 Unit P9 Pomodoro timer (d24913a)
 
 - Add a timer button to each task row with a value, and a focus strip with Pause, Skip and Stop (Q-A 15.1).
