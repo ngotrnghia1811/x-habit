@@ -79,6 +79,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
   const cdp = phone ? await context.newCDPSession(page) : null
   const step = (name) => `${label}: ${name}`
   const shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `app-${label}-${name}.png`) })
+  const p20Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `p20-${label}-${name}.png`) })
   const p19Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `p19-${label}-${name}.png`) })
   const press = (locator) => (phone ? locator.tap() : locator.click())
   const text = async (locator) => ((await locator.textContent()) ?? "").trim()
@@ -976,9 +977,46 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     const openPending = async () => { if (!await pendingRoot().isVisible()) await press(page.locator('[data-act="pending-toggle"]')) }
     const pendingRow = (id) => pendingRoot().locator(`.pending-row[data-task-id="${id}"]`)
     const slot = page.getByTestId("day-plan")
+    // P20: planning is by drag only (Q-A 17.7). A mouse drags the grip. A finger presses and holds the row.
+    const scrollDay = () => page.locator(".day-scroll").evaluate((el) => { el.scrollTop = 14 * 6 * parseFloat(getComputedStyle(document.documentElement).fontSize) })
+    const timePoint = () => page.locator(".day-ruler").evaluate((el) => { const b = el.getBoundingClientRect(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize); return { x: b.left + 12, y: b.top + 15.25 * 6 * rem } })
+    const bandPoint = (band) => center(page.locator(`[data-plan-band="${band}"]`))
+    const dragPending = async (id, where, held, root = pendingRoot()) => {
+      await page.waitForFunction(() => { const el = document.querySelector('[data-testid="toast"]'); return !el || (!el.classList.contains("on") && getComputedStyle(el).opacity === "0") })
+      const from = await center(root.locator(`.pending-row[data-task-id="${id}"]`).locator(phone ? ".nm" : ".pending-drag"))
+      if (phone) {
+        await touch("touchStart", [from])
+        await page.waitForTimeout(520)
+        await touch("touchMove", [{ x: from.x + 2, y: from.y + 2 }])
+        const to = await where()
+        for (let i = 1; i <= 6; i++) await touch("touchMove", [{ x: from.x + (to.x - from.x) * i / 6, y: from.y + (to.y - from.y) * i / 6 }])
+        // The timeline can scroll when the path crosses its edge zone, so aim again at the end.
+        const end = await where()
+        await touch("touchMove", [end])
+        if (held) await held(end)
+        await touch("touchEnd", [])
+      } else {
+        await page.mouse.move(from.x, from.y)
+        await page.mouse.down()
+        await page.mouse.move(from.x - 20, from.y + 10, { steps: 4 })
+        const to = await where()
+        await page.mouse.move(to.x, to.y, { steps: 8 })
+        const end = await where()
+        await page.mouse.move(end.x, end.y)
+        if (held) await held(end)
+        await page.mouse.up()
+      }
+    }
+    const holdCheck = (label2) => async () => {
+      const ghost = page.locator(".plan-drag-ghost")
+      const ghostText = await ghost.textContent()
+      const marked = await page.locator(".plan-drop").count()
+      expect(await ghost.count() === 1 && marked === 1 && (label2 === "time" ? await page.locator(".plan-drop-line").count() === 1 && /→ \d\d:(00|15|30|45)$/.test(ghostText) : /→ (Morning|Afternoon|Evening)$/.test(ghostText)), step(`P20: a drag shows a drop highlight and a ${label2} label`), ghostText)
+    }
     await openPending()
     expect(await pendingRoot().isVisible() && await pendingRoot().locator(".pending-row").count() === 2 && (await pendingRoot().textContent()).includes("Daily"), step("pending tasks exclude tapped tasks, hidden branches and valueless groups"))
     await pendingShot("pending-main-light")
+    expect(await pendingRoot().locator('[data-act="plan-menu"],[data-act="plan-target"],[data-f="plan-time"],.plan-menu').count() === 0 && await pendingRoot().getByRole("button", { name: /^(Plan|Move)$/ }).count() === 0, step("P20: pending rows have no Plan or Move button"))
     await press(pendingRoot().locator('[data-act="pending-close"]'))
     expect(!await pendingRoot().isVisible(), step("pending panel or sheet closes with its toggle control"))
     if (!phone) {
@@ -999,55 +1037,29 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       expect(await page.getByTestId("tab-day").getAttribute("aria-current") === "page" && (await slot.textContent()).includes("Read") && (await slot.textContent()).includes("Morning") && await page.getByTestId("calendar-net").textContent() === "+5", step("P19: a pending drag from Main opens the Day tab and plans the task with no points"))
     }
     await tab("day")
+    await openPending()
     if (phone) {
-      await openPending()
-      await press(pendingRow("plan-read").locator('[data-act="plan-menu"]'))
-      await pendingRoot().locator('[data-f="plan-time"]').fill("15:15")
-      await press(pendingRoot().getByRole("button", { name: "Set time", exact: true }))
-    } else {
-      const target = await page.locator(".day-scroll").evaluate((el) => {
-        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
-        el.scrollTop = 14 * 6 * rem
-        const b = el.querySelector(".day-ruler").getBoundingClientRect()
-        return { x: b.left + 12, y: b.top + 15.25 * 6 * rem }
-      })
-      const grip = await pendingRow("plan-read").locator(".pending-drag").boundingBox()
-      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
-      await page.mouse.down()
-      await page.mouse.move(target.x, target.y, { steps: 8 })
-      const adjusted = await page.locator(".day-ruler").evaluate((el) => {
-        const b = el.getBoundingClientRect(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
-        return { x: b.left + 12, y: b.top + 15.25 * 6 * rem }
-      })
-      await page.mouse.move(adjusted.x, adjusted.y)
-      await page.mouse.up()
+      // A short tap and a swipe on a row start no drag and plan nothing.
+      const nm = await center(pendingRow("plan-read").locator(".nm"))
+      await press(pendingRow("plan-read").locator(".nm"))
+      await touch("touchStart", [nm])
+      await touch("touchMove", [{ x: nm.x, y: nm.y - 30 }])
+      await touch("touchMove", [{ x: nm.x, y: nm.y - 60 }])
+      await page.waitForTimeout(600)
+      await touch("touchEnd", [])
+      expect(await pendingRoot().isVisible() && await page.locator(".plan-drag-ghost").count() === 0 && await slot.count() === 0, step("P20: a short tap and a swipe on a pending row start no drag"))
     }
+    await scrollDay()
+    await dragPending("plan-read", timePoint, async () => { await holdCheck("time")(); await p20Shot("drag-time-light") })
     await slot.waitFor()
     expect(await slot.count() === 1 && (await slot.textContent()).includes("15:15") && await page.getByTestId("calendar-net").textContent() === "+5", step("planning at a quarter-hour adds a dashed slot and no points"), (await slot.textContent()).trim())
     expect(await slot.evaluate((el) => getComputedStyle(el).borderTopStyle === "dashed"), step("planned slots have a visible dashed task-color border"))
     await openPending()
     expect((await pendingRoot().textContent()).includes("Planned") && await pendingRow("plan-read").isVisible(), step("planned task stays in the Planned group"))
-    if (phone) {
-      // Real touch input exercises the same pointer capture path as a finger drag.
-      await press(pendingRoot().locator('[data-act="pending-close"]'))
-      const band = await page.locator('[data-plan-band="morning"]').boundingBox()
-      await openPending()
-      const grip = await pendingRow("plan-read").locator(".pending-drag").boundingBox()
-      const touch = await context.newCDPSession(page)
-      const point = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 }
-      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] })
-      await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: point.x - 12, y: point.y - 12 }] })
-      await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: band.x + band.width / 2, y: band.y + band.height / 2 }] })
-      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
-      await touch.detach()
-    } else {
-      const grip = await pendingRow("plan-read").locator(".pending-drag").boundingBox()
-      const band = await page.locator('[data-plan-band="morning"]').boundingBox()
-      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
-      await page.mouse.down()
-      await page.mouse.move(band.x + band.width / 2, band.y + band.height / 2, { steps: 8 })
-      await page.mouse.up()
-    }
+    // Cancel: a drop outside any target changes nothing (a phone sheet comes back).
+    await dragPending("plan-walk", async () => ({ x: 6, y: 6 }))
+    expect(await slot.count() === 1 && (await slot.textContent()).includes("15:15") && await pendingRow("plan-walk").count() === 1 && await pendingRoot().isVisible() && !(await pendingRow("plan-walk").textContent()).includes("Evening"), step("P20: a drag dropped outside changes nothing and the panel stays"))
+    await dragPending("plan-read", () => bandPoint("morning"), holdCheck("band"))
     await page.waitForFunction(() => document.querySelector('[data-testid="day-plan"]')?.textContent.includes("Morning"))
     expect(await slot.count() === 1 && (await slot.textContent()).includes("Morning"), step(`${phone ? "touch" : "mouse"} drag moves the same plan to a band`))
     await pendingShot("pending-day-light")
@@ -1066,15 +1078,9 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     if (phone) await press(pendingRoot().locator('[data-act="pending-close"]'))
     await tab("day")
     await openPending()
-    await press(pendingRow("plan-walk").locator('[data-act="plan-menu"]'))
-    const planTimeField = pendingRoot().locator('[data-f="plan-time"]')
-    await planTimeField.fill("18:15")
-    await planTimeField.focus()
-    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
-    expect(await planTimeField.inputValue() === "18:15" && await planTimeField.evaluate((el) => el === document.activeElement), step("clock redraw preserves a pending time draft and keyboard focus"))
-    await pendingShot("pending-plan-menu-light")
-    await pendingRoot().locator('[data-act="plan-target"][data-v="evening"]').press("Enter")
-    expect(await slot.count() === 1 && await slot.getAttribute("data-plan-id") !== planId, step("tap and keyboard alternatives plan an evening task"))
+    await dragPending("plan-walk", () => bandPoint("evening"), async () => { await holdCheck("band")(); await p20Shot("drag-band-light") })
+    expect(await slot.count() === 1 && await slot.getAttribute("data-plan-id") !== planId, step("P20: a drag to Evening plans a task without a Plan button"))
+    expect((await slot.textContent()).includes("Evening"), step("P20: the Evening plan shows its band"))
     const boxes = await page.locator('.day-plan,.day-event,.day-now').evaluateAll((nodes) => nodes.map((el) => ({ top: el.offsetTop, bottom: el.offsetTop + el.offsetHeight })).sort((a, b) => a.top - b.top))
     expect(boxes.every((box, i) => i === 0 || box.top >= boxes[i - 1].bottom), step("plans never overlap or hide recorded taps"))
     await press(slot.getByRole("button", { name: "Remove plan", exact: true }))
@@ -1089,10 +1095,10 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     await pendingShot("pending-day-dark")
     await openPending()
     await pendingShot("pending-panel-dark")
-    await press(pendingRow("plan-walk").locator('[data-act="plan-menu"]'))
-    await pendingShot("pending-plan-menu-dark")
-    await press(pendingRoot().locator('[data-act="plan-cancel"]'))
-    if (phone) await press(pendingRoot().locator('[data-act="pending-close"]'))
+    await scrollDay()
+    await dragPending("plan-walk", timePoint, async () => { await holdCheck("time")(); await p20Shot("drag-time-dark") })
+    await page.waitForFunction(() => document.querySelector('[data-testid="day-plan"]')?.textContent.includes("15:"))
+    expect(await slot.count() === 1 && (await slot.textContent()).includes("Walk"), step("P20: dragging a planned task again moves its plan"))
     await settings()
     await setZoom(150)
     await page.locator('[data-f="text-size"]').selectOption("large")
@@ -1102,6 +1108,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     expect(await page.getByTestId("pending-sheet").isVisible() && await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth), step("360px at 150% keeps pending controls in the sheet without page overflow"))
     expect(await page.getByTestId("pending-sheet").locator("button").evaluateAll((nodes) => nodes.every((el) => { const b = el.getBoundingClientRect(); return b.height >= 44 && b.width >= 44 })), step("narrow pending controls keep 44px touch targets"))
     await pendingShot("pending-narrow-dark-150")
+    await dragPending("plan-walk", () => bandPoint("evening"), async () => { await holdCheck("band")(); await p20Shot("drag-narrow-dark-150") }, page.getByTestId("pending-sheet"))
+    expect(await slot.count() === 1 && (await slot.textContent()).includes("Evening"), step("P20: a long-press or grip drag works at 360px with 150% zoom"))
     await page.keyboard.press("Escape")
     await slot.evaluate((el) => el.scrollIntoView({ block: "nearest" }))
     expect(await page.locator(".view").evaluate((el) => el.scrollWidth <= el.clientWidth + 1) && await slot.locator("button").evaluateAll((buttons) => buttons.every((el) => el.getBoundingClientRect().height >= 44)), step("narrow dashed slots keep usable Done controls and local layout"))

@@ -18,7 +18,7 @@ const CLOSED_GROUPS_KEY = "x-habit.closed-groups"
 export const UI_SCALE_MIN = 0.8
 export const UI_SCALE_MAX = 1.5
 
-function readJson(key: string): unknown {
+export function readJson(key: string): unknown {
   try {
     const text = localStorage.getItem(key)
     return text === null ? null : (JSON.parse(text) as unknown)
@@ -27,7 +27,7 @@ function readJson(key: string): unknown {
   }
 }
 
-function writeJson(key: string, value: unknown): void {
+export function writeJson(key: string, value: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(value))
   } catch {

@@ -49,6 +49,9 @@ const PATHS: Record<string, string> = {
   play: "M7.5 4.5l11.5 7.5-11.5 7.5z",
   skip: "M5 5l9 7-9 7zM18.5 5v14",
   stop: "M6.5 6.5h11v11h-11z",
+  // Pending panel: float over the window, and dock at the right edge (Q-A 17.6).
+  float: "M9 3h12v12h-4M3 9h12v12H3z",
+  dock: "M4 12h11M11 8l4 4-4 4M20 4v16",
 }
 
 export function ic(name: string, size = 20): string {
