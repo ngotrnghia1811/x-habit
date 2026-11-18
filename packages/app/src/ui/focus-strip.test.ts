@@ -26,7 +26,7 @@ function view(timer: Timer | null): ViewData {
     ],
     rounds: [{ id: "round", number: 1, start: NOW - 1, goal: 10000 }], tags: { job: "#123456" }, settings: DEFAULT_SETTINGS,
   }
-  return { s, d: derive(s, NOW), ui: { tab: "main", tag: "all", filter: "active", editId: null, menu: null, closed: new Set(), focusName: false, lastPct: null, statsTag: "all", statsRange: "day", logFilter: { action: "all", date: "", device: "all" }, logLimit: 30, calendarView: "month", calendarDay: NOW }, canUndo: false, canRedo: false }
+  return { s, d: derive(s, NOW), ui: { tab: "main", tag: "all", filter: "active", tasksView: "list", editId: null, menu: null, closed: new Set(), focusName: false, lastPct: null, statsTag: "all", statsRange: "day", logFilter: { action: "all", date: "", device: "all" }, logLimit: 30, calendarView: "month", calendarDay: NOW }, canUndo: false, canRedo: false }
 }
 
 const running: Timer = { id: "t", taskId: "task", created: NOW - MINUTE, seq: 3, phase: "focus", block: 2, length: 25 * MINUTE, start: NOW - MINUTE, left: 25 * MINUTE, status: "running" }

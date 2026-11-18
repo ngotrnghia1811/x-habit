@@ -10,6 +10,7 @@ export interface UiState {
   tab: TabName
   tag: string // "all" or one tag, for Main and Tasks
   filter: TaskState // the filter of the Tasks tab
+  tasksView: "list" | "text" // the Mac can switch the Tasks tab to the Text view
   editId: string | null // the task of the edit sheet
   menu: { id: string; x: number; y: number } | null
   closed: Set<string> // closed groups, kept in localStorage

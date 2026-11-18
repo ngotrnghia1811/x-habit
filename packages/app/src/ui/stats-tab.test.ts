@@ -15,7 +15,7 @@ function view(): ViewData {
     taps: [{ id: "tap", taskId: "task", time: NOW, value: 20, deviceId: "one", device: TEXT, mark: "none" }],
     rounds: [{ id: "round", number: 1, start: NOW - 1, goal: 10000 }], tags: { [TEXT]: "#123456" }, settings: DEFAULT_SETTINGS,
   }
-  return { s, d: derive(s, NOW), ui: { tab: "stats", tag: "all", filter: "active", editId: null, menu: null, closed: new Set(), focusName: false, lastPct: null, statsTag: "all", statsRange: "day", logFilter: { action: "all", date: "", device: "all" }, logLimit: 30, calendarView: "month", calendarDay: NOW }, canUndo: true, canRedo: false }
+  return { s, d: derive(s, NOW), ui: { tab: "stats", tag: "all", filter: "active", tasksView: "list", editId: null, menu: null, closed: new Set(), focusName: false, lastPct: null, statsTag: "all", statsRange: "day", logFilter: { action: "all", date: "", device: "all" }, logLimit: 30, calendarView: "month", calendarDay: NOW }, canUndo: true, canRedo: false }
 }
 const LOG: LogEntry[] = [{ id: "log", time: NOW, deviceId: "one", device: TEXT, kind: "tap", text: `+20 ${TEXT}`, tapId: "tap" }]
 

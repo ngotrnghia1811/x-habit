@@ -293,6 +293,27 @@ try {
   await phone.shot("main-synced")
   await mac.shot("main-synced")
 
+  // ---- P21: a Save in the Mac Text view shows on the phone (Q-A 17.8) ----
+  await mac.tab("tasks")
+  await mac.press(mac.page.getByTestId("tasks-view-text"))
+  const macArea = mac.page.getByTestId("text-area")
+  await macArea.waitFor()
+  await macArea.evaluate((el) => { el.value = el.value + "\nText sync +7 #typed"; el.dispatchEvent(new Event("input", { bubbles: true })) })
+  await mac.page.keyboard.press("Meta+s")
+  await mac.press(mac.page.getByTestId("text-confirm"))
+  await mac.page.getByTestId("text-state").filter({ hasText: "Saved" }).waitFor()
+  await phone.tab("tasks")
+  const phoneRow = phone.page.locator('.trow[data-name="Text sync"]')
+  const phoneHasRow = await phoneRow.waitFor({ timeout: 10_000 }).then(() => true, () => false)
+  expect(phoneHasRow && ((await phoneRow.textContent()) ?? "").includes("+7") && ((await phoneRow.textContent()) ?? "").includes("typed"), phone.step("P21: a Text Save on the Mac shows on the phone with its value and tag"))
+  expect(await phone.page.getByTestId("tasks-view").count() === 0, phone.step("P21: the phone Tasks tab has no Text switch"))
+  expect((await mac.waitTotal("60")) === "60", mac.step("P21: a Text Save adds no points"))
+  await phone.shot("p21-text-synced")
+  await mac.tab("tasks")
+  await mac.shot("p21-text-synced")
+  await mac.tab("main")
+  await phone.tab("main")
+
   // ---- P9: one synced Pomodoro timer (Q-A 15.2) ----
   const p9Shot = (device, name) => device.page.screenshot({ path: path.join(LOG_DIR, `p9-sync-${device.label}-${name}.png`) })
   const stripIs = (device, attr, value) => device.page.waitForFunction(([a, v]) => document.querySelector('[data-testid="focus-strip"]')?.getAttribute(a) === v, [attr, value], { timeout: 10_000 }).then(() => true, () => false)

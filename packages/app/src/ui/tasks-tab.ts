@@ -35,7 +35,8 @@ function trow(v: ViewData, t: Task, depth: number, withPath: boolean): string {
 <span class="grip" data-testid="grip" title="Drag to reorder" aria-label="Drag ${esc(t.name)}">${ic("grip", 18)}</span><span class="ico">${ic(t.icon, 17)}</span><span class="nm"><b>${esc(t.name)}</b><small>${path}${tagBadges(v.s.tags, t.tags)}</small></span>${value}<button class="pen" data-act="edit" aria-label="Edit ${esc(t.name)}">${ic("edit", 16)}</button></div>`
 }
 
-export function tasksTab(v: ViewData): string {
+// canText: the Mac layout shows the List/Text switch (Q-A 17.8). The phone has the List only.
+export function tasksTab(v: ViewData, canText = false): string {
   const { ui, s, d } = v
   const count = (st: TaskState): number => s.tasks.filter((t) => t.state === st).length
   const seg = FILTERS.map(
@@ -54,7 +55,8 @@ export function tasksTab(v: ViewData): string {
   } else {
     for (const t of s.tasks) if (t.state === ui.filter && matchesTag(d, t, ui.tag)) rows += trow(v, t, 0, true)
   }
-  return `<div class="th"><h2>Tasks</h2><button class="btn" data-act="addtask">${ic("plus", 18)} New task</button></div>
+  const view = canText ? `<div class="seg" role="group" aria-label="Tasks view" data-testid="tasks-view"><button data-act="tasks-view" data-v="list" aria-pressed="true" data-testid="tasks-view-list">List</button><button data-act="tasks-view" data-v="text" aria-pressed="false" data-testid="tasks-view-text">Text</button></div>` : ""
+  return `<div class="th"><h2>Tasks</h2>${view}<button class="btn" data-act="addtask">${ic("plus", 18)} New task</button></div>
 <div class="seg full" role="group" aria-label="Show tasks" data-testid="filter">${seg}</div>${tagChips(s.tags, ui.tag)}
 <div class="list" data-testid="task-list">${rows || '<p class="empty">Nothing here.</p>'}</div>
 <p class="hint">${ic("grip", 14)} Drag the grip to reorder a row or to move it into a group. Tap a row to edit it.</p>`

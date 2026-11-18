@@ -1517,3 +1517,30 @@ body { font-size: calc(.9375rem * var(--text-scale)); }
   .row-actions .pen:hover { color: var(--ac); background: var(--sf2); }
   .tabs button:focus-visible, .main-list button:focus-visible, .main-list .chv:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
 }
+
+/* ---- Text view of the Tasks tab, Mac only (Q-A 17.8) ---- */
+.text-view [hidden] { display: none !important; }
+.text-bar { display: flex; align-items: center; gap: .5rem; margin: .5rem 0; }
+.text-state { flex: 1; font-size: calc(.8125rem * var(--text-scale)); font-weight: 700; color: var(--mu); }
+.text-state[data-state="dirty"] { color: var(--ac); }
+.text-state[data-state="error"] { color: var(--neg); }
+.text-bar .btn kbd { margin-left: .375rem; font: inherit; font-size: .75em; opacity: .75; }
+.text-bar .btn:disabled { opacity: .45; cursor: default; }
+.text-notice { margin: .25rem 0 .5rem; padding: .5rem .75rem; border: 1px solid #c99400; border-radius: .5rem; background: color-mix(in srgb, #c99400 16%, var(--sf)); font-size: calc(.8125rem * var(--text-scale)); font-weight: 650; }
+.text-frame { display: flex; height: clamp(14rem, calc(100dvh - 20rem), 60rem); border: 1px solid var(--ln); border-radius: .625rem; background: var(--sf); overflow: hidden; }
+.text-frame:focus-within { outline: 2px solid var(--ac); outline-offset: -1px; }
+.text-gutter, .text-area { margin: 0; padding-block: .75rem; font: 500 calc(.875rem * var(--text-scale)) / 1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.text-gutter { flex: none; min-width: 3rem; padding: .75rem .5rem 1.75rem; text-align: right; color: var(--mu); background: var(--sf2); border-right: 1px solid var(--ln); overflow: hidden; user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
+.text-gutter span { display: block; }
+.text-gutter span.err { color: #fff; background: var(--neg); border-radius: .25rem; font-weight: 800; }
+.text-area { flex: 1; min-width: 0; padding-inline: .75rem; border: 0; outline: none; resize: none; background: transparent; color: var(--tx); white-space: pre; overflow: auto; tab-size: 2; }
+.text-errors { display: grid; gap: .25rem; margin: .5rem 0 0; padding: 0; list-style: none; }
+.text-errors:empty { display: none; }
+.text-errors li { color: var(--neg); font-size: calc(.8125rem * var(--text-scale)); font-weight: 650; }
+.text-summary { margin-top: .5rem; padding: .75rem; border: 2px solid var(--ac); border-radius: .625rem; background: var(--sf); }
+.text-summary h3 { margin: 0 0 .5rem; font-size: calc(1rem * var(--text-scale)); }
+.text-summary ul { display: grid; gap: .25rem; margin: 0 0 .5rem; padding-left: 1.125rem; font-size: calc(.875rem * var(--text-scale)); }
+.text-summary li span { color: var(--mu); }
+.text-summary p { margin: 0 0 .5rem; font-size: calc(.8125rem * var(--text-scale)); }
+.text-summary-buttons { display: flex; justify-content: flex-end; gap: .5rem; }
+.text-help { flex-wrap: wrap; line-height: 1.5; }

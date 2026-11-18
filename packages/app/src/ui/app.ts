@@ -22,6 +22,7 @@ import { rowMenu, wireRowMenu } from "./row-menu"
 import type { SyncView } from "../sync/room-link"
 import { SettingsWindow, syncRow } from "./settings-window"
 import { tasksTab } from "./tasks-tab"
+import { TextEditor } from "./text-editor"
 import { statsTab } from "./stats-tab"
 import { calendarTab } from "./calendar-tab"
 import { dayTab } from "./day-tab"
@@ -49,6 +50,7 @@ export class App {
     tab: "main",
     tag: "all",
     filter: "active",
+    tasksView: "list",
     editId: null,
     menu: null,
     closed: loadClosedGroups(),
@@ -69,6 +71,7 @@ export class App {
   private readonly pendingDialog = document.createElement("dialog")
   private pendingOpen = loadPendingOpen()
   private readonly panels: Panels
+  private readonly text: TextEditor
   // While a finger drags, the sheet keeps its old rows so the touched row stays in the page.
   private dragging = false
   private readonly planDrag: { takeSuppress: () => boolean }
@@ -102,6 +105,7 @@ export class App {
     root.append(this.pendingDialog)
     this.pendingDialog.addEventListener("cancel", (e) => { e.preventDefault(); this.closePending() })
     this.panels = new Panels(root, this.tabs, () => matchMedia(DESKTOP_LAYOUT).matches)
+    this.text = new TextEditor(store, (message) => this.refresh(message, true))
     // A drag shows Day, so the targets are on screen. A drag that ends without a plan puts the screen back.
     let before: { tab: TabName; day: number; sheet: boolean } | null = null
     this.planDrag = wirePlanDrag(root, () => {
@@ -209,7 +213,14 @@ export class App {
       const m = mainTab(v)
       this.view.innerHTML = m.html
       pct = m.pct
-    } else if (this.ui.tab === "tasks") this.view.innerHTML = tasksTab(v)
+    } else if (this.ui.tab === "tasks") {
+      const desktopLayout = matchMedia(DESKTOP_LAYOUT).matches
+      if (desktopLayout && this.ui.tasksView === "text") {
+        // The editor element stays in place, so a redraw keeps the caret and the unsaved text.
+        this.text.sync(v)
+        if (this.view.firstElementChild !== this.text.root || this.view.childElementCount !== 1) this.view.replaceChildren(this.text.root)
+      } else this.view.innerHTML = tasksTab(v, desktopLayout)
+    }
     else if (this.ui.tab === "stats") this.view.innerHTML = statsTab(v, logEntries(this.store.doc), Date.now())
     else if (this.ui.tab === "calendar") this.view.innerHTML = calendarTab(v, logEntries(this.store.doc))
     else if (this.ui.tab === "day") this.view.innerHTML = dayTab(v, logEntries(this.store.doc), this.dayEntry)
@@ -490,6 +501,11 @@ export class App {
     const id = a.dataset["id"] ?? a.closest<HTMLElement>("[data-id]")?.dataset["id"] ?? ""
     const edit = this.ui.editId ? this.store.task(this.ui.editId) : undefined
     switch (act) {
+      case "tasks-view":
+        this.ui.tasksView = v === "text" ? "text" : "list"
+        this.render()
+        if (this.ui.tasksView === "text") this.text.focus()
+        return
       case "pending-toggle":
         if (matchMedia(DESKTOP_LAYOUT).matches) { this.pendingOpen = !this.pendingOpen; savePendingOpen(this.pendingOpen); this.render() }
         else { this.render(); this.pendingDialog.showModal(); a.setAttribute("aria-expanded", "true"); this.pendingDialog.querySelector<HTMLElement>("button")?.focus() }
@@ -842,6 +858,12 @@ export class App {
 
   private onKey(e: KeyboardEvent): void {
     const target = e.target as Element
+    // Cmd+S saves the Text view, also while its textarea has the focus (Q-A 17.8).
+    if (e.metaKey && !e.altKey && !e.shiftKey && !e.ctrlKey && e.key.toLowerCase() === "s" && this.ui.tab === "tasks" && this.ui.tasksView === "text" && matchMedia(DESKTOP_LAYOUT).matches && !document.querySelector("dialog[open]")) {
+      e.preventDefault()
+      this.text.requestSave()
+      return
+    }
     const editing = Boolean(target.closest?.("input,select,textarea,[contenteditable]"))
     if (e.metaKey && !e.altKey && !e.shiftKey && !e.ctrlKey && /^[1-5]$/.test(e.key) && !editing && !document.querySelector('dialog[open],.sheet') && matchMedia(DESKTOP_LAYOUT).matches) {
       e.preventDefault()

@@ -6,6 +6,7 @@ import { applySide, History, type Change, type Step } from "./history"
 import { COLORS } from "./palette"
 import { pendingChoices, planLabel, planTime, validTarget } from "./plans"
 import { dateKey } from "./stats"
+import type { TreePlan } from "./task-text"
 import { advance, currentTimer, focusMinutes, MINUTE, newTimer, nextPhase, phaseKey, timeLeft } from "./focus"
 import type { FocusBlock, LogKind, MapName, Plan, PlanTarget, Round, Settings, Tap, Task, TaskState, Timer } from "./types"
 
@@ -224,6 +225,17 @@ export class Store {
     const order = s.tasks.filter((t) => t.parentId === parentId).reduce((m, t) => Math.max(m, t.order + 1), 0)
     const parent = parentId ? this.task(parentId)?.name : "top level"
     this.commit("move", `${task.name} to ${parent ?? "top level"}`, (w) => w.set("tasks", id, { ...task, parentId, order }))
+    return true
+  }
+
+  // The Save of the Text view (Q-A 17.8): every added, changed, moved and archived task is one Undo step
+  // and one log row. Points stay, because an archived task keeps its taps (Q-A 2.4).
+  applyTree(plan: TreePlan): boolean {
+    if (plan.empty) return false
+    this.commit("edit", `Text edit: ${plan.label || "tags"}`, (w) => {
+      for (const [tag, color] of Object.entries(plan.tagColors)) w.set("tags", tag, color)
+      for (const task of plan.writes) w.set("tasks", task.id, task)
+    })
     return true
   }
 
