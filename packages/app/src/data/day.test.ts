@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { addDays, dayStart } from "./derive"
-import { CARD_REM, dayHours, entryTask, taskChoices, timelineItems, timelinePosition, type DayEntry } from "./day"
+import { clampHour, dayHours, entryTask, fitHourRem, hourRemFor, HOUR_RANGE, NODE_REM, NOW_REM, parseDayView, RULER_PAD_REM, taskChoices, timelineItems, timelinePosition, type DayEntry } from "./day"
+import { minuteAtOffset } from "./pending"
 import type { Tap, Task } from "./types"
 
 const NOW = new Date(2026, 10, 15, 14, 30).getTime()
@@ -54,7 +55,7 @@ describe("Day hourly placement", () => {
     const items = timelineItems(start, taps, NOW)
     expect(items.map((i) => i.id)).toEqual(["a", "b", "now"])
     expect(items[0]!.anchor).toBeCloseTo((8 + 1 / 60 + 10 / 3600) * 6)
-    expect(items[1]!.top).toBeGreaterThanOrEqual(items[0]!.top + CARD_REM)
+    expect(items[1]!.top).toBeGreaterThanOrEqual(items[0]!.top + NODE_REM)
     expect(timelinePosition(start, time + 6 * 3_600_000) - timelinePosition(start, time)).toBe(36)
     expect(taps).toEqual(before)
     expect(dayHours(start)).toHaveLength(25)
@@ -65,7 +66,7 @@ describe("Day hourly placement", () => {
     const taps = Array.from({ length: 500 }, (_, i) => tap(String(i).padStart(3, "0"), end - 1000 + i))
     const items = timelineItems(NOW, [...taps].reverse(), end)
     expect(items).toHaveLength(500)
-    for (let i = 1; i < items.length; i++) expect(items[i]!.top).toBeGreaterThanOrEqual(items[i - 1]!.top + CARD_REM)
+    for (let i = 1; i < items.length; i++) expect(items[i]!.top).toBeGreaterThanOrEqual(items[i - 1]!.top + NODE_REM)
     expect(new Set(items.map((i) => i.anchor)).size).toBe(500)
     expect(items.at(-1)!.top).toBeGreaterThan(144)
   })
@@ -94,5 +95,61 @@ describe("Day hourly placement", () => {
     expect(timelinePosition(fall, second) - timelinePosition(fall, first)).toBe(6)
     expect(timelineItems(fall, [tap("first", first), tap("second", second)], fall - 1).map((i) => i.id)).toEqual(["first", "second"])
     expect(dayHours(new Date(2026, 11, 31).getTime()).at(-1)).toBe(new Date(2027, 0, 1).getTime())
+  })
+})
+
+describe("Daily hour height (Q-A 20.7)", () => {
+  const start = dayStart(NOW)
+  it("gives Fit day an hour height that fills the box and leaves the ruler padding", () => {
+    const rem = 16
+    for (const boxRem of [28, 40, 60, 90]) {
+      const hour = fitHourRem(boxRem * rem, rem)
+      expect(hour * 24 + RULER_PAD_REM).toBeLessThanOrEqual(boxRem)
+      expect(hour * 24 + RULER_PAD_REM).toBeGreaterThan(boxRem - 24 * 0.01 - 0.001)
+    }
+  })
+  it("never gives an hour under 1 rem and gives 0 for an unknown box", () => {
+    expect(fitHourRem(10, 16)).toBe(1)
+    expect(fitHourRem(0, 16)).toBe(0)
+    expect(fitHourRem(300, 0)).toBe(0)
+    expect(fitHourRem(NaN, 16)).toBe(0)
+  })
+  it("uses the spacing when Fit day is off or not measured yet", () => {
+    expect(hourRemFor({ fit: false, hour: 4 }, 2.5)).toBe(4)
+    expect(hourRemFor({ fit: true, hour: 4 }, 2.5)).toBe(2.5)
+    expect(hourRemFor({ fit: true, hour: 4 }, 0)).toBe(4)
+  })
+  it("reads a saved view with bad values as the defaults and clamps the spacing", () => {
+    expect(parseDayView(null)).toEqual({ fit: false, hour: 6 })
+    expect(parseDayView("x")).toEqual({ fit: false, hour: 6 })
+    expect(parseDayView({ fit: "yes", hour: "big" })).toEqual({ fit: false, hour: 6 })
+    expect(parseDayView({ fit: true, hour: 1 })).toEqual({ fit: true, hour: HOUR_RANGE.min })
+    expect(parseDayView({ fit: true, hour: 99 })).toEqual({ fit: true, hour: HOUR_RANGE.max })
+    expect(parseDayView({ fit: true, hour: NaN })).toEqual({ fit: true, hour: 6 })
+    expect(clampHour(Infinity)).toBe(6)
+  })
+  it("scales positions and node stacking with the hour height", () => {
+    const time = new Date(2026, 10, 15, 9, 30).getTime()
+    for (const hour of [2, 3.37, 6, 10]) {
+      expect(timelinePosition(start, time, hour)).toBeCloseTo(9.5 * hour)
+      const items = timelineItems(start, [tap("a", time), tap("b", time + 1000)], NOW, hour)
+      expect(items[0]!.anchor).toBeCloseTo(9.5 * hour)
+      expect(items[0]!.height).toBe(NODE_REM)
+      expect(items[1]!.top).toBeGreaterThanOrEqual(items[0]!.top + NODE_REM)
+      expect(items.at(-1)!.height).toBe(NOW_REM)
+    }
+  })
+  it("finds the minute under a point at every hour height, snapped to 15 minutes", () => {
+    const rem = 16
+    for (const hour of [2, 3.37, 6, 10]) {
+      const at = (hours: number): number => minuteAtOffset(start, hours * hour * rem, rem, hour)
+      expect(at(9)).toBe(9 * 60)
+      expect(at(9.25)).toBe(9 * 60 + 15)
+      expect(at(9.3)).toBe(9 * 60 + 15)
+      expect(at(9.4)).toBe(9 * 60 + 30)
+      expect(at(0)).toBe(0)
+      expect(at(-1)).toBe(0)
+      expect(at(23.99)).toBe(1425)
+    }
   })
 })

@@ -68,3 +68,9 @@ export function dropCheck(s: Snapshot, date: string, minute: number, now: number
   if (round && time < round.start) return { ok: false, reason: "Before this round started" }
   return { ok: true, time }
 }
+
+// The snapped minute of the day under a point of the ruler. offsetPx counts from the top of the 24 hours.
+export function minuteAtOffset(day: number, offsetPx: number, remPx: number, hourRem: number): number {
+  const time = new Date(dayStart(day) + Math.max(0, offsetPx) / remPx / hourRem * 3_600_000)
+  return snapMinute(time.getHours() * 60 + time.getMinutes())
+}

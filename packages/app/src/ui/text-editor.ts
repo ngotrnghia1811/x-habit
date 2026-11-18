@@ -1,5 +1,6 @@
 import type { Store } from "../data/actions"
 import { snapshot, randomId } from "../data/doc"
+import { highlightHtml } from "../data/task-highlight"
 import { HIDDEN_MARK, ICON_EMOJI, INDENT, parseText, planTree, printTree, reconcileIds, type TreePlan } from "../data/task-text"
 import type { Task } from "../data/types"
 import { esc } from "./icons"
@@ -11,10 +12,11 @@ import type { ViewData } from "./view-state"
 const SKELETON = `<div class="th"><h2>Tasks</h2><div class="seg" role="group" aria-label="Tasks view"><button data-act="tasks-view" data-v="list" aria-pressed="false" data-testid="tasks-view-list">List</button><button data-act="tasks-view" data-v="text" aria-pressed="true">Text</button></div></div>
 <div class="text-bar"><span class="text-state" data-testid="text-state" role="status"></span><button class="btn ghost" data-act="text-revert" data-testid="text-revert">Revert</button><button class="btn" data-act="text-save" data-testid="text-save" title="Save (Cmd+S)">Save <kbd>⌘S</kbd></button></div>
 <p class="text-notice" data-testid="text-notice" role="status" hidden>The task tree changed on another device. Your edits stay. Revert loads the new tree. Save applies only the lines that you changed.</p>
-<div class="text-frame"><div class="text-gutter" data-testid="text-gutter" aria-hidden="true"></div><textarea class="text-area" data-testid="text-area" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" aria-label="Task tree as text"></textarea></div>
+<div class="text-frame"><div class="text-gutter" data-testid="text-gutter" aria-hidden="true"></div><div class="text-code"><div class="text-hl" aria-hidden="true"><div class="text-hl-in" data-testid="text-hl"></div></div><textarea class="text-area" data-testid="text-area" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" aria-label="Task tree as text"></textarea></div></div>
 <ul class="text-errors" data-testid="text-errors" aria-live="polite"></ul>
 <div class="text-summary" data-testid="text-summary" role="alertdialog" aria-label="Save summary" hidden></div>
-<p class="hint text-help">Two spaces make a child. +20 or -40 is the value. goal 600, #tag, ${HIDDEN_MARK}. The first emoji is the icon: ${Object.values(ICON_EMOJI).join(" ")} Tab indents, Shift+Tab outdents, Esc leaves the field.</p>`
+<p class="hint text-help">Two spaces make a child. <b class="hl-pos">+20</b> or <b class="hl-neg">-40</b> is the value. <b class="hl-tag">#tag</b> <b class="hl-goal">goal 600</b> <b class="hl-hidden">${HIDDEN_MARK}</b> The first emoji is the icon. Tab indents. <button type="button" class="link" data-act="text-icons" data-testid="text-icons-toggle" aria-expanded="false">Show icons</button></p>
+<p class="hint text-icons" data-testid="text-icons" hidden>${Object.values(ICON_EMOJI).join(" ")}</p>`
 
 const q = <T extends Element>(root: Element, selector: string): T => root.querySelector(selector) as T
 
@@ -22,6 +24,7 @@ export class TextEditor {
   readonly root = document.createElement("section")
   private readonly area: HTMLTextAreaElement
   private readonly gutter: HTMLElement
+  private readonly layer: HTMLElement
   private base: Task[] = []
   private baseText = ""
   private loaded = false
@@ -36,15 +39,23 @@ export class TextEditor {
     this.root.innerHTML = SKELETON
     this.area = q(this.root, ".text-area")
     this.gutter = q(this.root, ".text-gutter")
+    this.layer = q(this.root, ".text-hl-in")
     this.area.addEventListener("input", () => this.onInput())
     this.area.addEventListener("keydown", (e) => this.onKey(e))
-    this.area.addEventListener("scroll", () => { this.gutter.scrollTop = this.area.scrollTop })
+    this.area.addEventListener("scroll", () => this.follow())
     this.root.addEventListener("click", (e) => {
       const act = (e.target as Element).closest<HTMLElement>("[data-act]")?.dataset["act"]
       if (act === "text-save") this.requestSave()
       else if (act === "text-revert") this.revert()
       else if (act === "text-back") { this.plan = null; this.update(); this.area.focus() }
       else if (act === "text-confirm") this.confirm()
+      else if (act === "text-icons") {
+        const list = q<HTMLElement>(this.root, ".text-icons")
+        list.hidden = !list.hidden
+        const button = q<HTMLElement>(this.root, '[data-act="text-icons"]')
+        button.setAttribute("aria-expanded", String(!list.hidden))
+        button.textContent = list.hidden ? "Show icons" : "Hide icons"
+      }
     })
   }
 
@@ -89,6 +100,12 @@ export class TextEditor {
     this.update()
   }
 
+  // The gutter and the color layer move with the textarea.
+  private follow(): void {
+    this.gutter.scrollTop = this.area.scrollTop
+    this.layer.style.transform = `translate(${-this.area.scrollLeft}px, ${-this.area.scrollTop}px)`
+  }
+
   private compute(): TreePlan {
     const s = snapshot(this.store.doc)
     return planTree({ rows: parseText(this.area.value).rows, lines: this.lines, ids: this.ids, base: this.base, current: s.tasks, tags: s.tags, now: Date.now(), newId: randomId })
@@ -124,7 +141,8 @@ export class TextEditor {
     const { errors } = parseText(this.area.value)
     const bad = new Set(errors.map((e) => e.line))
     this.gutter.innerHTML = this.lines.map((_, i) => `<span${bad.has(i + 1) ? ' class="err"' : ""}>${i + 1}</span>`).join("")
-    this.gutter.scrollTop = this.area.scrollTop
+    this.layer.innerHTML = highlightHtml(this.area.value)
+    this.follow()
     q<HTMLElement>(this.root, ".text-errors").innerHTML = errors.map((e) => `<li data-line="${e.line}"><b>Line ${e.line}</b> ${esc(e.message)}</li>`).join("")
     const state = q<HTMLElement>(this.root, ".text-state")
     state.textContent = errors.length ? `${errors.length} ${errors.length === 1 ? "problem" : "problems"}. Fix them to save.` : this.dirty ? "Unsaved changes" : "Saved"

@@ -10,7 +10,11 @@ export const EDGE_STEP = 16
 
 export interface FloatBox { x: number; y: number; w: number; h: number }
 export interface Win { w: number; h: number }
-export interface PanelPrefs { side: number | null; pending: number | null; float: boolean; box: FloatBox | null }
+export interface Spot { x: number; y: number }
+// collapsed: the sidebar is a thin icon bar. square: where the folded Pending square sits (Q-A 20.7).
+export interface PanelPrefs { side: number | null; pending: number | null; float: boolean; box: FloatBox | null; collapsed: boolean; square: Spot | null }
+export const COLLAPSED_PX = 52
+export const SQUARE_PX = 52
 
 const KEY = "x-habit.panels"
 
@@ -36,9 +40,22 @@ export function fitFloat(box: FloatBox | null, win: Win): FloatBox {
   return { w, h, x: Math.min(Math.max(0, Math.round(base.x)), Math.max(0, win.w - w)), y: Math.min(Math.max(0, Math.round(base.y)), Math.max(0, win.h - h)) }
 }
 
+export function parseSpot(value: unknown): Spot | null {
+  if (!value || typeof value !== "object") return null
+  const v = value as Record<string, unknown>
+  const [x, y] = [v["x"], v["y"]]
+  return typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null
+}
+
+// Keep the whole square inside the window. No saved spot gives the bottom right corner.
+export function fitSquare(spot: Spot | null, win: Win): Spot {
+  const base = spot ?? { x: win.w - SQUARE_PX - 16, y: win.h - SQUARE_PX - 16 }
+  return { x: Math.min(Math.max(0, Math.round(base.x)), Math.max(0, win.w - SQUARE_PX)), y: Math.min(Math.max(0, Math.round(base.y)), Math.max(0, win.h - SQUARE_PX)) }
+}
+
 export function parsePanelPrefs(value: unknown): PanelPrefs {
   const v = value && typeof value === "object" ? value as Record<string, unknown> : {}
-  return { side: clampWidth(v["side"], SIDE_RANGE), pending: clampWidth(v["pending"], PENDING_RANGE), float: v["float"] === true, box: parseBox(v["box"]) }
+  return { side: clampWidth(v["side"], SIDE_RANGE), pending: clampWidth(v["pending"], PENDING_RANGE), float: v["float"] === true, box: parseBox(v["box"]), collapsed: v["collapsed"] === true, square: parseSpot(v["square"]) }
 }
 
 export const loadPanelPrefs = (): PanelPrefs => parsePanelPrefs(readJson(KEY))

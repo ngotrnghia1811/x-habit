@@ -1,8 +1,10 @@
-import { clampWidth, EDGE_STEP, fitFloat, FLOAT_MIN, loadPanelPrefs, PENDING_RANGE, savePanelPrefs, SIDE_RANGE, type FloatBox } from "../data/panels"
+import { clampWidth, EDGE_STEP, fitFloat, fitSquare, FLOAT_MIN, loadPanelPrefs, PENDING_RANGE, savePanelPrefs, SIDE_RANGE, type FloatBox } from "../data/panels"
 
 // The Mac panels (Q-A 17.6): the sidebar and the docked pending panel resize at an edge.
 // The pending panel can float: move it by the title, resize it at the corner.
+// The sidebar can fold into an icon bar. Pending can fold into a small square that you can move (Q-A 20.7).
 // Sizes live in localStorage of this device. Drags change CSS directly, with no redraw.
+const SQUARE_DRAG_PX = 4
 
 type Edge = "side" | "pending"
 const RANGE = { side: SIDE_RANGE, pending: PENDING_RANGE }
@@ -13,6 +15,9 @@ export class Panels {
   readonly float = document.createElement("aside")
   readonly body = document.createElement("div")
   readonly sideEdge = document.createElement("div")
+  // The folded Pending square. The app fills it and shows it. A click on it opens Pending again.
+  readonly square = document.createElement("button")
+  private suppress = false
 
   constructor(private readonly root: HTMLElement, tabs: HTMLElement, private readonly desktop: () => boolean) {
     this.sideEdge.className = "edge edge-side"
@@ -29,6 +34,11 @@ export class Panels {
     corner.title = "Resize"
     this.float.append(this.body, corner)
     root.append(this.float)
+    this.square.type = "button"
+    this.square.className = "pending-square"
+    this.square.setAttribute("data-testid", "pending-square")
+    this.square.hidden = true
+    root.append(this.square)
     root.addEventListener("pointerdown", (e) => this.onPointerDown(e))
     root.addEventListener("dblclick", (e) => this.onDouble(e))
     root.addEventListener("keydown", (e) => this.onKey(e))
@@ -37,6 +47,16 @@ export class Panels {
   }
 
   get floating(): boolean { return this.prefs.float && this.desktop() }
+  get collapsed(): boolean { return this.prefs.collapsed && this.desktop() }
+
+  setCollapsed(on: boolean): void {
+    this.prefs = { ...this.prefs, collapsed: on }
+    savePanelPrefs(this.prefs)
+    this.apply()
+  }
+
+  // True once after a drag of the square, so that the click which ends the drag does nothing.
+  takeSuppress(): boolean { const value = this.suppress; this.suppress = false; return value }
 
   setFloat(on: boolean): void {
     this.prefs = { ...this.prefs, float: on }
@@ -59,6 +79,9 @@ export class Panels {
     }
     const box = fitFloat(this.prefs.box, this.win())
     Object.assign(this.float.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` })
+    const spot = fitSquare(this.prefs.square, this.win())
+    Object.assign(this.square.style, { left: `${spot.x}px`, top: `${spot.y}px` })
+    this.root.classList.toggle("side-collapsed", this.collapsed)
   }
 
   private win(): { w: number; h: number } { return { w: innerWidth, h: innerHeight } }
@@ -104,6 +127,7 @@ export class Panels {
   }
 
   private onPointerDown(e: PointerEvent): void {
+    this.suppress = false
     if (e.button !== 0 || !this.desktop()) return
     const from = e.target as Element
     const edge = from.closest<HTMLElement>("[data-edge]")?.dataset["edge"] as Edge | undefined
@@ -114,6 +138,18 @@ export class Panels {
       const handle = from.closest<HTMLElement>("[data-edge]")!
       handle.classList.add("dragging")
       this.track(e, (dx) => this.setWidth(edge, start + sign * dx, false), () => { handle.classList.remove("dragging"); savePanelPrefs(this.prefs) })
+      return
+    }
+    const square = from.closest<HTMLElement>(".pending-square")
+    if (square) {
+      const start = fitSquare(this.prefs.square, this.win())
+      let moved = false
+      this.track(e, (dx, dy) => {
+        if (!moved && Math.hypot(dx, dy) < SQUARE_DRAG_PX) return
+        moved = true
+        this.prefs = { ...this.prefs, square: fitSquare({ x: start.x + dx, y: start.y + dy }, this.win()) }
+        this.apply()
+      }, () => { if (moved) { this.suppress = true; savePanelPrefs(this.prefs) } })
       return
     }
     const resize = from.closest("[data-float=resize]")

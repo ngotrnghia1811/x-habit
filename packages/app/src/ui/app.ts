@@ -3,10 +3,10 @@ import { derive, type Derived } from "../data/derive"
 import { logEntries, snapshot } from "../data/doc"
 import { addDays, dayStart } from "../data/derive"
 import { moveMonth, type ChartRange } from "../data/stats"
-import { entryTask, taskChoices, timelinePosition, type DayEntry } from "../data/day"
+import { clampHour, entryTask, fitHourRem, hourRemFor, loadDayView, RULER_PAD_REM, saveDayView, taskChoices, timelinePosition, type DayEntry } from "../data/day"
 import { fmt, signed } from "../data/format"
 import { saveClosedGroups, loadClosedGroups, loadPendingFolds, loadPendingOpen, savePendingFolds, savePendingOpen } from "../data/prefs"
-import { dropCheck } from "../data/pending"
+import { dropCheck, leftCount } from "../data/pending"
 import type { TaskState, Timer } from "../data/types"
 import { focusMinutes, phaseLength, POMODORO_RANGE, type PomodoroNumber } from "../data/focus"
 import { beep, taskPath, updateStrip, wakeAudio } from "./focus-strip"
@@ -79,6 +79,10 @@ export class App {
   // The folded groups of Pending (Q-A 21.4) and the text of the one-off field. Both survive a redraw.
   private readonly folds = loadPendingFolds()
   private oneOffDraft = ""
+  // Daily: Fit day and the hour spacing are per device (Q-A 20.7). fitRem is the last hour height that Fit day measured.
+  private dayView = loadDayView()
+  private fitRem = 0
+  private resizeTimer: ReturnType<typeof setTimeout> | undefined
   private d!: Derived
   private lastScale: number | null = null
   private pointerDown = false
@@ -186,6 +190,11 @@ export class App {
     })
     this.refresh()
     matchMedia(DESKTOP_LAYOUT).addEventListener("change", () => { this.pendingDialog.close(); this.render() })
+    // A new window size gives Fit day a new box height.
+    addEventListener("resize", () => {
+      clearTimeout(this.resizeTimer)
+      this.resizeTimer = setTimeout(() => { if (this.ui.tab === "day") this.render() }, 120)
+    })
     // A clock refresh preserves the timeline position and the input caret.
     window.setInterval(() => this.tickDay(), 15_000)
     // The Pomodoro tick changes only the strip, unless a phase ends.
@@ -222,7 +231,8 @@ export class App {
     const typing = document.activeElement instanceof HTMLInputElement && document.activeElement.dataset["f"] === "oneoff" ? document.activeElement : null
     const typingCaret = typing?.selectionStart ?? 0
     if (this.dayEntry && (this.dayEntry.day !== dayStart(Date.now()) || this.ui.tab !== "day" || dayStart(this.ui.calendarDay) !== this.dayEntry.day)) this.dayEntry = null
-    this.tabs.innerHTML = `<div class="sidebar-brand" aria-hidden="true">${ic("spark", 22)} x-habit</div>` + TABS.map(
+    const collapsed = this.panels.collapsed
+    this.tabs.innerHTML = `<div class="sidebar-head"><span class="sidebar-brand" aria-hidden="true">${ic("spark", 22)} x-habit</span><button class="ib side-toggle" data-act="side-toggle" data-testid="side-toggle" aria-expanded="${!collapsed}" aria-label="${collapsed ? "Expand sidebar" : "Collapse sidebar"}" title="${collapsed ? "Expand sidebar" : "Collapse sidebar"} (Cmd+\\)">${ic("chev", 18)}</button></div>` + TABS.map(
       ([k, icon, label], index) =>
         `<button class="tab nav-${k}" data-act="tab" data-v="${k}" data-testid="tab-${k}" title="${label} (Cmd+${index + 1})" ${this.ui.tab === k ? 'aria-current="page"' : ""}><span class="nav-icon">${ic(icon, 22)}</span><span>${label}</span><kbd class="nav-key" aria-hidden="true">⌘${index + 1}</kbd></button>`,
     ).join("") + `<button class="ib desktop-settings" data-act="settings" aria-label="Settings" title="Settings (Cmd+,)"><span class="nav-icon">${ic("cog")}</span><span class="sidebar-label">Settings</span><kbd class="nav-key" aria-hidden="true">⌘,</kbd></button>`
@@ -242,17 +252,30 @@ export class App {
     }
     else if (this.ui.tab === "stats") this.view.innerHTML = statsTab(v, logEntries(this.store.doc), Date.now())
     else if (this.ui.tab === "calendar") this.view.innerHTML = calendarTab(v, logEntries(this.store.doc))
-    else if (this.ui.tab === "day") this.view.innerHTML = dayTab(v, logEntries(this.store.doc), this.dayEntry)
+    else if (this.ui.tab === "day") this.view.innerHTML = dayTab(v, logEntries(this.store.doc), this.dayEntry, Date.now(), this.dayView, hourRemFor(this.dayView, this.fitRem))
     const withPending = this.ui.tab === "main" || this.ui.tab === "day"
     const desktop = matchMedia(DESKTOP_LAYOUT).matches
     const floating = this.panels.floating
     const docked = desktop && this.pendingOpen && !floating
     if (withPending) {
       const content = this.view.innerHTML
-      this.view.innerHTML = `<div class="pending-toolbar"><button class="btn ghost" data-act="pending-toggle" aria-expanded="${desktop ? this.pendingOpen : this.pendingDialog.open}" aria-controls="${floating ? "pending-float" : "pending-panel"}">${ic("tasks", 18)} Pending tasks</button></div><div class="planning-workspace"><div class="planning-content">${content}</div>${docked ? this.panels.pendingEdge() : ""}<aside id="pending-panel" class="pending-panel${docked ? " is-open" : ""}" aria-label="Pending tasks">${docked ? pendingPanel(v, Date.now(), "docked", this.folds, this.oneOffDraft) : ""}</aside></div>`
+      // WHY no toolbar on the Mac: a folded Pending is the floating square, so there is one opener (Q-A 20.7).
+      const toolbar = desktop ? "" : `<div class="pending-toolbar"><button class="btn ghost" data-act="pending-toggle" aria-expanded="${this.pendingDialog.open}" aria-controls="pending-panel">${ic("tasks", 18)} Pending tasks</button></div>`
+      this.view.innerHTML = `${toolbar}<div class="planning-workspace"><div class="planning-content">${content}</div>${docked ? this.panels.pendingEdge() : ""}<aside id="pending-panel" class="pending-panel${docked ? " is-open" : ""}" aria-label="Pending tasks">${docked ? pendingPanel(v, Date.now(), "docked", this.folds, this.oneOffDraft) : ""}</aside></div>`
     } else this.pendingDialog.close()
     // The floating panel lives outside the view, so it stays over every tab.
     const showFloat = desktop && floating && this.pendingOpen
+    const left = leftCount(v.s, Date.now())
+    const square = this.panels.square
+    const showSquare = desktop && !this.pendingOpen && (withPending || floating)
+    square.hidden = !showSquare
+    if (showSquare) {
+      square.dataset["act"] = "pending-toggle"
+      square.setAttribute("aria-expanded", "false")
+      square.setAttribute("aria-label", `Open pending tasks, ${left} left`)
+      square.title = `Pending tasks, ${left} left. Click to open. Drag to move.`
+      square.innerHTML = `${ic("tasks", 22)}<b class="pending-badge" data-testid="pending-badge">${left}</b>`
+    } else delete square.dataset["act"]
     this.panels.float.hidden = !showFloat
     this.panels.body.innerHTML = showFloat ? pendingPanel(v, Date.now(), "float", this.folds, this.oneOffDraft) : ""
     const floatGroups = this.panels.body.querySelector(".pending-groups")
@@ -272,6 +295,7 @@ export class App {
       next?.setSelectionRange(typingCaret, typingCaret)
     }
     this.view.scrollTop = scroll
+    if (this.sizeDay()) return
     const timeline = this.view.querySelector<HTMLElement>(".day-scroll")
     if (timeline) {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
@@ -401,11 +425,31 @@ export class App {
     if (changed || this.ui.tab === "day") this.render()
   }
 
+  // The Daily box takes the free height of the view. Fit day sets the hour height from that box,
+  // so all 24 hours show without a scroll. Returns true when it redrew with a new hour height.
+  private sizeDay(): boolean {
+    const box = this.view.querySelector<HTMLElement>(".day-scroll")
+    if (!box) return false
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+    const below = (el: Element | null, side: "paddingBottom" | "marginBottom"): number => el ? parseFloat(getComputedStyle(el)[side]) || 0 : 0
+    const top = box.getBoundingClientRect().top - this.view.getBoundingClientRect().top + this.view.scrollTop
+    const free = this.view.clientHeight - top - below(this.view, "paddingBottom") - below(box, "marginBottom") - below(box.parentElement, "paddingBottom")
+    // Fit day never needs an inner scroll: if the view is too short, the page scrolls instead.
+    const least = this.dayView.fit ? (24 + RULER_PAD_REM) * rem + 2 : 14 * rem
+    box.style.height = `${Math.ceil(Math.max(least, free))}px`
+    if (!this.dayView.fit) return false
+    const next = fitHourRem(box.clientHeight, rem)
+    if (next <= 0 || Math.abs(next - this.fitRem) < 0.005) return false
+    this.fitRem = next
+    this.render()
+    return true
+  }
+
   private centerNow(): void {
     const timeline = this.view.querySelector<HTMLElement>(".day-scroll")
     if (!timeline || dayStart(this.ui.calendarDay) !== dayStart(Date.now())) return
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
-    timeline.scrollTop = timelinePosition(this.ui.calendarDay, Date.now()) * rem - timeline.clientHeight * 0.35
+    timeline.scrollTop = timelinePosition(this.ui.calendarDay, Date.now(), hourRemFor(this.dayView, this.fitRem)) * rem - timeline.clientHeight * 0.35
   }
 
   private onDayInput(e: Event): void {
@@ -457,7 +501,8 @@ export class App {
     if (this.pendingDialog.open) this.pendingDialog.close()
     else { this.pendingOpen = false; savePendingOpen(false) }
     this.render()
-    this.view.querySelector<HTMLElement>('[data-act="pending-toggle"]')?.focus({ preventScroll: true })
+    const opener = matchMedia(DESKTOP_LAYOUT).matches ? this.panels.square : this.view.querySelector<HTMLElement>('[data-act="pending-toggle"]')
+    opener?.focus({ preventScroll: true })
   }
 
   // A drop on a Daily hour logged a normal tap at that time (Q-A 23.2). A refused drop only shows the reason.
@@ -522,7 +567,7 @@ export class App {
 
   private onClick(e: MouseEvent): void {
     const target = e.target as Element
-    if (this.tapDrag.takeSuppress() || this.menuWire.takeSuppress() || this.dragWire.takeSuppress()) {
+    if (this.tapDrag.takeSuppress() || this.panels.takeSuppress() || this.menuWire.takeSuppress() || this.dragWire.takeSuppress()) {
       e.preventDefault()
       return
     }
@@ -545,6 +590,20 @@ export class App {
         this.render()
         if (this.ui.tasksView === "text") this.text.focus()
         return
+      case "side-toggle":
+        this.panels.setCollapsed(!this.panels.collapsed)
+        this.render()
+        this.tabs.querySelector<HTMLElement>('[data-act="side-toggle"]')?.focus({ preventScroll: true })
+        return
+      case "day-fit":
+      case "day-hour": {
+        this.dayView = act === "day-fit" ? { ...this.dayView, fit: !this.dayView.fit } : { ...this.dayView, hour: clampHour(this.dayView.hour + Number(v)) }
+        saveDayView(this.dayView)
+        this.render()
+        this.centerNow()
+        this.view.querySelector<HTMLElement>(`[data-act="${act}"]${act === "day-hour" ? `[data-v="${v}"]` : ""}`)?.focus({ preventScroll: true })
+        return
+      }
       case "pending-toggle":
         if (matchMedia(DESKTOP_LAYOUT).matches) { this.pendingOpen = !this.pendingOpen; savePendingOpen(this.pendingOpen); this.render() }
         else { this.render(); this.pendingDialog.showModal(); a.setAttribute("aria-expanded", "true"); this.pendingDialog.querySelector<HTMLElement>("button")?.focus() }
@@ -921,6 +980,13 @@ export class App {
       this.render()
       this.view.scrollTop = 0
       this.tabs.querySelector<HTMLElement>(`[data-v="${this.ui.tab}"]`)?.focus({ preventScroll: true })
+      return
+    }
+    // Cmd+\ folds the Mac sidebar into an icon bar and back. It needs the same quiet as Cmd+1 to Cmd+5.
+    if (e.metaKey && !e.altKey && !e.shiftKey && !e.ctrlKey && e.key === "\\" && !editing && !document.querySelector('dialog[open],.sheet') && matchMedia(DESKTOP_LAYOUT).matches) {
+      e.preventDefault()
+      this.panels.setCollapsed(!this.panels.collapsed)
+      this.render()
       return
     }
     if (e.metaKey && e.key === "," && !e.altKey) {

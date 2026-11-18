@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { clampWidth, fitFloat, loadPanelPrefs, parseBox, parsePanelPrefs, PENDING_RANGE, savePanelPrefs, SIDE_RANGE } from "./panels"
+import { clampWidth, fitFloat, fitSquare, loadPanelPrefs, parseBox, parseSpot, parsePanelPrefs, PENDING_RANGE, savePanelPrefs, SIDE_RANGE, SQUARE_PX } from "./panels"
 
 describe("panel widths", () => {
   it("clamps the sidebar to 160 to 320 px", () => {
@@ -20,11 +20,11 @@ describe("panel widths", () => {
 
 describe("saved panel preferences", () => {
   it("falls back to the defaults for bad values", () => {
-    const empty = { side: null, pending: null, float: false, box: null }
-    for (const bad of [null, undefined, "x", 5, [], { side: "wide", pending: NaN, float: "yes", box: { x: 1 } }]) expect(parsePanelPrefs(bad)).toEqual(empty)
+    const empty = { side: null, pending: null, float: false, box: null, collapsed: false, square: null }
+    for (const bad of [null, undefined, "x", 5, [], { side: "wide", pending: NaN, float: "yes", box: { x: 1 }, collapsed: "yes", square: { x: "1", y: 2 } }]) expect(parsePanelPrefs(bad)).toEqual(empty)
   })
   it("keeps good values and clamps widths that are out of range", () => {
-    expect(parsePanelPrefs({ side: 50, pending: 900, float: true, box: { x: 10, y: 20, w: 300, h: 400 } })).toEqual({ side: 160, pending: 480, float: true, box: { x: 10, y: 20, w: 300, h: 400 } })
+    expect(parsePanelPrefs({ side: 50, pending: 900, float: true, box: { x: 10, y: 20, w: 300, h: 400 }, collapsed: true, square: { x: 7, y: 9 } })).toEqual({ side: 160, pending: 480, float: true, box: { x: 10, y: 20, w: 300, h: 400 }, collapsed: true, square: { x: 7, y: 9 } })
   })
   it("rejects a box with a missing or non-number field", () => {
     expect(parseBox({ x: 1, y: 2, w: 3 })).toBeNull()
@@ -37,9 +37,9 @@ describe("saved panel preferences", () => {
       const store = new Map<string, string>()
       vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) })
       store.set("x-habit.panels", "{not json")
-      expect(loadPanelPrefs()).toEqual({ side: null, pending: null, float: false, box: null })
-      savePanelPrefs({ side: 240, pending: 320, float: true, box: { x: 5, y: 6, w: 260, h: 300 } })
-      expect(loadPanelPrefs()).toEqual({ side: 240, pending: 320, float: true, box: { x: 5, y: 6, w: 260, h: 300 } })
+      expect(loadPanelPrefs()).toEqual({ side: null, pending: null, float: false, box: null, collapsed: false, square: null })
+      savePanelPrefs({ side: 240, pending: 320, float: true, box: { x: 5, y: 6, w: 260, h: 300 }, collapsed: true, square: { x: 30, y: 40 } })
+      expect(loadPanelPrefs()).toEqual({ side: 240, pending: 320, float: true, box: { x: 5, y: 6, w: 260, h: 300 }, collapsed: true, square: { x: 30, y: 40 } })
     })
   })
 })
@@ -67,5 +67,29 @@ describe("floating panel position", () => {
     const small = { w: 1060, h: 640 }
     const box = fitFloat({ x: 980, y: 400, w: 300, h: 400 }, small)
     expect(box).toEqual({ x: 760, y: 240, w: 300, h: 400 })
+  })
+})
+
+describe("folded Pending square", () => {
+  const win = { w: 1280, h: 800 }
+  it("rejects a spot with a missing or non-number field", () => {
+    expect(parseSpot({ x: 1 })).toBeNull()
+    expect(parseSpot({ x: "1", y: 2 })).toBeNull()
+    expect(parseSpot({ x: NaN, y: 2 })).toBeNull()
+    expect(parseSpot(null)).toBeNull()
+    expect(parseSpot({ x: 3, y: 4 })).toEqual({ x: 3, y: 4 })
+  })
+  it("starts at the bottom right corner when nothing is saved", () => {
+    const spot = fitSquare(null, win)
+    expect(spot.x + SQUARE_PX).toBeLessThanOrEqual(win.w)
+    expect(spot.y + SQUARE_PX).toBeLessThanOrEqual(win.h)
+    expect(spot.x).toBeGreaterThan(win.w / 2)
+    expect(spot.y).toBeGreaterThan(win.h / 2)
+  })
+  it("keeps the square inside the window on every side", () => {
+    expect(fitSquare({ x: 100, y: 200 }, win)).toEqual({ x: 100, y: 200 })
+    expect(fitSquare({ x: -30, y: -5 }, win)).toEqual({ x: 0, y: 0 })
+    expect(fitSquare({ x: 5000, y: 5000 }, win)).toEqual({ x: win.w - SQUARE_PX, y: win.h - SQUARE_PX })
+    expect(fitSquare({ x: 900, y: 700 }, { w: 600, h: 400 })).toEqual({ x: 600 - SQUARE_PX, y: 400 - SQUARE_PX })
   })
 })

@@ -1,5 +1,5 @@
 import { HOUR_REM } from "../data/day"
-import { minuteText, snapMinute } from "../data/pending"
+import { minuteAtOffset, minuteText } from "../data/pending"
 import { dateKey, parseDateKey } from "../data/stats"
 
 // A drop on a Daily hour logs a tap at that time (Q-A 23.2). A mouse drags the grip.
@@ -15,11 +15,13 @@ export function pressDecision(elapsedMs: number, movedPx: number): Press {
   return movedPx > MOVE_LIMIT_PX ? "scroll" : "wait"
 }
 
+// The height of one hour of this ruler, in rem. Fit day and the spacing control change it.
+const hourRemOf = (ruler: HTMLElement): number => parseFloat(ruler.dataset["hourRem"] ?? "") || HOUR_REM
+
 // The minute of the day under a point of the day ruler, snapped to 15 minutes.
 function minuteAt(date: string, ruler: HTMLElement, clientY: number): number {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
-  const time = new Date(parseDateKey(date) + Math.max(0, clientY - ruler.getBoundingClientRect().top) / rem / HOUR_REM * 3_600_000)
-  return snapMinute(time.getHours() * 60 + time.getMinutes())
+  return minuteAtOffset(parseDateKey(date), Math.max(0, clientY - ruler.getBoundingClientRect().top), rem, hourRemOf(ruler))
 }
 
 // Pointer events support both mouse and touch. Capture survives a sheet closing.
@@ -68,7 +70,7 @@ export function wireTapDrag(root: HTMLElement, { begin, check, drop, refused, fi
         label = reason ?? minuteText(minute)
         target.classList.add("tap-drop")
         if (reason) { target.classList.add("refuse"); ghost.classList.add("refuse") }
-        line.style.top = `${minute / 60 * HOUR_REM}rem`
+        line.style.top = `${minute / 60 * hourRemOf(target)}rem`
         target.append(line)
       }
       ghost.textContent = `${name} → ${label}`

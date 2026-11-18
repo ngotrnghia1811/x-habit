@@ -39,7 +39,11 @@ export function dayDetail(v: ViewData, log: readonly LogEntry[], openDay: boolea
   const day = dayStart(v.ui.calendarDay)
   const selected = dailyPoints(v.s.taps).get(day)
   const saved = savedTexts(log)
-  const taps = selected?.taps.map((tap) => `<div class="tap-detail" data-testid="calendar-tap" data-tap-id="${esc(tap.id)}"><span class="nm"><b>${esc(tapName(tap, v, saved))}</b><small><time datetime="${new Date(tap.time).toISOString()}">${clockTime(tap.time)}</time> · ${esc(tap.device)}</small></span><b class="${tap.value < 0 ? "neg" : "pos"}">${signed(tap.value)}</b></div>`).join("")
+  // One line for each tap: "Kendo - 20:40:15 - Mac +20" (Q-A 20.7).
+  const taps = selected?.taps.map((tap) => {
+    const label = tapName(tap, v, saved)
+    return `<div class="tap-detail" data-testid="calendar-tap" data-tap-id="${esc(tap.id)}" title="${esc(`${label} - ${clockTime(tap.time)} - ${tap.device} ${signed(tap.value)}`)}"><b class="nm">${esc(label)}</b><span class="td-meta"> - <time datetime="${new Date(tap.time).toISOString()}">${clockTime(tap.time)}</time> - ${esc(tap.device)}</span><b class="${tap.value < 0 ? "neg" : "pos"}">${signed(tap.value)}</b></div>`
+  }).join("")
   return `<section class="stat-panel" data-testid="calendar-detail"><div class="panel-head"><h3>${esc(fullDate(day))}</h3>${openDay ? `<button class="btn" data-act="calendar-open" data-testid="calendar-open" aria-label="Open Daily on ${esc(fullDate(day))}">${ic("clock", 18)} Open in Daily</button>` : ""}<b class="${(selected?.net ?? 0) < 0 ? "neg" : "pos"}" data-testid="calendar-net">${selected ? signed(selected.net) : "0"}</b></div>
   <p class="scope-note">${selected?.taps.length ?? 0} effective taps · All tags and rounds · Local time</p>${taps || '<p class="empty">No taps on this day.</p>'}<p class="scope-note">Undone and deleted taps do not count here. See Click log for the full history.</p></section>`
 }
