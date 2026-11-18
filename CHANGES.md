@@ -2,6 +2,35 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-18 Unit P24 Compact workspace (c6e7f03)
+
+- Fold the sidebar to a 52 px icon bar with a button or Cmd+\ (Q-A 20.7, Q-A 23.4).
+- Fold Pending to a 52 px square with the open count. Drag the square. A click opens the panel.
+- Let Daily fill the free height. Add Fit day and an hour height of 2 to 10 rem.
+- Show taps and Pending rows on one line. Show the full path on hover.
+- Color the Text view: values, tags, goals and hidden marks. Add indent guides and one help line.
+- Keep the builder details (Q-A 25.2). Fit day is off at first.
+- Main verification: unit_check P24.2 passed five scripted checks. The builder reported 168 app tests.
+  - Inspect Electron Daily with Fit day and a dropped tap in dark.
+- Install with `--restart` (Q-A 14.3).
+- Not verified: the real phone, Fit day on a clock change day, dense days at small hour heights, IME.
+
+## 2026-11-18 Unit P25 Remove plans, Daily tab, drop logs a tap (ade49be)
+
+- Remove every plan feature: the Planned group, dashed slots, bands, plan Done and Remove (Q-A 22.3, Q-A 23.1).
+  - Clear the `plans` records at load and after the first sync (Q-A 23.3). Keep old Plan log rows.
+- Rename Day to Daily.
+- A drop on an hour of today logs one normal tap at the drop time (Q-A 23.2).
+  - Refuse a drop after Now, on another date, or before the round start.
+  - Fix the report that a drop on an earlier hour did nothing. The cause was the plan rule and a short timeline.
+- Split Pending into Repeated and One-off groups that fold (Q-A 21.4, Q-A 21.5).
+  - Repeated tasks stay after a tap. One-off tasks come from a quick-add box, default 0, no expiry.
+- Keep the builder details (Q-A 25.1).
+- Main verification: unit_check P25.1 passed five scripted checks. The builder reported 154 app tests.
+  - Inspect Electron Daily with a dropped tap, and the phone Pending at 360 px and 150%.
+- Install with `--restart` (Q-A 14.3).
+- Not verified: the real phone, and the real hub with old plan records.
+
 ## 2026-11-17 Unit P21 Mac task tree text editor (937dfd0)
 
 - Add List/Text on Mac Tasks. Keep List on the phone (Q-A 15.1, Q-A 17.8).

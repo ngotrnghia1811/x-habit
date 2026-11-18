@@ -24,6 +24,10 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 | P19 | Day as its own tab and narrow phone rows | checked, committed as 9bb36ed, installed (Q-A 17.2, Q-A 17.5) |
 | P20 | Resizable panels and drag-only planning | checked, committed as 4467c96, installed (Q-A 17.6, Q-A 17.7) |
 | P21 | Mac task tree as text | checked, committed as 937dfd0, installed (Q-A 17.8) |
+| P25 | Unit A: plans removed, Daily tab, a drop logs a tap, repeated and one-off Pending | checked, committed as ade49be, installed (Q-A 22.3, Q-A 23.1 to 23.3, Q-A 25.1) |
+| P24 | Unit B: folding sidebar, Pending square, Fit day, one-line nodes, Text colors | checked, committed as c6e7f03, installed (Q-A 20.7, Q-A 23.4, Q-A 25.2) |
+
+- The plans of P17 and P20 are removed (Q-A 22.3).
 
 ## Words
 
@@ -78,11 +82,15 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - Row menu: right-click on the Mac, or a long press of 520 ms on the phone. Items: Edit, Hide from Main, Archive, Delete (Q-A 1.8, Q-A 2.4).
   - Tasks with a value also offer Start focus, Pause focus or Resume focus (Q-A 20.2).
   - On the Mac, Edit and a menu button show on hover or focus in the Actions column (Q-A 12.2).
-- Pending lists active tasks with a value and no effective tap today, grouped by parent (Q-A 11.4).
-  - Exclude hidden branches, archived tasks, deleted tasks and groups with no value.
-  - A tap takes the task out of Pending. Undo brings it back.
-  - Planned tasks show first under "Planned", with their time or band, Done and Remove (Q-A 12.3, Q-A 20.3).
-  - Move a plan by dragging its row in Planned. Timeline slots cannot be dragged (Q-A 20.3).
+- Pending has two groups that fold: Repeated and One-off. The header shows "N left" (Q-A 21.4, Q-A 21.5).
+  - Repeated: active tasks with a value, grouped by parent. Exclude hidden branches, archived tasks, deleted tasks and groups with no value.
+  - A repeated task stays after a tap. Its row shows the taps of today, for example "✓ 1" (Q-A 21.4).
+  - One-off: type a task in the box at the top, for example "Call bank +10". A signed number at the end or the start is the value. The default is 0 (Q-A 21.5).
+  - A one-off task never expires. It leaves Pending after a drop or Done. Undo brings it back (Q-A 22.3, Q-A 25.1).
+  - Done on a one-off logs one tap at the press time.
+  - One-off tasks do not show on Main, in the Tasks tree, in the Text view or in the Daily search box. Stats counts them.
+  - Rows show the name once. The group name shows above the rows. The full path shows on hover (Q-A 25.2).
+  - Each device keeps its folded groups in localStorage.
 - Empty state: with no tasks, Main shows one line and a "New task" button.
 
 ### Daily streak
@@ -95,6 +103,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 
 - Undo and Redo work on taps, deleted taps, Hide, Archive, Delete, Restore, edits, moves and New round (Q-A 3.7).
   - One Text Save is one Undo step and one log row (Q-A 17.8, Q-A 20.4).
+  - A Daily drop and a one-off add are Undo steps with log rows (Q-A 23.2, Q-A 25.1).
 - Each device has its own history of the last 100 steps. It clears when the app restarts.
 - The Mac keys are Cmd+Z and Shift+Cmd+Z. They do nothing while a text field has the focus.
 - Undo of a tap does not erase it. The tap gets the mark "undone" and stops counting.
@@ -130,6 +139,8 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - An error shows its line number and blocks Save.
   - Changes from another device show a notice. Unsaved edits stay. Save applies only changed fields.
   - Text needs the Mac layout. The app returns to List after a restart.
+  - Colors: values green or red, tags purple, goals in the accent color, `(hidden)` muted. Indent guides show the levels (Q-A 20.7).
+  - One help line sits above the text. "Show icons" opens the icon list (Q-A 25.2).
 
 ### Stats tab
 
@@ -156,6 +167,8 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - The app saves each tap and each change with the time to the second and the device (Q-A 2.1, Q-A 3.6).
 - Changes: Undo, Redo, delete of a tap, Hide, Archive, Delete, Restore, edits, Text saves, moves, New round, goal change, focus blocks.
 - A focus block adds one row, for example "Focus 25 min, Write report". Undo and Redo do not change focus blocks (Q-A 15.3).
+- A Daily drop adds a tap row with its time, for example "+20 Read at 09:15" (Q-A 23.2, Q-A 25.1).
+- Old "Plan" rows stay readable. The Plan filter shows only when such rows exist (Q-A 7.2, Q-A 22.3).
 - Tab switches, filters and opening a group leave no row.
 - Stats shows the saved text, local date, time to the second, action, and device.
   - Filter by action, local date, and exact device id. Devices can share a display name.
@@ -176,29 +189,27 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - Select a date to see effective taps with saved names, values, time to the second, and device.
   - Exclude undone and deleted taps. Keep the full action history in Stats.
   - Use saved tap text when available. Fall back safely for missing tasks.
-- Open day opens the Day tab on the selected date. Calendar and Day share that date (Q-A 20.2).
+- "Open in Daily" opens the Daily tab on the selected date. Calendar and Daily share that date (Q-A 20.2, Q-A 25.1).
 - Use local calendar arithmetic across clock changes, month ends, and year ends.
 - At high UI scale, scroll the dates inside their panel. Keep the page within the window.
 
-### Day tab
+### Daily tab
 
-- Day shows an hourly timeline with real time spacing and a Now line. Today opens near Now (Q-A 9.3).
-  - Dots mark exact tap times. Nearby cards stack below so that every tap stays readable.
+- Daily was named Day. It has no plans (Q-A 22.3, Q-A 23.1).
+- Daily shows an hourly timeline with real time spacing and a Now line. Today opens near Now (Q-A 9.3).
+  - The Daily box fills the free height of the window (Q-A 20.7).
+  - Fit day shows 00:00 to 24:00 with no inner scroll. It is off at first. Minus and plus set the hour height from 2 to 10 rem, default 6 rem (Q-A 25.2).
+  - Each device keeps Fit day and the hour height in localStorage.
+  - A tap shows on one line, on the timeline and in the list, for example "Night reading - 01:45 - Mac +20". A tooltip shows the full text (Q-A 20.7).
+  - Dots mark exact tap times. Nearby nodes stack so that every tap stays readable.
   - Only Today has the Now entry. Other days are read-only.
-- Plan only for Today, by drag only. A plan adds no points (Q-A 11.2, Q-A 12.3, Q-A 17.7).
-  - Drag a pending or planned row to a time. It snaps to 15 minutes. The last target is 23:45.
-  - A mouse drags the grip. A finger holds the row for 400 ms, then drags (Q-A 20.3).
+- A drop from Pending on an hour of today logs one normal tap at the drop time (Q-A 23.2).
+  - The drop snaps to 15 minutes. A mouse drags the grip. A finger holds the row for 400 ms, then drags.
   - Moving more than 8 px before the hold ends scrolls instead.
-  - Past times of today are allowed (Q-A 14.2).
-  - Drag to a band: Morning 05:00 to 12:00, Afternoon 12:00 to 17:00, Evening 17:00 to 24:00 (Q-A 11.3, Q-A 14.2).
-  - Show a drop highlight and a time or band label. Scroll near the timeline edges (Q-A 20.3).
-  - A drop outside changes nothing. Escape cancels on the Mac.
-  - A task has at most one plan per day. A new plan moves it.
-  - Draw a plan as a dashed slot in the task color. Recorded taps stay readable.
-  - Done records one normal tap at the moment of the press, with the current task value (Q-A 12.3).
-  - Plan add, move and remove are Undo steps and add log rows. Original rows stay unchanged (Q-A 7.2).
-  - Plans hide at midnight. Nothing carries over. No points and no penalty (Q-A 12.3).
-  - A clock change skips a time: the plan moves forward. A repeated time uses its first occurrence.
+  - A drag start puts Now near the bottom, so earlier hours are in view. The timeline scrolls near its edges.
+  - Show a drop highlight and the time label. A drop outside changes nothing. Escape cancels on the Mac.
+  - Refuse a drop after Now, on another date, or before the round start. Show "Not logged: After now (HH:MM)", "Today only" or "Before this round started" (Q-A 25.1).
+  - The tap counts like any tap. Undo and Redo work on it.
 - At Now, autocomplete selects an existing tappable task. Show its parent path and signed value (Q-A 9.2).
   - Do not create a task or guess a value. A task without a match links to Tasks.
 - Submit one normal tap at submission time with the configured value of the selected task (Q-A 9.1).
@@ -228,12 +239,12 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - Round: "Round N, started <date>" and a New round button with a confirm dialog.
 - Sync: a dot and a line with the state and the hub address, for example "Synced with 192.0.2.237:17038".
   - The states are Synced, Syncing, Offline and Off. Off means this device only (Hub and sync).
-- Shortcuts: a read-only list of Cmd+Z, Shift+Cmd+Z, Cmd+1 to Cmd+5, Cmd+, and Esc.
+- Shortcuts: a read-only list of Cmd+Z, Shift+Cmd+Z, Cmd+1 to Cmd+5, Cmd+\ (fold the sidebar), Cmd+, and Esc.
 - About: the version and the build id.
 
 ### Layout
 
-- Views: Main, Day, Tasks, Calendar and Stats (Q-A 17.5, Q-A 20.2).
+- Views: Main, Daily, Tasks, Calendar and Stats (Q-A 17.5, Q-A 20.2, Q-A 23.1).
 - Phone and narrow windows: tabs at the bottom, where the thumb reaches.
   - Below 21 rem of bar width, only the active tab shows its label. All tabs keep accessible names (Q-A 20.2).
   - Below 17 rem of list width, hide the row timer button. Start focus stays in the row menu.
@@ -242,12 +253,15 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - The sidebar starts at 200 px and grows up to 260 px with zoom. Settings sits at its bottom.
   - Drag its right edge from 160 to 320 px. Double-click resets it. Arrow keys change 16 px (Q-A 17.6).
   - Below 170 px, hide the shortcut hints (Q-A 20.3).
+  - The fold button next to the x-habit name, or Cmd+\, folds the sidebar to a 52 px icon bar. The icons keep their titles. Each device keeps the state (Q-A 20.7, Q-A 25.2).
   - Cmd+1 to Cmd+5 switch the views. They do nothing while a text field has the focus.
   - The smallest Electron window is 1060 x 640 px.
   - Main has one header line: Round, total / goal, the bar, the streak, Undo and Redo.
   - Main tasks form a dense table: Name, Value, This round, Streak / goal, Actions, Focus. Focus shows the focus minutes of today (Q-A 15.1).
   - Row heights at 100%: Compact 38 px, Normal 46 px, Large 54 px.
-  - Main and Day have a right pending panel that you can close (Q-A 11.4, Q-A 20.3).
+  - Main and Daily have a right pending panel (Q-A 11.4, Q-A 20.3).
+    - The fold button turns it into a 52 px square at the bottom right, with the open count. Drag the square to move it. A click opens the panel again (Q-A 20.7, Q-A 25.2).
+    - On the Mac the square is the only opener. The phone keeps its Pending button.
     - Drag its left edge from 200 to 480 px. Double-click resets it. Arrow keys change 16 px.
     - Float puts it above every tab. Drag its title to move it. Drag its corner to resize it.
     - Dock puts it back at the right. Keep the floating panel inside the window.
@@ -255,7 +269,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
     - Save widths, open state, floating state, place and size per device in localStorage (Q-A 11.5).
   - Settings keeps a fixed size (Q-A 17.6).
 - Phone and narrow windows: Pending opens as a sheet from a button (Q-A 11.4).
-  - On a long-press drag, close the sheet and open Day. An outside drop restores the sheet (Q-A 20.3).
+  - On a long-press drag, close the sheet and open Daily. An outside drop restores the sheet (Q-A 20.3).
 - Display sizes apply to both layouts (Q-A 11.5).
 - Touch targets are at least 44 px. Only Compact with a mouse or trackpad is denser (Q-A 11.5).
 - Look: the colors, icons and spacing of `docs/mockup.html`. Text has high contrast. Every task has a color and an icon (Q-A 2.1).
@@ -269,7 +283,8 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - `rounds`: id to round. A round has id, number, start time, goal.
   - `tags`: name to color.
   - `log`: id to log entry. An entry has id, time, deviceId, kind and a short text.
-  - `plans`: id to plan. A plan has taskId, local date, a minute of the day or a band, created time, deviceId, and a mark (none, removed, done). Plans sync like taps (Q-A 12.3). Old documents may have no plans.
+  - A task can have `oneOff: true`. Such a task lives in Pending until a counted tap (Q-A 21.5).
+  - `plans`: not used. The app clears it at load and after the first hub sync, with no log row and no Undo step (Q-A 23.3).
   - `timers`: id to timer. A timer has taskId, created time, sequence, phase (focus, short, long), block number, length, start, time left when paused, and status (running, paused, waiting, stopped). The latest created timer wins (Q-A 15.2).
   - `focus`: block key to focus block. A block has taskId, minutes, end time, how it ended (done, skipped, stopped) and the device. Focus totals come from these blocks.
   - `settings`: shared settings, for example the goal, the bar zoom switch and the Pomodoro lengths.
@@ -387,15 +402,16 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - Check Month and Week selection, arrows, Today, seconds, devices, empty days, negative days, and balanced days.
   - Save light and dark screenshots, plus 360px layouts at 150% scale. Save browser traces too.
   - Check the Settings cog, search, sections, Esc, display sizes, preview, Reset and touch targets (Q-A 5.5, Q-A 11.5).
-  - Check the sidebar, five tabs, Cmd+1 to Cmd+5, Open day, table columns and row menus (Q-A 20.5).
+  - Check the sidebar, five tabs, Cmd+1 to Cmd+5, Open in Daily, table columns and row menus (Q-A 20.5).
   - Check narrow phone rows and the Start focus menu at 360 px with 150% zoom (Q-A 17.2).
-  - Check Pending, mouse and long-press drops, Done, Undo and midnight expiry (Q-A 20.3).
-  - Check no Plan button, both themes, and 360 px with 150% zoom.
+  - Check that a drop logs a tap, earlier hours, the refusals, one-off add and Done, folds and Undo (Q-A 23.2, Q-A 25.1).
+  - Check that no Plan control exists, both themes, and 360 px with 150% zoom (Q-A 22.3).
+  - Check Fit day, the hour height, the folded sidebar, the Pending square and one-line nodes (Q-A 25.2).
   - Check Text editing, errors, Save summary, archive, Undo and Redo (Q-A 20.5).
 - `pnpm check:sync`: builds the app and starts the real hub on the test ports 17067 and 17068 with a temp data folder.
   - The phone is a Chromium with the Pixel 7 profile. The Mac is a WebKit of 1280 x 800. Both load the app from the hub.
-  - Steps: both show Synced. A task, taps and a plan on one device show on the other (Q-A 12.3). The second device makes no second round.
-  - Check a phone long-press plan and a Mac Text Save on the other device (Q-A 20.5).
+  - Steps: both show Synced. A task, taps, a dropped tap and a one-off task on one device show on the other. The second device makes no second round.
+  - Check a phone long-press drop, cleared plans on both devices, and a Mac Text Save on the other device (Q-A 23.2, Q-A 23.3).
   - It stops the hub. Both show Offline and keep their taps. It starts the hub again, and both show the same total.
   - It restarts the hub, and a new device gets the total from `rooms/x-habit.ybin`.
   - It checks the refusal of a wrong room and of a foreign page, the setup page, the certificate or the `pnpm cert` hint, the manifest icons, and the service worker in Chromium.
@@ -406,7 +422,8 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - The test hub uses HTTP 17097. Port 17098 is reserved for HTTPS, which stays off in this check.
   - It checks Main, a +20 tap, Cmd+Z, Shift+Cmd+Z, the native Undo menu, and the window theme.
   - It checks Settings with Cmd+, and Esc, and the sidebar, shortcuts, table, row menus, sizes and minimum window size (Q-A 5.5, Q-A 12.2).
-  - Check Stats, immutable action rows, Calendar Month and Week, Day, Pending, planned Done and Undo in Electron.
+  - Check Stats, immutable action rows, Calendar Month and Week, Daily, Pending, a drop to an earlier hour and Undo in Electron (Q-A 23.2).
+  - Check Fit day, the sidebar fold with Cmd+\, the Pending square and the Text colors (Q-A 25.2).
   - Check edge limits, double-click reset, arrow keys, Float, move, resize, Dock and persistence (Q-A 20.5).
   - Check a drag from the floating panel and the fixed Settings size.
   - Check Text Cmd+S, summary, errors, sync notice, archive and one Undo step per Save (Q-A 20.5).
@@ -426,8 +443,9 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
     - `types.ts`: the records of the document. `doc.ts`: the document and its maps.
     - `derive.ts`: totals, rounds, bar scale, streaks, days clean, tags and moves.
     - `stats.ts`: local Calendar dates, daily points, chart bins, best streak, breakdowns, rounds, and log filters.
-    - `plans.ts`: pending eligibility, plan times, bands and the plans of today (Q-A 11.2 to Q-A 12.3).
-    - `panels.ts`: local panel widths and floating box limits (Q-A 17.6).
+    - `pending.ts`: repeated and one-off Pending, the one-off text and the drop rules (Q-A 21.4, Q-A 21.5, Q-A 23.2).
+    - `panels.ts`: local panel widths, floating box limits, the folded sidebar and the square place (Q-A 17.6, Q-A 25.2).
+    - `task-highlight.ts`: the colors of the Text view (Q-A 25.2).
     - `task-text.ts`: print, parse and plan task tree edits (Q-A 17.8).
     - `focus.ts`: the timer phases, the time left, the current timer and the focus totals (Q-A 15.2).
     - `actions.ts`: shared actions and log entries. `Store.applyTree` makes one Undo step for each Text Save (Q-A 17.8).
@@ -439,10 +457,10 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
     - `main-tab.ts`: the phone and Mac layouts of Main (Q-A 12.2).
     - `settings-window.ts`: the Settings sections, search, focus and keys (Q-A 5.5).
     - `focus-strip.ts`: the focus strip, its 1-second update and the end beep (Q-A 15.1).
-    - `day-tab.ts`: the Day tab and date controls (Q-A 17.5).
-    - `pending-panel.ts`: pending groups, Float and Dock. `plan-drag.ts`: mouse and long-press planning (Q-A 17.7).
-    - `panels.ts`: panel edges, floating movement and keyboard controls (Q-A 17.6).
-    - `text-editor.ts`: Text editing, errors and Save summary (Q-A 17.8).
+    - `day-tab.ts`: the Daily tab, Fit day and date controls (Q-A 17.5, Q-A 25.2).
+    - `pending-panel.ts`: pending groups, quick-add, Float and Dock. `tap-drag.ts`: mouse and long-press drops that log a tap (Q-A 23.2).
+    - `panels.ts`: panel edges, floating movement, the Pending square and keyboard controls (Q-A 17.6, Q-A 25.2).
+    - `text-editor.ts`: Text editing, the color layer, errors and Save summary (Q-A 17.8, Q-A 25.2).
     - Other files: one for each view, the edit sheet, the row menu, the drag, the message, the dialog, the icons and the theme.
   - `src/style.css`: the phone look of `docs/mockup.html` and the approved Mac layout, in rem, Light and Dark (Q-A 3.2, Q-A 12.2).
   - `build/`: the icon drawing and the service worker text. `vite.config.ts` adds them, with the manifest, to the build.
