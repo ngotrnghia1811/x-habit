@@ -1,3 +1,4 @@
+import { currentTimer } from "../data/focus"
 import { esc, ic } from "./icons"
 import type { ViewData } from "./view-state"
 
@@ -12,9 +13,13 @@ export function rowMenu(v: ViewData): string {
   const t = m ? v.d.byId.get(m.id) : undefined
   if (!m || !t) return ""
   const x = Math.max(4, Math.min(m.x, window.innerWidth - 200))
-  const y = Math.max(4, Math.min(m.y, window.innerHeight - 230))
+  const y = Math.max(4, Math.min(m.y, window.innerHeight - 290))
+  // Focus is here at every width. The ⏱ button on a narrow phone row is hidden (Q-A 17.2).
+  const timer = currentTimer(v.s.timers ?? [])
+  const focus = t.value === null ? "" : timer?.taskId === t.id ? (timer.status === "running" ? "Pause focus" : "Resume focus") : "Start focus"
   return `<div class="menu" role="menu" data-testid="row-menu" style="left:${x}px;top:${y}px"><div class="mh">${esc(t.name)}</div>
 <button role="menuitem" data-act="m-edit">${ic("edit", 18)} Edit\u2026</button>
+${focus ? `<button role="menuitem" data-act="m-focus" data-testid="menu-focus">${ic("timer", 18)} ${focus}</button>` : ""}
 <button role="menuitem" data-act="m-state" data-v="hidden">${ic("hide", 18)} Hide from Main</button>
 <button role="menuitem" data-act="m-state" data-v="archived">${ic("archive", 18)} Archive</button>
 <button role="menuitem" class="dz" data-act="m-state" data-v="deleted">${ic("trash", 18)} Delete (keeps points)</button></div>`

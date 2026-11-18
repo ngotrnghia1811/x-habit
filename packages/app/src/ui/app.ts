@@ -24,6 +24,7 @@ import { SettingsWindow, syncRow } from "./settings-window"
 import { tasksTab } from "./tasks-tab"
 import { statsTab } from "./stats-tab"
 import { calendarTab } from "./calendar-tab"
+import { dayTab } from "./day-tab"
 import type { Look } from "./theme"
 import { fly, Toast } from "./toast"
 import type { TabName, UiState, ViewData } from "./view-state"
@@ -33,6 +34,7 @@ import type { TabName, UiState, ViewData } from "./view-state"
 
 const TABS: [TabName, string, string][] = [
   ["main", "home", "Main"],
+  ["day", "clock", "Day"],
   ["tasks", "tasks", "Tasks"],
   ["calendar", "calendar", "Calendar"],
   ["stats", "stats", "Stats"],
@@ -100,8 +102,7 @@ export class App {
     this.planDrag = wirePlanDrag(root, () => {
       this.pendingDialog.close()
       this.planMenu = null
-      this.ui.tab = "calendar"
-      this.ui.calendarView = "day"
+      this.ui.tab = "day"
       this.ui.calendarDay = dayStart(Date.now())
       this.render()
     }, (task, date, target) => this.makePlan(task, date, target))
@@ -191,7 +192,7 @@ export class App {
     const editingDay = input === document.activeElement
     const focusedDayButton = document.activeElement?.closest<HTMLElement>(".day-entry button")
     const caret = input?.selectionStart ?? 0
-    if (this.dayEntry && (this.dayEntry.day !== dayStart(Date.now()) || this.ui.tab !== "calendar" || this.ui.calendarView !== "day" || dayStart(this.ui.calendarDay) !== this.dayEntry.day)) this.dayEntry = null
+    if (this.dayEntry && (this.dayEntry.day !== dayStart(Date.now()) || this.ui.tab !== "day" || dayStart(this.ui.calendarDay) !== this.dayEntry.day)) this.dayEntry = null
     this.tabs.innerHTML = `<div class="sidebar-brand" aria-hidden="true">${ic("spark", 22)} x-habit</div>` + TABS.map(
       ([k, icon, label], index) =>
         `<button class="tab nav-${k}" data-act="tab" data-v="${k}" data-testid="tab-${k}" title="${label} (Cmd+${index + 1})" ${this.ui.tab === k ? 'aria-current="page"' : ""}><span class="nav-icon">${ic(icon, 22)}</span><span>${label}</span><kbd class="nav-key" aria-hidden="true">⌘${index + 1}</kbd></button>`,
@@ -204,8 +205,9 @@ export class App {
       pct = m.pct
     } else if (this.ui.tab === "tasks") this.view.innerHTML = tasksTab(v)
     else if (this.ui.tab === "stats") this.view.innerHTML = statsTab(v, logEntries(this.store.doc), Date.now())
-    else if (this.ui.tab === "calendar") this.view.innerHTML = calendarTab(v, logEntries(this.store.doc), this.dayEntry)
-    const withPending = this.ui.tab === "main" || (this.ui.tab === "calendar" && this.ui.calendarView === "day")
+    else if (this.ui.tab === "calendar") this.view.innerHTML = calendarTab(v, logEntries(this.store.doc))
+    else if (this.ui.tab === "day") this.view.innerHTML = dayTab(v, logEntries(this.store.doc), this.dayEntry)
+    const withPending = this.ui.tab === "main" || this.ui.tab === "day"
     if (this.planMenu?.date !== dateKey(Date.now())) this.planMenu = null
     if (withPending) {
       const content = this.view.innerHTML
@@ -345,7 +347,7 @@ export class App {
     this.clockDay = today
     if (changed) { this.dayEntry = null; this.planMenu = null }
     if (this.pointerDown && !changed) return
-    if (changed || (this.ui.tab === "calendar" && this.ui.calendarView === "day")) this.render()
+    if (changed || this.ui.tab === "day") this.render()
   }
 
   private centerNow(): void {
@@ -409,8 +411,7 @@ export class App {
     this.planMenu = null
     if (!plan) { this.refresh("Plan a pending task for today only."); return }
     this.pendingDialog.close()
-    this.ui.tab = "calendar"
-    this.ui.calendarView = "day"
+    this.ui.tab = "day"
     this.ui.calendarDay = dayStart(Date.now())
     this.refresh("Task planned. No points added.", true)
     const slot = this.view.querySelector<HTMLElement>(`.day-plan[data-plan-id="${CSS.escape(plan.id)}"]`)
@@ -548,7 +549,7 @@ export class App {
         this.render()
         return
       case "calendar-view":
-        this.ui.calendarView = v === "day" ? "day" : v === "week" ? "week" : "month"
+        this.ui.calendarView = v === "week" ? "week" : "month"
         this.render()
         return
       case "calendar-day":
@@ -556,10 +557,24 @@ export class App {
         this.render()
         return
       case "calendar-move":
-        this.ui.calendarDay = this.ui.calendarView === "month" ? moveMonth(this.ui.calendarDay, Number(v)) : addDays(this.ui.calendarDay, Number(v) * (this.ui.calendarView === "week" ? 7 : 1))
+        this.ui.calendarDay = this.ui.calendarView === "month" ? moveMonth(this.ui.calendarDay, Number(v)) : addDays(this.ui.calendarDay, Number(v) * 7)
         this.render()
         return
       case "calendar-today":
+        this.ui.calendarDay = dayStart(Date.now())
+        this.render()
+        return
+      // The "Open day" button of the selected date in Month and Week (Q-A 17.5).
+      case "calendar-open":
+        this.ui.tab = "day"
+        this.render()
+        this.view.scrollTop = 0
+        return
+      case "day-move":
+        this.ui.calendarDay = addDays(this.ui.calendarDay, Number(v))
+        this.render()
+        return
+      case "day-today":
         this.ui.calendarDay = dayStart(Date.now())
         this.dayEntry = null
         this.render()
@@ -609,6 +624,13 @@ export class App {
         this.ui.menu = null
         this.render()
         return
+      case "m-focus": {
+        const mid = this.ui.menu?.id
+        this.ui.menu = null
+        this.render()
+        if (mid) void this.startFocus(mid)
+        return
+      }
       case "m-state": {
         const mid = this.ui.menu?.id
         this.ui.menu = null
@@ -810,7 +832,7 @@ export class App {
   private onKey(e: KeyboardEvent): void {
     const target = e.target as Element
     const editing = Boolean(target.closest?.("input,select,textarea,[contenteditable]"))
-    if (e.metaKey && !e.altKey && !e.shiftKey && !e.ctrlKey && /^[1-4]$/.test(e.key) && !editing && !document.querySelector('dialog[open],.sheet') && matchMedia(DESKTOP_LAYOUT).matches) {
+    if (e.metaKey && !e.altKey && !e.shiftKey && !e.ctrlKey && /^[1-5]$/.test(e.key) && !editing && !document.querySelector('dialog[open],.sheet') && matchMedia(DESKTOP_LAYOUT).matches) {
       e.preventDefault()
       this.ui.tab = TABS[Number(e.key) - 1]![0]
       this.ui.menu = null

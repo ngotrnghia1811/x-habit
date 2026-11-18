@@ -4,7 +4,7 @@ import type { ChartRange, LogFilter } from "../data/stats"
 
 // The state of the screen on this device. Not saved, except the closed groups.
 
-export type TabName = "main" | "tasks" | "calendar" | "stats"
+export type TabName = "main" | "day" | "tasks" | "calendar" | "stats"
 
 export interface UiState {
   tab: TabName
@@ -19,8 +19,8 @@ export interface UiState {
   statsRange: ChartRange
   logFilter: LogFilter
   logLimit: number
-  calendarView: "month" | "week" | "day"
-  calendarDay: number
+  calendarView: "month" | "week"
+  calendarDay: number // the selected date of Calendar and the date of the Day tab
 }
 
 // What one render of a tab needs.

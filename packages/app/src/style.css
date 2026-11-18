@@ -1036,9 +1036,10 @@ button {
 .log-body { display: flex; gap: .5rem; align-items: center; min-height: 2.75rem; }
 .log-body > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .log-body .pen { min-width: 44px; min-height: 44px; }
-.calendar-head { flex-wrap: wrap; }
-.calendar-head h2 { display: flex; align-items: center; gap: .375rem; }
+.calendar-head, .day-head { flex-wrap: wrap; }
+.calendar-head h2, .day-head h2 { display: flex; align-items: center; gap: .375rem; }
 .calendar-head .seg button { min-height: 44px; }
+.panel-head .btn { min-height: 44px; margin-left: auto; }
 .calendar-panel { padding: .625rem .25rem; }
 .calendar-nav { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; padding: 0 .25rem .5rem; }
 .calendar-nav h3 { margin: 0; font-size: 1rem; }
@@ -1426,6 +1427,20 @@ body { font-size: calc(.9375rem * var(--text-scale)); }
   .is-break .focus-task { display: none; }
   .focus-go { padding-inline: .625rem; }
 }
+/* Narrow rooms on the phone layout (Q-A 17.2, Q-A 17.5). The queries use rem,
+   so a bigger zoom leaves less room. Container sizes: a phone at 100% is about 21rem. */
+@media not all and (min-width: 1000px) and (hover: hover) and (pointer: fine) {
+  .main-list { container: rows / inline-size; }
+  /* Too narrow for a readable name: the ⏱ button hides. "Start focus" stays in the row menu. */
+  @container rows (max-width: 17rem) { .row-focus { display: none; } }
+  .tabs { container: tabs / inline-size; }
+  /* Five tabs do not fit: only the active tab shows its label. The others keep it for screen readers. */
+  @container tabs (max-width: 21rem) {
+    .tab { position: relative; }
+    .tab[aria-current="page"] { flex: 1.6 1 0; }
+    .tab:not([aria-current="page"]) > span:not(.nav-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  }
+}
 @media (min-width: 1000px) and (hover: hover) and (pointer: fine) {
   #app { flex-direction: row; }
   .tabs { flex: 0 0 clamp(200px, 12.5rem, 260px); width: clamp(200px, 12.5rem, 260px); min-height: 0; overflow-y: auto; order: 0; flex-direction: column; gap: .375rem; padding: 1.125rem .625rem .75rem; border: 0; border-right: 1px solid var(--ln); background: var(--sf2); }
@@ -1434,6 +1449,7 @@ body { font-size: calc(.9375rem * var(--text-scale)); }
   .tabs .tab > span:not(.nav-icon), .sidebar-label { display: block; font-size: inherit; min-width: 0; }
   .tabs .nav-icon { display: grid; place-items: center; width: 1.875rem; height: 1.875rem; flex: none; border-radius: .5rem; background: var(--nav-color, #657084); color: white; }
   .nav-main { --nav-color: #1f4fbf; }
+  .nav-day { --nav-color: #0e7490; }
   .nav-tasks { --nav-color: #16824b; }
   .nav-calendar { --nav-color: #c26c00; }
   .nav-stats { --nav-color: #8b4fe0; }

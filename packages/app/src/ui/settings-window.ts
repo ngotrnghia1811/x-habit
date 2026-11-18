@@ -60,7 +60,7 @@ export function settingsContent(v: ViewData, look: Pick<Look, "theme" | "display
     ],
     sync: [{ key: "sync", label: "Sync", hint: "Hub address and connection state", words: "synced syncing offline off hub address connection wifi device", control: syncRow(sync) }],
     shortcuts: [
-      ...["Main", "Tasks", "Calendar", "Stats"].map((label, index) => ({ key: `view-${index + 1}`, label: `Open ${label}`, hint: "Switch views on a wide Mac window", words: "keyboard shortcut cmd command view navigation", control: `<kbd>Cmd+${index + 1}</kbd>` })),
+      ...["Main", "Day", "Tasks", "Calendar", "Stats"].map((label, index) => ({ key: `view-${index + 1}`, label: `Open ${label}`, hint: "Switch views on a wide Mac window", words: "keyboard shortcut cmd command view navigation", control: `<kbd>Cmd+${index + 1}</kbd>` })),
       { key: "undo", label: "Undo", hint: "Undo the last action on this device", words: "keyboard shortcut cmd command z", control: "<kbd>Cmd+Z</kbd>" },
       { key: "redo", label: "Redo", hint: "Redo the last undone action", words: "keyboard shortcut shift cmd command z", control: "<kbd>Shift+Cmd+Z</kbd>" },
       { key: "settings", label: "Open Settings", hint: "Open this window on the Mac", words: "keyboard shortcut cmd command comma ,", control: "<kbd>Cmd+,</kbd>" },

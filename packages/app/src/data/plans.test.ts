@@ -8,7 +8,7 @@ import { BANDS, pendingChoices, planTime, snapMinute, todayPlans } from "./plans
 import { dateKey } from "./stats"
 import type { Plan, Tap, Task } from "./types"
 import { pendingPanel } from "../ui/pending-panel"
-import { calendarTab } from "../ui/calendar-tab"
+import { dayTab } from "../ui/day-tab"
 
 const TZ = process.env.TZ
 afterEach(() => { if (TZ === undefined) delete process.env.TZ; else process.env.TZ = TZ })
@@ -162,13 +162,13 @@ describe("Pending tasks and plans", () => {
     const { store, task, clock, date } = setup()
     store.planTask(task.id, date, { band: "morning" })
     const s = snapshot(store.doc)
-    const v = { s, d: derive(s, clock.t), ui: { calendarDay: dayStart(clock.t), calendarView: "day" } as import("../ui/view-state").UiState, canUndo: true, canRedo: false }
+    const v = { s, d: derive(s, clock.t), ui: { calendarDay: dayStart(clock.t), calendarView: "month" } as import("../ui/view-state").UiState, canUndo: true, canRedo: false }
     const panel = pendingPanel(v, clock.t, null)
     expect(panel).toContain("Planned")
     expect(panel).toContain("&lt;Read &quot;book&quot;&gt;")
     expect(panel).not.toContain('<Read "book">')
-    expect(calendarTab(v, logEntries(store.doc), null, clock.t)).toContain('data-testid="day-plan"')
+    expect(dayTab(v, logEntries(store.doc), null, clock.t)).toContain('data-testid="day-plan"')
     v.ui.calendarDay = addDays(v.ui.calendarDay, -1)
-    expect(calendarTab(v, [], null, clock.t)).not.toContain('data-testid="day-plan"')
+    expect(dayTab(v, [], null, clock.t)).not.toContain('data-testid="day-plan"')
   })
 })
