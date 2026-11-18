@@ -1,10 +1,9 @@
 import { HOUR_REM } from "../data/day"
-import { BANDS, minuteText, snapMinute } from "../data/plans"
+import { minuteText, snapMinute } from "../data/pending"
 import { dateKey, parseDateKey } from "../data/stats"
-import type { PlanBand, PlanTarget } from "../data/types"
 
-// Planning is by drag only (Q-A 17.7). A mouse drags the grip. A finger presses
-// a pending or planned row for 400 ms, then drags. A normal tap or scroll does nothing.
+// A drop on a Daily hour logs a tap at that time (Q-A 23.2). A mouse drags the grip.
+// A finger presses a pending row for 400 ms, then drags. A normal tap or scroll does nothing.
 export const LONG_PRESS_MS = 400
 export const MOVE_LIMIT_PX = 8
 const MOUSE_START_PX = 6
@@ -16,7 +15,7 @@ export function pressDecision(elapsedMs: number, movedPx: number): Press {
   return movedPx > MOVE_LIMIT_PX ? "scroll" : "wait"
 }
 
-// The minute of today under a point of the day ruler, snapped to 15 minutes.
+// The minute of the day under a point of the day ruler, snapped to 15 minutes.
 function minuteAt(date: string, ruler: HTMLElement, clientY: number): number {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
   const time = new Date(parseDateKey(date) + Math.max(0, clientY - ruler.getBoundingClientRect().top) / rem / HOUR_REM * 3_600_000)
@@ -24,8 +23,16 @@ function minuteAt(date: string, ruler: HTMLElement, clientY: number): number {
 }
 
 // Pointer events support both mouse and touch. Capture survives a sheet closing.
-// finish(false) tells the app that the drag ended without a plan, so it can restore the screen.
-export function wirePlanDrag(root: HTMLElement, begin: () => void, drop: (task: string, date: string, target: PlanTarget) => void, finish: (dropped: boolean) => void): { takeSuppress: () => boolean } {
+// check(date, minute) gives the reason to refuse a drop, or null. A refused drop records nothing.
+// finish(false) tells the app that the drag ended without a tap, so it can restore the screen.
+export interface TapDragHooks {
+  begin: () => void
+  check: (date: string, minute: number) => string | null
+  drop: (task: string, date: string, minute: number) => void
+  refused: (reason: string) => void
+  finish: (dropped: boolean) => void
+}
+export function wireTapDrag(root: HTMLElement, { begin, check, drop, refused, finish }: TapDragHooks): { takeSuppress: () => boolean } {
   let suppress = false
   document.addEventListener("pointerdown", () => { suppress = false }, true)
   root.addEventListener("pointerdown", (e) => {
@@ -43,22 +50,24 @@ export function wirePlanDrag(root: HTMLElement, begin: () => void, drop: (task: 
     let target: HTMLElement | null = null
     let frame = 0
     const ghost = document.createElement("div")
-    ghost.className = "plan-drag-ghost"
+    ghost.className = "tap-drag-ghost"
     const line = document.createElement("div")
-    line.className = "plan-drop-line"
+    line.className = "tap-drop-line"
     const moved = (): number => Math.hypot(last.x - e.clientX, last.y - e.clientY)
-    const clear = (): void => { target?.classList.remove("plan-drop"); target = null; line.remove() }
+    const clear = (): void => { target?.classList.remove("tap-drop", "refuse"); ghost.classList.remove("refuse"); target = null; line.remove() }
     const update = (): void => {
       ghost.style.left = `${Math.min(innerWidth - 190, Math.max(0, last.x + 12))}px`
       ghost.style.top = `${Math.max(0, last.y - (touch ? 64 : 38))}px`
       clear()
-      target = document.elementFromPoint(last.x, last.y)?.closest<HTMLElement>("[data-plan-band],.day-ruler") ?? null
-      target?.classList.add("plan-drop")
-      let label = "Drop on a time or band"
-      if (target?.dataset["planBand"]) label = BANDS.find((b) => b.id === target?.dataset["planBand"])?.label ?? label
-      else if (target?.closest("[data-day]")?.getAttribute("data-day") === date) {
-        const minute = minuteAt(date, target, last.y)
-        label = minuteText(minute)
+      target = document.elementFromPoint(last.x, last.y)?.closest<HTMLElement>(".day-ruler") ?? null
+      let label = "Drop on a Daily hour"
+      if (target) {
+        const day = target.closest("[data-day]")?.getAttribute("data-day") ?? date
+        const minute = minuteAt(day, target, last.y)
+        const reason = check(day, minute)
+        label = reason ?? minuteText(minute)
+        target.classList.add("tap-drop")
+        if (reason) { target.classList.add("refuse"); ghost.classList.add("refuse") }
         line.style.top = `${minute / 60 * HOUR_REM}rem`
         target.append(line)
       }
@@ -105,12 +114,14 @@ export function wirePlanDrag(root: HTMLElement, begin: () => void, drop: (task: 
     const end = (ev: PointerEvent): void => {
       if (ev.pointerId !== e.pointerId) return
       const to = target
-      const ok = ev.type === "pointerup" && armed && Boolean(to) && date === dateKey(Date.now())
-      const point = last
+      const day = to?.closest("[data-day]")?.getAttribute("data-day") ?? date
+      const minute = to ? minuteAt(day, to, last.y) : 0
+      const reason = to ? check(day, minute) : null
+      const ok = ev.type === "pointerup" && armed && Boolean(to) && !reason
+      const asked = ev.type === "pointerup" && armed && Boolean(to) && reason
       stop(ok)
-      if (!ok || !to) return
-      if (to.dataset["planBand"]) drop(task, date, { band: to.dataset["planBand"] as PlanBand })
-      else if (to.closest("[data-day]")?.getAttribute("data-day") === date) drop(task, date, { minute: minuteAt(date, to, point.y) })
+      if (asked && reason) refused(reason)
+      else if (ok) drop(task, day, minute)
     }
     const stop = (dropped: boolean): void => {
       clearTimeout(timer)

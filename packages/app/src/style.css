@@ -1333,40 +1333,38 @@ body { font-size: calc(.9375rem * var(--text-scale)); }
 .pending-heading h3 { display: flex; align-items: center; gap: .375rem; margin: 0; font-size: calc(1rem * var(--text-scale)); }
 .pending-heading h3 small { color: var(--mu); }
 .pending-tools { display: flex; align-items: center; gap: .125rem; }
-.pending-groups section + section { margin-top: 1rem; }
-.pending-groups h4 { margin: .75rem 0 .375rem; font-size: calc(.8125rem * var(--text-scale)); color: var(--mu); overflow-wrap: anywhere; }
-.pending-row { border: 1px solid var(--ln); border-left: 3px solid var(--c); border-radius: .5rem; margin-bottom: .5rem; padding: .25rem; background: var(--sf); min-width: 0; }
+.pending-groups .pending-group + .pending-group { margin-top: .5rem; }
+/* Fold buttons (Q-A 21.4). A group header folds its rows. A chevron turns to show the state. */
+.pending-fold { display: flex; align-items: center; gap: .375rem; width: 100%; min-height: 44px; padding: .25rem .5rem; border: 1px solid var(--ln); border-radius: .5rem; background: color-mix(in srgb, var(--ac) 10%, var(--sf)); color: var(--tx); font: inherit; font-weight: 700; font-size: calc(.875rem * var(--text-scale)); text-align: left; cursor: pointer; }
+.pending-fold.sub { min-height: 2.25rem; margin: .125rem 0; border-color: transparent; background: none; color: var(--mu); font-size: calc(.8125rem * var(--text-scale)); overflow-wrap: anywhere; }
+.pending-fold span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pending-fold small { margin-left: auto; color: var(--mu); font-weight: 600; }
+.pending-fold .ic { flex: none; transition: transform .12s; }
+.pending-fold.open .ic { transform: rotate(90deg); }
+.pending-add { display: flex; gap: .375rem; margin: .5rem 0 .25rem; }
+.pending-add .inp { flex: 1 1 auto; min-width: 0; min-height: 44px; }
+.pending-add .btn { flex: none; padding-inline: .75rem; }
+.pending-row { border: 1px solid var(--ln); border-left: 3px solid var(--c); border-radius: .5rem; margin-bottom: .25rem; padding: .125rem .25rem; background: var(--sf); min-width: 0; }
 /* A finger presses and holds a row to drag it: no text selection, no callout (Q-A 17.7). */
 .pending-task { display: flex; align-items: center; gap: .375rem; min-width: 0; min-height: 2.75rem; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .pending-task > b { margin-left: auto; font-size: calc(.8125rem * var(--text-scale)); }
 .pending-task .nm { min-width: 0; }
 .pending-task .nm b, .pending-task .nm small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pending-task .nm b { font-size: calc(.8125rem * var(--text-scale)); }
+.pending-count { flex: none; margin-left: auto; padding: .0625rem .375rem; border-radius: 1rem; background: color-mix(in srgb, var(--pos) 16%, var(--sf)); color: var(--pos); font-style: normal; font-weight: 700; font-size: calc(.75rem * var(--text-scale)); }
+.pending-count + b { margin-left: 0; }
+.pending-done { flex: none; padding-inline: .625rem; }
 .pending-drag { flex: none; cursor: grab; }
-.pending-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .25rem; }
-.pending-actions .btn { padding-inline: .5rem; }
-.pending-sheet button, .day-band-targets button, .day-plan button { min-width: 44px; min-height: 44px; }
-.day-band-targets { display: flex; flex-wrap: wrap; gap: .375rem; margin: .5rem .25rem; }
-.day-band-targets button { flex: 1 1 6.5rem; display: grid; padding: .375rem; border: 1px dashed var(--ln); font-size: calc(.8125rem * var(--text-scale)); }
-.day-band-targets small { font-size: calc(.6875rem * var(--text-scale)); color: var(--mu); }
-.day-band { position: absolute; left: 3.75rem; right: .375rem; background: color-mix(in srgb, var(--ac) 3%, transparent); border-top: 1px dashed var(--ln); pointer-events: none; }
-.day-band > span { position: absolute; right: .25rem; top: .125rem; font-size: calc(.625rem * var(--text-scale)); color: var(--mu); }
-.day-plan { position: absolute; left: 4rem; right: .375rem; height: 6rem; border: 2px dashed var(--c); border-radius: .5rem; padding: .25rem .375rem; background: var(--sf); display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr 1fr; gap: 0 .375rem; }
-.day-plan > b, .day-plan > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.day-plan > b { font-size: calc(.8125rem * var(--text-scale)); align-self: end; }
-.day-plan > small { font-size: calc(.6875rem * var(--text-scale)); color: var(--mu); }
-.day-plan > span { display: flex; align-items: center; grid-area: 1 / 2 / 3 / 3; gap: .25rem; }
-.day-plan .btn { padding-inline: .5rem; }
-.day-dot.planned { border-color: var(--ac); color: var(--ac); }
-.plan-drop { outline: 3px solid var(--ac); outline-offset: -3px; }
-.plan-drag-ghost { position: fixed; z-index: 1000; pointer-events: none; color: var(--sf); background: var(--ac); padding: .5rem .625rem; border-radius: .5rem; font-size: .8125rem; font-weight: 700; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 .25rem .75rem rgb(0 0 0 / .3); }
-.plan-drop-line { position: absolute; left: 3.5rem; right: 0; height: 3px; margin-top: -1px; border-radius: 2px; background: var(--ac); pointer-events: none; z-index: 4; }
+.pending-sheet button { min-width: 44px; min-height: 44px; }
+/* The drag ghost and the drop line (Q-A 23.2). A refused time turns red. */
+.tap-drop { outline: 3px solid var(--ac); outline-offset: -3px; }
+.tap-drop.refuse { outline-color: var(--neg); }
+.tap-drag-ghost { position: fixed; z-index: 1000; pointer-events: none; color: var(--sf); background: var(--ac); padding: .5rem .625rem; border-radius: .5rem; font-size: .8125rem; font-weight: 700; max-width: 15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 .25rem .75rem rgb(0 0 0 / .3); }
+.tap-drag-ghost.refuse { background: var(--neg); color: #fff; }
+.tap-drop-line { position: absolute; left: 3.5rem; right: 0; height: 3px; margin-top: -1px; border-radius: 2px; background: var(--ac); pointer-events: none; z-index: 4; }
+.tap-drop.refuse .tap-drop-line { background: var(--neg); }
 .edge, .pending-float { display: none; }
-@media (max-width: 599px) {
-  .day-plan { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
-  .day-plan > span { grid-area: 3 / 1 / 4 / 2; justify-content: flex-end; }
-}
-.pending-panel :focus-visible, .pending-float :focus-visible, .pending-sheet :focus-visible, .day-plan :focus-visible, .day-band-targets :focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
+.pending-panel :focus-visible, .pending-float :focus-visible, .pending-sheet :focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
 @media (min-width: 1000px) and (hover: hover) and (pointer: fine) {
   .planning-workspace { display: flex; align-items: flex-start; gap: .875rem; }
   .planning-content { flex: 1 1 0; }
@@ -1385,7 +1383,7 @@ body { font-size: calc(.9375rem * var(--text-scale)); }
   .float-body .scope-note { flex: none; }
   .float-body .pending-groups { flex: 1; min-height: 0; overflow: auto; }
   .float-corner { position: absolute; right: 0; bottom: 0; width: 1.25rem; height: 1.25rem; cursor: nwse-resize; border-radius: 0 0 .625rem 0; background: linear-gradient(135deg, transparent 0 55%, var(--mu) 55% 63%, transparent 63% 73%, var(--mu) 73% 81%, transparent 81%); }
-  :root[data-row-size="compact"] .pending-float button, :root[data-row-size="compact"] .pending-panel button, :root[data-row-size="compact"] .day-plan button { min-height: var(--control-height); min-width: var(--control-height); }
+  :root[data-row-size="compact"] .pending-float button, :root[data-row-size="compact"] .pending-panel button { min-height: var(--control-height); min-width: var(--control-height); }
 }
 .sidebar-brand, .nav-key, .sidebar-label, .main-table-head, .row-subtotal, .desktop-streak, .row-actions { display: none; }
 .nav-icon { display: contents; }

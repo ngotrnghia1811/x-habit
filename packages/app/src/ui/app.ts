@@ -5,13 +5,14 @@ import { addDays, dayStart } from "../data/derive"
 import { moveMonth, type ChartRange } from "../data/stats"
 import { entryTask, taskChoices, timelinePosition, type DayEntry } from "../data/day"
 import { fmt, signed } from "../data/format"
-import { saveClosedGroups, loadClosedGroups, loadPendingOpen, savePendingOpen } from "../data/prefs"
-import type { PlanTarget, TaskState, Timer } from "../data/types"
+import { saveClosedGroups, loadClosedGroups, loadPendingFolds, loadPendingOpen, savePendingFolds, savePendingOpen } from "../data/prefs"
+import { dropCheck } from "../data/pending"
+import type { TaskState, Timer } from "../data/types"
 import { focusMinutes, phaseLength, POMODORO_RANGE, type PomodoroNumber } from "../data/focus"
 import { beep, taskPath, updateStrip, wakeAudio } from "./focus-strip"
 import { dateKey } from "../data/stats"
 import { pendingPanel, type PanelMode } from "./pending-panel"
-import { wirePlanDrag } from "./plan-drag"
+import { wireTapDrag } from "./tap-drag"
 import { Panels } from "./panels"
 import { askOk } from "./ask-dialog"
 import { wireDrag } from "./drag"
@@ -35,7 +36,7 @@ import type { TabName, UiState, ViewData } from "./view-state"
 
 const TABS: [TabName, string, string][] = [
   ["main", "home", "Main"],
-  ["day", "clock", "Day"],
+  ["day", "clock", "Daily"],
   ["tasks", "tasks", "Tasks"],
   ["calendar", "calendar", "Calendar"],
   ["stats", "stats", "Stats"],
@@ -74,7 +75,10 @@ export class App {
   private readonly text: TextEditor
   // While a finger drags, the sheet keeps its old rows so the touched row stays in the page.
   private dragging = false
-  private readonly planDrag: { takeSuppress: () => boolean }
+  private readonly tapDrag: { takeSuppress: () => boolean }
+  // The folded groups of Pending (Q-A 21.4) and the text of the one-off field. Both survive a redraw.
+  private readonly folds = loadPendingFolds()
+  private oneOffDraft = ""
   private d!: Derived
   private lastScale: number | null = null
   private pointerDown = false
@@ -106,24 +110,33 @@ export class App {
     this.pendingDialog.addEventListener("cancel", (e) => { e.preventDefault(); this.closePending() })
     this.panels = new Panels(root, this.tabs, () => matchMedia(DESKTOP_LAYOUT).matches)
     this.text = new TextEditor(store, (message) => this.refresh(message, true))
-    // A drag shows Day, so the targets are on screen. A drag that ends without a plan puts the screen back.
+    // A drag shows Daily, so the hours are on screen. A drag that ends without a tap puts the screen back.
     let before: { tab: TabName; day: number; sheet: boolean } | null = null
-    this.planDrag = wirePlanDrag(root, () => {
-      before = { tab: this.ui.tab, day: this.ui.calendarDay, sheet: this.pendingDialog.open }
-      this.dragging = true
-      this.pendingDialog.close()
-      this.ui.tab = "day"
-      this.ui.calendarDay = dayStart(Date.now())
-      this.render()
-    }, (task, date, target) => this.makePlan(task, date, target), (dropped) => {
-      this.dragging = false
-      const back = before
-      before = null
-      if (dropped || !back) return
-      this.ui.tab = back.tab
-      this.ui.calendarDay = back.day
-      this.render()
-      if (back.sheet) this.pendingDialog.showModal()
+    this.tapDrag = wireTapDrag(root, {
+      begin: () => {
+        before = { tab: this.ui.tab, day: this.ui.calendarDay, sheet: this.pendingDialog.open }
+        this.dragging = true
+        this.pendingDialog.close()
+        this.ui.tab = "day"
+        this.ui.calendarDay = dayStart(Date.now())
+        this.render()
+      },
+      check: (date, minute) => {
+        const check = dropCheck(snapshot(this.store.doc), date, minute, Date.now())
+        return check.ok ? null : check.reason
+      },
+      drop: (task, date, minute) => this.dropTap(task, date, minute),
+      refused: (reason) => this.refresh(`Not logged: ${reason}.`),
+      finish: (dropped) => {
+        this.dragging = false
+        const back = before
+        before = null
+        if (dropped || !back) return
+        this.ui.tab = back.tab
+        this.ui.calendarDay = back.day
+        this.render()
+        if (back.sheet) this.pendingDialog.showModal()
+      },
     })
     root.addEventListener("click", (e) => { wakeAudio(); this.onClick(e) })
     root.addEventListener("change", (e) => this.onChange(e))
@@ -133,12 +146,16 @@ export class App {
       if (el.dataset["f"] === "ui-zoom") {
         this.look.setUiScale(Number(el.value) / 100)
         this.settings.dialog.querySelector('[data-testid="ui-scale"]')!.textContent = `${Math.round(this.look.uiScale * 100)}%`
-      } else this.onDayInput(e)
+      } else if (el.dataset["f"] === "oneoff") this.oneOffDraft = el.value
+      else this.onDayInput(e)
     })
     root.addEventListener("submit", (e) => {
       if ((e.target as Element).matches(".day-entry")) {
         e.preventDefault()
         this.submitDay()
+      } else if ((e.target as Element).matches(".pending-add")) {
+        e.preventDefault()
+        this.addOneOff()
       }
     })
     document.addEventListener("keydown", (e) => this.onKey(e))
@@ -202,6 +219,8 @@ export class App {
     const editingDay = input === document.activeElement
     const focusedDayButton = document.activeElement?.closest<HTMLElement>(".day-entry button")
     const caret = input?.selectionStart ?? 0
+    const typing = document.activeElement instanceof HTMLInputElement && document.activeElement.dataset["f"] === "oneoff" ? document.activeElement : null
+    const typingCaret = typing?.selectionStart ?? 0
     if (this.dayEntry && (this.dayEntry.day !== dayStart(Date.now()) || this.ui.tab !== "day" || dayStart(this.ui.calendarDay) !== this.dayEntry.day)) this.dayEntry = null
     this.tabs.innerHTML = `<div class="sidebar-brand" aria-hidden="true">${ic("spark", 22)} x-habit</div>` + TABS.map(
       ([k, icon, label], index) =>
@@ -230,29 +249,34 @@ export class App {
     const docked = desktop && this.pendingOpen && !floating
     if (withPending) {
       const content = this.view.innerHTML
-      this.view.innerHTML = `<div class="pending-toolbar"><button class="btn ghost" data-act="pending-toggle" aria-expanded="${desktop ? this.pendingOpen : this.pendingDialog.open}" aria-controls="${floating ? "pending-float" : "pending-panel"}">${ic("tasks", 18)} Pending tasks</button></div><div class="planning-workspace"><div class="planning-content">${content}</div>${docked ? this.panels.pendingEdge() : ""}<aside id="pending-panel" class="pending-panel${docked ? " is-open" : ""}" aria-label="Pending tasks">${docked ? pendingPanel(v, Date.now(), "docked") : ""}</aside></div>`
+      this.view.innerHTML = `<div class="pending-toolbar"><button class="btn ghost" data-act="pending-toggle" aria-expanded="${desktop ? this.pendingOpen : this.pendingDialog.open}" aria-controls="${floating ? "pending-float" : "pending-panel"}">${ic("tasks", 18)} Pending tasks</button></div><div class="planning-workspace"><div class="planning-content">${content}</div>${docked ? this.panels.pendingEdge() : ""}<aside id="pending-panel" class="pending-panel${docked ? " is-open" : ""}" aria-label="Pending tasks">${docked ? pendingPanel(v, Date.now(), "docked", this.folds, this.oneOffDraft) : ""}</aside></div>`
     } else this.pendingDialog.close()
     // The floating panel lives outside the view, so it stays over every tab.
     const showFloat = desktop && floating && this.pendingOpen
     this.panels.float.hidden = !showFloat
-    this.panels.body.innerHTML = showFloat ? pendingPanel(v, Date.now(), "float") : ""
+    this.panels.body.innerHTML = showFloat ? pendingPanel(v, Date.now(), "float", this.folds, this.oneOffDraft) : ""
     const floatGroups = this.panels.body.querySelector(".pending-groups")
     if (floatGroups) floatGroups.scrollTop = floatScroll
     if (!desktop && !this.dragging) {
       const pendingScroll = this.pendingDialog.querySelector(".pending-groups")?.scrollTop ?? 0
-      this.pendingDialog.innerHTML = pendingPanel(v, Date.now(), "sheet")
+      this.pendingDialog.innerHTML = pendingPanel(v, Date.now(), "sheet", this.folds, this.oneOffDraft)
       const groups = this.pendingDialog.querySelector(".pending-groups")
       if (groups) groups.scrollTop = pendingScroll
     }
     const nextPanel = this.view.querySelector(".pending-panel")
     if (nextPanel) nextPanel.scrollTop = pendingPanelScroll
     if (focusedEdge) this.view.querySelector<HTMLElement>('[data-edge="pending"]')?.focus({ preventScroll: true })
+    if (typing) {
+      const next = this.pendingField()
+      next?.focus({ preventScroll: true })
+      next?.setSelectionRange(typingCaret, typingCaret)
+    }
     this.view.scrollTop = scroll
     const timeline = this.view.querySelector<HTMLElement>(".day-scroll")
     if (timeline) {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
       const now = this.view.querySelector<HTMLElement>(".day-now")
-      timeline.scrollTop = oldDay === timeline.dataset["day"] && dayScroll !== undefined ? dayScroll : now ? parseFloat(now.style.top) * rem - timeline.clientHeight * 0.35 : 0
+      timeline.scrollTop = oldDay === timeline.dataset["day"] && dayScroll !== undefined ? dayScroll : now ? parseFloat(now.style.top) * rem - timeline.clientHeight * (this.dragging ? 0.85 : 0.35) : 0
     }
     if (editingDay && this.dayEntry) {
       const next = this.view.querySelector<HTMLInputElement>("#day-query")
@@ -436,15 +460,30 @@ export class App {
     this.view.querySelector<HTMLElement>('[data-act="pending-toggle"]')?.focus({ preventScroll: true })
   }
 
-  private makePlan(taskId: string, date: string, target: PlanTarget): void {
-    const plan = this.store.planTask(taskId, date, target)
-    if (!plan) { this.refresh("Plan a pending task for today only."); return }
+  // A drop on a Daily hour logged a normal tap at that time (Q-A 23.2). A refused drop only shows the reason.
+  private dropTap(taskId: string, date: string, minute: number): void {
+    const tap = this.store.dropTap(taskId, date, minute)
+    if (typeof tap === "string") { this.refresh(`Not logged: ${tap}.`); return }
     this.pendingDialog.close()
     this.ui.tab = "day"
     this.ui.calendarDay = dayStart(Date.now())
-    this.refresh("Task planned. No points added.", true)
-    const slot = this.view.querySelector<HTMLElement>(`.day-plan[data-plan-id="${CSS.escape(plan.id)}"]`)
-    slot?.scrollIntoView({ block: "nearest" })
+    const when = new Date(tap.time)
+    this.refresh(`${signed(tap.value)} ${this.store.task(tap.taskId)?.name ?? "Task"} at ${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`, true)
+    this.view.querySelector<HTMLElement>(`.day-event[data-tap-id="${CSS.escape(tap.id)}"]`)?.scrollIntoView({ block: "nearest" })
+  }
+
+  // The one-off field of Pending (Q-A 21.5). A name with an optional signed number.
+  private addOneOff(): void {
+    const task = this.store.addOneOff(this.oneOffDraft)
+    if (!task) { this.refresh("Type a name, for example Call bank +10."); return }
+    this.oneOffDraft = ""
+    this.folds.delete("oneoff")
+    savePendingFolds(this.folds)
+    this.refresh(`${task.name} added to One-off tasks`, true)
+  }
+
+  private pendingField(): HTMLInputElement | null {
+    return this.panels.body.querySelector<HTMLInputElement>('[data-f="oneoff"]') ?? this.pendingDialog.querySelector<HTMLInputElement>('[data-f="oneoff"]') ?? this.view.querySelector<HTMLInputElement>('.pending-panel [data-f="oneoff"]')
   }
 
   private redo(): void {
@@ -483,7 +522,7 @@ export class App {
 
   private onClick(e: MouseEvent): void {
     const target = e.target as Element
-    if (this.planDrag.takeSuppress() || this.menuWire.takeSuppress() || this.dragWire.takeSuppress()) {
+    if (this.tapDrag.takeSuppress() || this.menuWire.takeSuppress() || this.dragWire.takeSuppress()) {
       e.preventDefault()
       return
     }
@@ -517,13 +556,21 @@ export class App {
         this.render()
         this.panelButton(act === "pending-float" ? "pending-dock" : "pending-float")?.focus({ preventScroll: true })
         return
-      case "plan-remove":
-        if (this.store.removePlan(id)) this.refresh("Plan removed. No points changed.", true)
+      case "pending-fold": {
+        if (this.folds.has(v)) this.folds.delete(v)
+        else this.folds.add(v)
+        savePendingFolds(this.folds)
+        this.render()
+        for (const root of [this.panels.body, this.pendingDialog, this.view]) root.querySelector<HTMLElement>(`[data-act="pending-fold"][data-v="${CSS.escape(v)}"]`)?.focus({ preventScroll: true })
         return
-      case "plan-done": {
-        const tap = this.store.donePlan(id)
-        if (tap) this.refresh(`${signed(tap.value)} ${this.store.task(tap.taskId)?.name ?? "Task"}`, true)
-        else this.refresh("This task is no longer pending today.")
+      }
+      case "pending-done": {
+        // Done on a one-off is a normal tap at press time. The task leaves Pending.
+        const t = this.store.task(id)
+        const tap = this.store.tap(id)
+        if (!t || !tap) { this.refresh("This task is no longer open."); return }
+        fly(a, signed(tap.value), tap.value < 0)
+        this.refresh(`${signed(tap.value)} ${t.name}`, true)
         return
       }
       case "settings":
@@ -844,6 +891,8 @@ export class App {
       }
       return
     }
+    // The one-off field submits its form with Enter.
+    if (el.dataset["f"] === "oneoff") return
     if (e.key !== "Enter" || !el.matches?.("input")) return
     e.preventDefault()
     if (el.dataset["f"] === "newtag") {

@@ -93,7 +93,7 @@ export function mainTab(v: ViewData, now = Date.now()): { html: string; pct: num
     }
   }
   walk(null, 0)
-  const anyActive = v.s.tasks.some((t) => t.state === "active")
+  const anyActive = v.s.tasks.some((t) => t.state === "active" && !t.oneOff)
   const body = anyActive
     ? out.join("") || '<p class="empty">No task with this tag.</p>'
     : `<div class="empty" data-testid="empty"><p>No tasks yet. Add the first habit that you want to count.</p><button class="btn" data-act="addtask">${ic("plus", 18)} New task</button></div>`

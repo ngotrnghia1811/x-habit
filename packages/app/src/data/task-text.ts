@@ -38,7 +38,7 @@ export function printLine(t: Task, depth: number): string {
 
 // Active and hidden tasks, in tree order. Archived and deleted tasks, and what is inside them, stay out.
 export function printTree(tasks: readonly Task[]): { lines: string[]; ids: string[] } {
-  const kids = childrenOf(tasks)
+  const kids = childrenOf(tasks.filter((t) => !t.oneOff))
   const lines: string[] = []
   const ids: string[] = []
   const seen = new Set<string>()

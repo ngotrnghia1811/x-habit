@@ -130,6 +130,36 @@ async function dragTo(page, locator, where, held) {
   if (held) await held()
   await page.mouse.up()
 }
+// A point of the Daily ruler for a minute of the day, in page pixels.
+async function dayPoint(page, minute) {
+  const b = await page.locator(".day-ruler").boundingBox()
+  const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
+  return { x: b.x + 220, y: b.y + minute / 60 * 6 * rem }
+}
+// Scroll the Daily timeline so Now sits low in its box, as a drag from another tab does. Earlier hours then show above it.
+const nowLow = (page) => page.evaluate(() => {
+  const box = document.querySelector(".day-scroll")
+  const now = document.querySelector(".day-now")
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+  if (box && now) box.scrollTop = parseFloat(now.style.top) * rem - box.clientHeight * 0.85
+})
+// A visible earlier quarter of the Daily ruler: a point 60 px below the top of the timeline box, at least 15 minutes before now.
+// It is computed after the drag has started, because the first drag opens Daily and scrolls it.
+const earlierMinute = (page) => page.evaluate(() => {
+  const box = document.querySelector(".day-scroll").getBoundingClientRect()
+  const ruler = document.querySelector(".day-ruler").getBoundingClientRect()
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+  const d = new Date()
+  const nowQuarter = Math.floor((d.getHours() * 60 + d.getMinutes()) / 15) * 15
+  return Math.max(0, Math.min(Math.floor((box.top + 60 - ruler.top) / rem / 6 * 60 / 15) * 15, nowQuarter - 15))
+})
+const snapText = (minute) => { const m = Math.max(0, Math.min(1425, Math.round(minute / 15) * 15)); return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}` }
+// Drag a grip to an earlier visible quarter of the Daily ruler. Returns the time text of the drop.
+async function dropEarly(page, grip) {
+  let minute = 0
+  await dragTo(page, grip, async () => { minute = await earlierMinute(page); return dayPoint(page, minute) })
+  return snapText(minute)
+}
 async function dragBy(page, locator, dx, dy) {
   const from = await center(locator)
   await page.mouse.move(from.x, from.y)
@@ -335,7 +365,7 @@ try {
   expect(await second.locator('.log-row[data-kind="tap"]').count() === 2, "second client retains the original Day tap row after Undo")
   await tab(page, "tasks")
   await page.locator('.th [data-act="addtask"]').click()
-  await page.locator('[data-f="name"]').fill("Planned reading")
+  await page.locator('[data-f="name"]').fill("Night reading")
   await page.locator('[data-f="name"]').press("Enter")
   await page.getByTestId("sheet").locator('[data-act="quick"][data-v="20"]').click()
   await page.getByTestId("sheet").locator('[data-act="close"]').click()
@@ -346,23 +376,88 @@ try {
   await page.locator('[data-act="theme"][data-v="light"]').click()
   await tab(page, "main")
   await shot(page, "pending-main-light")
-  // P20: no Plan button. Drag the grip to the Evening band (Q-A 17.7).
-  expect(await page.locator('.pending-panel [data-act="plan-menu"]').count() === 0, "P20: Electron pending rows have no Plan button")
-  await dragTo(page, page.locator('.pending-panel .pending-row').filter({ hasText: "Planned reading" }).locator(".pending-drag"), () => center(page.locator('[data-plan-band="evening"]')))
-  const plan = page.getByTestId("day-plan")
-  expect(await plan.isVisible() && (await plan.textContent()).includes("Evening") && await page.getByTestId("calendar-net").textContent() === "+20", "Electron plans one dashed evening slot with no points")
-  await shot(page, "pending-day-light")
-  await tab(second, "day")
-  await second.getByTestId("day-plan").waitFor()
-  expect((await second.getByTestId("day-plan").textContent()).includes("Planned reading"), "Electron plan syncs to the second browser")
+  // ---- P25: no Plan, Daily tab, a drop logs a tap, repeated and one-off tasks (Q-A 22.3, Q-A 23.2) ----
+  const p25Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `desktop-p25-${name}.png`) })
+  const panel = page.locator(".pending-panel.is-open")
+  const nightRow = panel.locator('.pending-row').filter({ hasText: "Night reading" })
+  expect((await page.getByTestId("tab-day").textContent()).includes("Daily") && await panel.getByText(/plan/i).count() === 0 && await page.locator('[data-act^="plan-"],[data-plan-band],.day-plan').count() === 0, "P25: Electron names the tab Daily and shows no Plan control")
+  expect(await panel.locator('[data-testid="pending-add"]').isVisible() && await panel.locator('[data-group="repeated"]').isVisible() && await panel.locator('[data-group="oneoff"]').isVisible(), "P25: Electron Pending has a quick-add box and two groups")
+  await p25Shot("pending-light")
+  expect(await page.evaluate(() => window.__xhabitCheck.ageRound(36 * 3_600_000)), "P25: the check moves the round start back so an earlier hour is inside the round")
+  // Drop on an earlier hour of today: a normal tap at that time.
+  const earlyText = await dropEarly(page, nightRow.locator(".pending-drag"))
+  await page.locator('[data-testid="day-event"]').filter({ hasText: "Night reading" }).waitFor()
+  const ev = page.locator('[data-testid="day-event"]').filter({ hasText: "Night reading" })
+  expect(await page.getByTestId("tab-day").getAttribute("aria-current") === "page" && (await ev.locator("time").textContent()).startsWith(earlyText), "P25: a drag to an earlier hour logs a tap at that time", `${earlyText} / ${await ev.locator("time").textContent()}`)
+  expect((await waitTotal(page, "40")).trim() === "40", "P25: the dropped tap adds its +20 to the total like a normal tap")
+  await tab(page, "day")
+  expect(await nightRow.isVisible() && (await nightRow.textContent()).includes("✓ 1"), "P25: a repeated task stays in Pending with a done-today count")
+  await p25Shot("day-dropped-light")
+  await tab(second, "stats")
+  expect((await second.locator('.log-row[data-kind="tap"]').first().textContent() + await second.locator('.log-row[data-kind="tap"]').last().textContent()).includes(`+20 Night reading at ${earlyText}`), "P25: the click log row says the tap and its time", await second.locator('.log-row[data-kind="tap"]').allTextContents().then((t) => t.join(" | ")))
+  expect(((await waitTotal(second, "40")) ?? "").trim() === "40", "P25: the dropped tap syncs to the second browser")
+  await tab(page, "main")
+  await page.getByTestId("undo").click()
+  expect((await waitTotal(page, "20")).trim() === "20", "P25: Undo takes the dropped tap back")
+  // A time after Now is refused, with a label, and records nothing.
+  await tab(page, "day")
+  const nowMinute = await page.evaluate(() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() })
+  if (nowMinute < 1380) {
+    let ghostText = ""
+    let ghostRefuse = false
+    await dragTo(page, nightRow.locator(".pending-drag"), () => dayPoint(page, nowMinute + 60), async () => {
+      ghostText = (await page.locator(".tap-drag-ghost").textContent()) ?? ""
+      ghostRefuse = await page.locator(".tap-drag-ghost.refuse").count() === 1
+    })
+    expect(ghostRefuse && ghostText.includes("After now"), "P25: a drag after Now shows a red label that says so", ghostText)
+    await p25Shot("drag-refused-light")
+    expect((await waitTotal(page, "20")).trim() === "20" && await page.locator('[data-testid="day-event"]').filter({ hasText: "Night reading" }).count() === 0, "P25: a drop after Now records nothing")
+  } else expect(true, "P25: a drop after Now is refused (skipped, the run is near midnight)")
+  // One-off tasks: quick-add, no Main or Tasks row, Done, Undo, and a drop.
+  await tab(page, "main")
+  const add = panel.locator('[data-f="oneoff"]')
+  await add.fill("Call bank +10")
+  await add.press("Enter")
+  const oneRow = panel.locator('[data-group="oneoff"] .pending-row').filter({ hasText: "Call bank" })
+  await oneRow.waitFor()
+  expect(await page.locator('.row[data-name="Call bank"]').count() === 0 && (await panel.locator('[data-group="oneoff"]').textContent()).includes("+10"), "P25: a one-off added in Pending shows only there, not on Main")
+  await tab(page, "tasks")
+  expect(await page.locator('.trow[data-name="Call bank"]').count() === 0, "P25: a one-off is not in the Tasks list")
+  await tab(page, "main")
+  await oneRow.getByRole("button", { name: "Done" }).click()
+  expect((await waitTotal(page, "30")).trim() === "30" && await oneRow.count() === 0, "P25: Done on a one-off adds its value and removes it from Pending")
+  await page.getByTestId("undo").click()
+  await oneRow.waitFor()
+  expect((await waitTotal(page, "20")).trim() === "20", "P25: Undo of Done brings the one-off back")
+  await tab(page, "day")
+  await nowLow(page)
+  await dropEarly(page, oneRow.locator(".pending-drag"))
+  await page.locator('[data-testid="day-event"]').filter({ hasText: "Call bank" }).waitFor()
+  expect(await oneRow.count() === 0 && (await waitTotal(page, "30")).trim() === "30", "P25: a drop of a one-off logs its tap and removes it from Pending")
+  await p25Shot("oneoff-dropped-light")
+  await tab(page, "main")
+  await page.getByTestId("undo").click()
+  await oneRow.waitFor()
+  expect((await waitTotal(page, "20")).trim() === "20", "P25: Undo of the drop brings the one-off back")
+  // Folding.
+  const foldRepeated = panel.locator('[data-act="pending-fold"][data-v="repeated"]')
+  const foldOne = panel.locator('[data-act="pending-fold"][data-v="oneoff"]')
+  await foldRepeated.click()
+  await foldOne.click()
+  expect(await panel.locator(".pending-row").count() === 0 && await panel.locator('[data-act="pending-fold"][aria-expanded="false"]').count() === 2, "P25: both Pending groups fold")
+  await p25Shot("folded-light")
+  await page.reload()
+  await panel.waitFor()
+  expect(await panel.locator(".pending-row").count() === 0 && await panel.locator('[data-act="pending-fold"][aria-expanded="false"]').count() === 2, "P25: the fold state survives a reload on this device")
+  await foldRepeated.click()
+  await foldOne.click()
+  expect(await panel.locator(".pending-row").count() >= 2, "P25: a folded group opens again")
   await settings(page)
   await page.locator('[data-act="theme"][data-v="dark"]').click()
+  await tab(page, "main")
+  await p25Shot("pending-dark")
   await tab(page, "day")
-  await shot(page, "pending-day-dark")
-  await plan.getByRole("button", { name: "Done", exact: true }).click()
-  expect((await waitTotal(page, "40")).trim() === "40", "Electron planned Done adds one normal +20 tap")
-  await page.getByTestId("undo").click()
-  expect((await waitTotal(page, "20")).trim() === "20" && (await page.locator(".pending-panel").textContent()).includes("Planned reading"), "Undo Done restores the plan and the existing total 20")
+  await p25Shot("day-dark")
   // ---- P20: resizable panels and the floating pending panel (Q-A 17.6, Q-A 11.5) ----
   const pend = ".pending-panel.is-open"
   const sideEdge = page.locator(".edge-side")
@@ -446,11 +541,17 @@ try {
   await desktop.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setSize(w, h), size)
   await page.waitForFunction((w) => innerWidth === w, size[0])
   await dragBy(page, floatPanel.locator(".pending-heading h3"), 3000, 3000)
-  const planRow = floatPanel.locator(".pending-row").filter({ hasText: "Planned reading" })
-  await dragTo(page, planRow.locator(".pending-drag"), () => center(page.locator('[data-plan-band="morning"]')))
-  await page.getByTestId("day-plan").waitFor()
-  expect(await page.getByTestId("tab-day").getAttribute("aria-current") === "page" && (await page.getByTestId("day-plan").textContent()).includes("Morning") && await floatPanel.isVisible() && await page.getByTestId("calendar-net").textContent() === "+20", "P20: a drag from the floating panel moves the plan to Morning and plans no points")
+  const floatRow = floatPanel.locator(".pending-row").filter({ hasText: "Night reading" })
+  await tab(page, "main")
+  const earlyFloatText = await dropEarly(page, floatRow.locator(".pending-drag"))
+  await page.locator('[data-testid="day-event"]').filter({ hasText: "Night reading" }).waitFor()
+  expect(await page.getByTestId("tab-day").getAttribute("aria-current") === "page" && await floatPanel.isVisible() && (await floatRow.textContent()).includes("✓ 1"), "P25: a drag from the floating panel logs a tap at that time and the panel stays")
+  expect((await floatRow.count()) === 1 && earlyFloatText.length === 5, "P25: the floating drop reports its time", earlyFloatText)
   await p20Shot(page, "float-day-dark")
+  await tab(page, "main")
+  await page.getByTestId("undo").click()
+  expect((await waitTotal(page, "20")).trim() === "20", "P25: Undo takes the tap of the floating drag back")
+  await tab(page, "day")
   const before = await box()
   await page.reload()
   await floatPanel.waitFor()
@@ -474,11 +575,11 @@ try {
   await settings(page)
   await page.locator('[data-act="theme"][data-v="light"]').click()
   await tab(page, "main")
-  const focusRow = page.locator('.row[data-name="Planned reading"]')
+  const focusRow = page.locator('.row[data-name="Night reading"]')
   await focusRow.getByTestId("timer-button").click()
   const strip = page.getByTestId("focus-strip")
   await strip.waitFor()
-  expect(await strip.getAttribute("data-status") === "running" && (await strip.textContent()).includes("Planned reading") && await page.getByTestId("focus-skip").isVisible(), "Electron shows the focus strip with Pause, Skip and Stop")
+  expect(await strip.getAttribute("data-status") === "running" && (await strip.textContent()).includes("Night reading") && await page.getByTestId("focus-skip").isVisible(), "Electron shows the focus strip with Pause, Skip and Stop")
   const fit = await page.locator(".main-table-scroll").evaluate((el) => ({ width: innerWidth, pending: !!document.querySelector(".pending-panel.is-open"), fits: el.scrollWidth <= el.clientWidth + 1 }))
   expect((await page.locator(".main-table-head").textContent()).endsWith("Focus") && await focusRow.getByTestId("focus-min").isVisible() && fit.pending && fit.fits, "Electron Main shows the Focus column beside the open pending panel", JSON.stringify(fit))
   await tab(second, "main")
@@ -505,7 +606,7 @@ try {
   await page.getByTestId("tasks-view-text").click()
   await area.waitFor()
   const text0 = await area.inputValue()
-  expect(text0.includes("Push-ups +20") && text0.includes("Planned reading +20") && !text0.includes("(hidden)") && await page.getByTestId("text-state").textContent() === "Saved" && await page.getByTestId("text-save").isDisabled(), "P21: Text shows the whole tree, one task per line, and Save waits for a change", text0.replace(/\n/g, " | "))
+  expect(text0.includes("Push-ups +20") && text0.includes("Night reading +20") && !text0.includes("(hidden)") && await page.getByTestId("text-state").textContent() === "Saved" && await page.getByTestId("text-save").isDisabled(), "P21: Text shows the whole tree, one task per line, and Save waits for a change", text0.replace(/\n/g, " | "))
   expect(await page.getByTestId("text-gutter").locator("span").count() === text0.split("\n").length && await area.evaluate((el) => getComputedStyle(el).fontFamily.includes("monospace")), "P21: a monospace textarea with a line-number gutter")
   await p21Shot("text-dark")
   // Enter keeps the indent, Tab indents, Shift+Tab outdents.
@@ -562,11 +663,11 @@ try {
   // Rename keeps the task and its points. Move and archive.
   const openText = async () => { if (!await area.isVisible()) await page.locator('[data-act="tasks-view"][data-v="text"]').click() }
   await openText()
-  await area.evaluate((el) => { el.value = el.value.replace("Planned reading", "Reading plan"); el.dispatchEvent(new Event("input", { bubbles: true })) })
+  await area.evaluate((el) => { el.value = el.value.replace("Night reading", "Reading list"); el.dispatchEvent(new Event("input", { bubbles: true })) })
   await page.keyboard.press("Meta+s")
   expect((await page.getByTestId("text-summary").textContent()).includes("1 changed"), "P21: a renamed line is a change, not a new task")
   await page.getByTestId("text-confirm").click()
-  expect((await waitTotal(page, "20")).trim() === "20" && await page.locator('.row[data-name="Reading plan"]').count() === 1, "P21: a rename keeps the task and its points")
+  expect((await waitTotal(page, "20")).trim() === "20" && await page.locator('.row[data-name="Reading list"]').count() === 1, "P21: a rename keeps the task and its points")
   await tab(page, "tasks")
   await openText()
   await area.evaluate((el) => { el.value = el.value.split("\n").filter((l) => !l.includes("Warm up")).join("\n"); el.dispatchEvent(new Event("input", { bubbles: true })) })

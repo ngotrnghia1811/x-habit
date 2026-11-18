@@ -1,7 +1,6 @@
 import { addDays, counts, dayStart } from "./derive"
 import { compareIds } from "./stats"
-import type { Plan, Tap, Task } from "./types"
-import { planTime } from "./plans"
+import type { Tap, Task } from "./types"
 
 export interface TaskChoice { task: Task; path: string }
 export interface DayEntry { day: number; query: string; selectedId: string | null; value: number | null; active: number }
@@ -11,7 +10,7 @@ export function taskChoices(tasks: readonly Task[], query: string): TaskChoice[]
   const byId = new Map(tasks.map((t) => [t.id, t]))
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
   return tasks.flatMap((task): TaskChoice[] => {
-    if (task.value === null || task.state !== "active") return []
+    if (task.value === null || task.state !== "active" || task.oneOff) return []
     const names: string[] = []
     const seen = new Set<string>()
     let node: Task | undefined = task
@@ -35,7 +34,6 @@ export function entryTask(tasks: readonly Task[], entry: DayEntry | null, select
 
 export const HOUR_REM = 6
 export const CARD_REM = 4.5
-export const PLAN_REM = 6
 export const timelinePosition = (day: number, time: number): number => (time - dayStart(day)) / 3_600_000 * HOUR_REM
 
 export function dayHours(day: number): number[] {
@@ -47,18 +45,17 @@ export function dayHours(day: number): number[] {
 }
 
 // Dots keep their true elapsed-time position. Cards move down only to avoid overlap.
-export function timelineItems(day: number, taps: readonly Tap[], now: number, plans: readonly Plan[] = []): { id: string; time: number; anchor: number; top: number; tap?: Tap; plan?: Plan }[] {
+export function timelineItems(day: number, taps: readonly Tap[], now: number): { id: string; time: number; anchor: number; top: number; tap?: Tap }[] {
   const start = dayStart(day)
   const end = addDays(start, 1)
-  const items: { id: string; time: number; tap?: Tap; plan?: Plan }[] = taps.filter((t) => counts(t) && t.time >= start && t.time < end).map((tap) => ({ id: tap.id, time: tap.time, tap }))
-  for (const plan of plans) items.push({ id: plan.id, time: planTime(plan), plan })
+  const items: { id: string; time: number; tap?: Tap }[] = taps.filter((t) => counts(t) && t.time >= start && t.time < end).map((tap) => ({ id: tap.id, time: tap.time, tap }))
   if (dayStart(now) === start) items.push({ id: "now", time: now })
   items.sort((a, b) => a.time - b.time || compareIds(a.id, b.id))
   let bottom = -1
   return items.map((item) => {
     const anchor = timelinePosition(day, item.time)
     const top = Math.max(anchor, bottom + 0.375)
-    bottom = top + (item.plan ? PLAN_REM : CARD_REM)
+    bottom = top + CARD_REM
     return { ...item, anchor, top }
   })
 }

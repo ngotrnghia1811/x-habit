@@ -1,5 +1,5 @@
 import * as Y from "yjs"
-import { DEFAULT_SETTINGS, type FocusBlock, type LogEntry, type MapName, type Plan, type Round, type Settings, type Snapshot, type Tap, type Task, type Timer } from "./types"
+import { DEFAULT_SETTINGS, type FocusBlock, type LogEntry, type MapName, type Round, type Settings, type Snapshot, type Tap, type Task, type Timer } from "./types"
 
 // The one Yjs document of x-habit and its top-level maps (README.md, Data).
 // Each map value is a plain JSON object. A change writes the whole object.
@@ -50,7 +50,6 @@ export function snapshot(doc: Y.Doc): Snapshot {
   return {
     tasks: [...map<Task>(doc, "tasks").values()],
     taps: [...map<Tap>(doc, "taps").values()],
-    plans: [...map<Plan>(doc, "plans").values()],
     timers: [...map<Timer>(doc, "timers").values()],
     focus: [...map<FocusBlock>(doc, "focus").values()],
     rounds: [...map<Round>(doc, "rounds").values()],

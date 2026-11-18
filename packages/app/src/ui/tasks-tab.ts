@@ -38,7 +38,7 @@ function trow(v: ViewData, t: Task, depth: number, withPath: boolean): string {
 // canText: the Mac layout shows the List/Text switch (Q-A 17.8). The phone has the List only.
 export function tasksTab(v: ViewData, canText = false): string {
   const { ui, s, d } = v
-  const count = (st: TaskState): number => s.tasks.filter((t) => t.state === st).length
+  const count = (st: TaskState): number => s.tasks.filter((t) => t.state === st && !t.oneOff).length
   const seg = FILTERS.map(
     ([st, label]) => `<button data-act="filter" data-v="${st}" aria-pressed="${ui.filter === st}">${label} <em>${count(st)}</em></button>`,
   ).join("")
@@ -53,7 +53,7 @@ export function tasksTab(v: ViewData, canText = false): string {
     }
     walk(null, 0)
   } else {
-    for (const t of s.tasks) if (t.state === ui.filter && matchesTag(d, t, ui.tag)) rows += trow(v, t, 0, true)
+    for (const t of s.tasks) if (t.state === ui.filter && !t.oneOff && matchesTag(d, t, ui.tag)) rows += trow(v, t, 0, true)
   }
   const view = canText ? `<div class="seg" role="group" aria-label="Tasks view" data-testid="tasks-view"><button data-act="tasks-view" data-v="list" aria-pressed="true" data-testid="tasks-view-list">List</button><button data-act="tasks-view" data-v="text" aria-pressed="false" data-testid="tasks-view-text">Text</button></div>` : ""
   return `<div class="th"><h2>Tasks</h2>${view}<button class="btn" data-act="addtask">${ic("plus", 18)} New task</button></div>

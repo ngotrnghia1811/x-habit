@@ -4,11 +4,10 @@ import { map, randomId, readSettings, snapshot } from "./doc"
 import { fmt, signed } from "./format"
 import { applySide, History, type Change, type Step } from "./history"
 import { COLORS } from "./palette"
-import { pendingChoices, planLabel, planTime, validTarget } from "./plans"
-import { dateKey } from "./stats"
+import { canDrop, dropCheck, minuteText, parseOneOff } from "./pending"
 import type { TreePlan } from "./task-text"
 import { advance, currentTimer, focusMinutes, MINUTE, newTimer, nextPhase, phaseKey, timeLeft } from "./focus"
-import type { FocusBlock, LogKind, MapName, Plan, PlanTarget, Round, Settings, Tap, Task, TaskState, Timer } from "./types"
+import type { FocusBlock, LogKind, MapName, Round, Settings, Tap, Task, TaskState, Timer } from "./types"
 
 export type PomodoroKey = keyof Pick<Settings, "focusMin" | "shortMin" | "longMin" | "longEvery" | "autoBreak" | "sound">
 const POMODORO_TEXT: Record<PomodoroKey, string> = { focusMin: "Focus length", shortMin: "Short break", longMin: "Long break", longEvery: "Long break after", autoBreak: "Start break by itself", sound: "Sound at the end" }
@@ -82,9 +81,12 @@ export class Store {
   // One tap adds the value of the task at this time (Q-A 2.5).
   tap(taskId: string): Tap | null { return this.recordTap(taskId) }
 
-  private recordTap(taskId: string, plan?: Plan, time = this.now()): Tap | null {
+  // `at` is the drop time of a drag from Pending. The click log row then says "at HH:MM".
+  private recordTap(taskId: string, time = this.now(), at = false): Tap | null {
     const task = this.task(taskId)
     if (!task || task.value === null) return null
+    // WHY: a one-off that has a tap is done. A second Done must not tap it again.
+    if (task.oneOff && snapshot(this.doc).taps.some((t) => t.taskId === taskId && t.mark === "none")) return null
     const tap: Tap = {
       id: randomId(),
       taskId,
@@ -94,41 +96,56 @@ export class Store {
       device: this.device.name,
       mark: "none",
     }
-    this.commit("tap", `${signed(tap.value)} ${task.name}`, (w) => {
+    const when = new Date(time)
+    this.commit("tap", `${signed(tap.value)} ${task.name}${at ? ` at ${minuteText(when.getHours() * 60 + when.getMinutes())}` : ""}`, (w) => {
       w.set("taps", tap.id, tap, { ...tap, mark: "undone" })
-      if (plan) w.set("plans", plan.id, { ...plan, mark: "done" })
     }, {
       tapId: tap.id,
     })
     return tap
   }
 
-  planTask(taskId: string, date: string, target: PlanTarget): Plan | null {
-    const now = this.now()
-    if (date !== dateKey(now) || !validTarget(target) || !pendingChoices(snapshot(this.doc), now).some((c) => c.task.id === taskId)) return null
-    // One plan per task and local date. Concurrent devices write the same Yjs key.
-    const id = `${date}/${taskId}`
-    const old = map<Plan>(this.doc, "plans").get(id)
-    const wallTime = new Date(planTime({ date, ...target }))
-    const normalized: PlanTarget = target.band ? target : { minute: wallTime.getHours() * 60 + wallTime.getMinutes() }
-    const plan: Plan = { ...normalized, id, taskId, date, created: old?.created ?? now, deviceId: this.device.id, mark: "none" }
-    if (old?.mark === "none" && old.minute === plan.minute && old.band === plan.band) return old
-    this.commit("plan", `${this.task(taskId)?.name}: ${old?.mark === "none" ? "move plan to" : "plan for"} ${planLabel(plan)}`, (w) => w.set("plans", id, plan))
-    return plan
+  // A drop from Pending on a Daily hour: a normal tap dated at the drop time (Q-A 23.2).
+  // Returns the tap, or the reason that the drop is refused. A refused drop records nothing.
+  dropTap(taskId: string, date: string, minute: number): Tap | string {
+    const s = snapshot(this.doc)
+    if (!canDrop(s, taskId)) return "Not in Pending"
+    const check = dropCheck(s, date, minute, this.now())
+    if (!check.ok) return check.reason
+    return this.recordTap(taskId, check.time, true) ?? "Not in Pending"
   }
 
-  removePlan(id: string): boolean {
-    const plan = map<Plan>(this.doc, "plans").get(id)
-    if (!plan || plan.date !== dateKey(this.now()) || plan.mark !== "none") return false
-    this.commit("plan", `${this.task(plan.taskId)?.name ?? "Task"}: remove plan`, (w) => w.set("plans", id, { ...plan, mark: "removed" }))
-    return true
+  // A one-off task of the Pending panel (Q-A 21.5). No expiry. Value 0 when the text has no number.
+  addOneOff(text: string): Task | null {
+    const parsed = parseOneOff(text)
+    if (!parsed) return null
+    const s = snapshot(this.doc)
+    const oneOffs = s.tasks.filter((t) => t.oneOff)
+    const task: Task = {
+      id: randomId(),
+      parentId: null,
+      order: 0,
+      name: parsed.name,
+      value: parsed.value,
+      icon: "spark",
+      color: COLORS[oneOffs.length % COLORS.length] ?? COLORS[0],
+      tags: [],
+      goal: null,
+      state: "active",
+      created: this.now(),
+      oneOff: true,
+    }
+    this.commit("add", `${task.name} (one-off, ${signed(parsed.value)})`, (w) => w.set("tasks", task.id, task))
+    return task
   }
 
-  donePlan(id: string): Tap | null {
-    const now = this.now()
-    const plan = map<Plan>(this.doc, "plans").get(id)
-    if (!plan || plan.date !== dateKey(now) || plan.mark !== "none" || !pendingChoices(snapshot(this.doc), now).some((c) => c.task.id === plan.taskId)) return null
-    return this.recordTap(plan.taskId, plan, now)
+  // Plans are gone (Q-A 22.3, Q-A 23.3). Delete the stored records. This is no Undo step and writes no log row.
+  // Old click log rows stay. Run it on load. A second run finds nothing.
+  clearPlans(): number {
+    const plans = map(this.doc, "plans")
+    const count = plans.size
+    if (count > 0) this.doc.transact(() => plans.clear(), LOCAL)
+    return count
   }
 
   // The Delete (x) of the click log (unit P5). The tap stays with the mark "deleted".

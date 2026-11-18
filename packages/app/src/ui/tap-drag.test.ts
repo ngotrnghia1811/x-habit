@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { LONG_PRESS_MS, MOVE_LIMIT_PX, pressDecision } from "./plan-drag"
+import { LONG_PRESS_MS, MOVE_LIMIT_PX, pressDecision } from "./tap-drag"
 
 describe("long press or scroll", () => {
   it("waits while the finger rests before the time is up", () => {

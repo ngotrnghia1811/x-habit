@@ -107,3 +107,10 @@ export function saveClosedGroups(ids: ReadonlySet<string>): void {
 
 export function loadPendingOpen(): boolean { return readJson("x-habit.pending-open") === true }
 export function savePendingOpen(open: boolean): void { writeJson("x-habit.pending-open", open) }
+
+// The folded groups of the Pending panel, per device (Q-A 21.4). "repeated", "oneoff" and "r:<path>".
+export function loadPendingFolds(): Set<string> {
+  const v = readJson("x-habit.pending-folds")
+  return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [])
+}
+export function savePendingFolds(ids: ReadonlySet<string>): void { writeJson("x-habit.pending-folds", [...ids]) }

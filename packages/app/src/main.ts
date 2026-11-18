@@ -2,9 +2,9 @@ import { IndexeddbPersistence } from "y-indexeddb"
 import { Store } from "./data/actions"
 import { DOC_NAME, map, newDoc, randomId, logEntries } from "./data/doc"
 import { deviceId, deviceName } from "./data/prefs"
-import type { FocusBlock, LogEntry, Snapshot, Tap, Task, Timer } from "./data/types"
+import type { FocusBlock, LogEntry, Round, Snapshot, Tap, Task, Timer } from "./data/types"
 import { focusBeeps } from "./ui/focus-strip"
-import { addDays, dayStart } from "./data/derive"
+import { addDays, currentRound, dayStart } from "./data/derive"
 import { hubUrl } from "./sync/hub-url"
 import { RoomLink, SYNC_OFF } from "./sync/room-link"
 import { App } from "./ui/app"
@@ -25,6 +25,11 @@ interface TestHook {
   focusBlocks(): FocusBlock[]
   focusBeeps(): number
   ageFocus(ms: number): boolean
+  // Moves the start of the current round back, so a check can drop a tap on an earlier hour of today.
+  ageRound(ms: number): boolean
+  // Plans are gone (Q-A 23.3). The sync check writes old plan records and counts them, to test the clean-up.
+  seedPlans(): number
+  planCount(): number
 }
 
 // WHY 4 s: a first start waits this long for the rounds of the hub.
@@ -62,6 +67,9 @@ async function start(): Promise<void> {
   }
   const store = new Store(doc, { id: deviceId(), name: deviceName(navigator.userAgent) })
   store.ensureFirstRound()
+  // Plans are gone (Q-A 22.3, Q-A 23.3). Delete the stored records now and again when the hub data has arrived.
+  store.clearPlans()
+  if (link) void link.whenSynced(FIRST_SYNC_WAIT_MS).then(() => store.clearPlans())
   const root = document.getElementById("app")
   if (!root) return
   new App(root, store, look, link ?? SYNC_OFF)
@@ -112,6 +120,20 @@ async function start(): Promise<void> {
       const t = store.focusTimer()
       if (!navigator.webdriver || t?.status !== "running") return false
       doc.transact(() => map<Timer>(doc, "timers").set(t.id, { ...t, start: t.start - ms }), "check-seed")
+      return true
+    },
+    seedPlans() {
+      if (!navigator.webdriver) return 0
+      doc.transact(() => {
+        for (const id of ["2026-11-15/old-a", "2026-11-15/old-b"]) map<unknown>(doc, "plans").set(id, { id, taskId: "old", date: "2026-11-15", minute: 600, created: 1, deviceId: "old", mark: "none" })
+      }, "check-seed")
+      return map(doc, "plans").size
+    },
+    planCount: () => map(doc, "plans").size,
+    ageRound(ms) {
+      const round = currentRound([...map<Round>(doc, "rounds").values()])
+      if (!navigator.webdriver || !round) return false
+      doc.transact(() => map<Round>(doc, "rounds").set(round.id, { ...round, start: round.start - ms }), "check-seed")
       return true
     },
   }

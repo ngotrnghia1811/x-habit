@@ -12,7 +12,13 @@ export const dayText = (day: number, points?: DayPoints): string => `${fullDate(
 export function tapName(tap: Tap, v: ViewData, saved: ReadonlyMap<string, string>): string {
   const text = saved.get(tap.id)
   const prefix = `${signed(tap.value)} `
-  if (text?.startsWith(prefix)) return text.slice(prefix.length)
+  if (text?.startsWith(prefix)) {
+    // A drop from Pending saved "<name> at HH:MM". The tap time shows the time, so the name drops it (Q-A 23.2).
+    const when = new Date(tap.time)
+    const at = ` at ${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`
+    const name = text.slice(prefix.length)
+    return name.endsWith(at) && name.length > at.length ? name.slice(0, -at.length) : name
+  }
   return v.d.byId.get(tap.taskId)?.name ?? "Missing task"
 }
 
@@ -28,13 +34,13 @@ function dayButton(day: number, v: ViewData, points: DayPoints | undefined, week
 
 export const savedTexts = (log: readonly LogEntry[]): Map<string, string> => new Map(log.filter((e) => e.kind === "tap" && e.tapId).map((e) => [e.tapId as string, e.text]))
 
-// The selected date with its effective taps. Calendar adds "Open day". The Day tab does not.
+// The selected date with its effective taps. Calendar adds "Open in Daily". The Daily tab does not.
 export function dayDetail(v: ViewData, log: readonly LogEntry[], openDay: boolean): string {
   const day = dayStart(v.ui.calendarDay)
   const selected = dailyPoints(v.s.taps).get(day)
   const saved = savedTexts(log)
   const taps = selected?.taps.map((tap) => `<div class="tap-detail" data-testid="calendar-tap" data-tap-id="${esc(tap.id)}"><span class="nm"><b>${esc(tapName(tap, v, saved))}</b><small><time datetime="${new Date(tap.time).toISOString()}">${clockTime(tap.time)}</time> · ${esc(tap.device)}</small></span><b class="${tap.value < 0 ? "neg" : "pos"}">${signed(tap.value)}</b></div>`).join("")
-  return `<section class="stat-panel" data-testid="calendar-detail"><div class="panel-head"><h3>${esc(fullDate(day))}</h3>${openDay ? `<button class="btn" data-act="calendar-open" data-testid="calendar-open" aria-label="Open the Day tab on ${esc(fullDate(day))}">${ic("clock", 18)} Open day</button>` : ""}<b class="${(selected?.net ?? 0) < 0 ? "neg" : "pos"}" data-testid="calendar-net">${selected ? signed(selected.net) : "0"}</b></div>
+  return `<section class="stat-panel" data-testid="calendar-detail"><div class="panel-head"><h3>${esc(fullDate(day))}</h3>${openDay ? `<button class="btn" data-act="calendar-open" data-testid="calendar-open" aria-label="Open Daily on ${esc(fullDate(day))}">${ic("clock", 18)} Open in Daily</button>` : ""}<b class="${(selected?.net ?? 0) < 0 ? "neg" : "pos"}" data-testid="calendar-net">${selected ? signed(selected.net) : "0"}</b></div>
   <p class="scope-note">${selected?.taps.length ?? 0} effective taps · All tags and rounds · Local time</p>${taps || '<p class="empty">No taps on this day.</p>'}<p class="scope-note">Undone and deleted taps do not count here. See Click log for the full history.</p></section>`
 }
 

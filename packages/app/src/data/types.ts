@@ -23,6 +23,8 @@ export interface Task {
   focusMin?: number | null
   shortMin?: number | null
   longMin?: number | null
+  // A one-off task of the Pending panel (Q-A 21.5, Q-A 22.3). Main, Tasks and Text do not show it.
+  oneOff?: boolean
 }
 
 export interface Tap {
@@ -43,17 +45,6 @@ export interface Round {
   goal: number
 }
 
-export type PlanBand = "morning" | "afternoon" | "evening"
-export type PlanTarget = { minute: number; band?: never } | { band: PlanBand; minute?: never }
-export type Plan = PlanTarget & {
-  id: string
-  taskId: string
-  date: string
-  created: number
-  deviceId: string
-  mark: "none" | "removed" | "done"
-}
-
 export type LogKind =
   | "tap"
   | "undo"
@@ -69,6 +60,7 @@ export type LogKind =
   | "round"
   | "goal"
   | "setting"
+  // Old rows only. Plans are gone (Q-A 22.3). Stats still shows the saved rows.
   | "plan"
   | "focus"
 
@@ -136,8 +128,6 @@ export const DEFAULT_SETTINGS: Settings = { goal: 10_000, barZoom: true, focusMi
 // A plain copy of the whole document, for the pure rules in derive.ts.
 export interface Snapshot {
   tasks: Task[]
-  // Optional for old documents and clients. snapshot() always supplies it.
-  plans?: Plan[]
   // Optional for old documents. snapshot() always supplies them.
   timers?: Timer[]
   focus?: FocusBlock[]

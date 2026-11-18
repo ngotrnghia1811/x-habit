@@ -275,7 +275,8 @@ export function derive(s: Snapshot, now: number): Derived {
     today: sumTaps(todayTaps),
     streak: dailyStreak(live, now),
     byId,
-    kids,
+    // Main and Tasks walk this map. A one-off task lives in Pending only (Q-A 21.5).
+    kids: childrenOf(s.tasks.filter((t) => !t.oneOff)),
     info,
   }
 }
