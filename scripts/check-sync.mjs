@@ -282,6 +282,33 @@ try {
   await phone.shot("main-synced")
   await mac.shot("main-synced")
 
+  // ---- P9: one synced Pomodoro timer (Q-A 15.2) ----
+  const p9Shot = (device, name) => device.page.screenshot({ path: path.join(LOG_DIR, `p9-sync-${device.label}-${name}.png`) })
+  const stripIs = (device, attr, value) => device.page.waitForFunction(([a, v]) => document.querySelector('[data-testid="focus-strip"]')?.getAttribute(a) === v, [attr, value], { timeout: 10_000 }).then(() => true, () => false)
+  const focusOf = (device) => device.page.evaluate(() => ({ blocks: window.__xhabitCheck.focusBlocks().map((b) => `${b.id}:${b.minutes}`), rows: window.__xhabitCheck.logKinds().filter((k) => k === "focus").length }))
+  await mac.tab("main")
+  await phone.tab("main")
+  await phone.press(phone.page.locator('.row[data-name="Push-ups"] [data-testid="timer-button"]'))
+  expect(await stripIs(mac, "data-status", "running") && ((await mac.page.getByTestId("focus-strip").textContent()) ?? "").includes("Push-ups"), mac.step("P9: a timer started on the phone shows on the Mac"))
+  await p9Shot(phone, "running")
+  await p9Shot(mac, "running")
+  await mac.press(mac.page.getByTestId("focus-pause"))
+  const pausedTimes = [await mac.page.getByTestId("focus-time").textContent(), await phone.page.waitForFunction(() => document.querySelector('[data-testid="focus-strip"]')?.dataset.status === "paused", null, { timeout: 10_000 }).then(() => phone.page.getByTestId("focus-time").textContent(), () => "not paused")]
+  expect(pausedTimes[0] === pausedTimes[1], phone.step("P9: Pause on the Mac pauses the phone at the same time left"), pausedTimes.join(" and "))
+  await p9Shot(phone, "paused")
+  await phone.press(phone.page.getByTestId("focus-resume"))
+  expect(await stripIs(mac, "data-status", "running"), mac.step("P9: Resume on the phone runs the Mac timer again"))
+  // Both devices see the end. The block key makes the second write do nothing.
+  await phone.page.evaluate(() => window.__xhabitCheck.ageFocus(25 * 60_000))
+  const ended = [await stripIs(phone, "data-phase", "short"), await stripIs(mac, "data-phase", "short")]
+  await mac.page.waitForTimeout(2500)
+  const focusState = [await focusOf(phone), await focusOf(mac)]
+  expect(ended.every(Boolean) && focusState.every((f) => f.blocks.length === 1 && f.blocks[0].endsWith(":25") && f.rows === 1) && focusState[0].blocks[0] === focusState[1].blocks[0], "P9: the end of a block logs exactly one 25 min block on both devices", JSON.stringify(focusState))
+  expect((await phone.total()) === "60" && (await mac.total()) === "60", "P9: the focus block adds no points on either device")
+  await p9Shot(mac, "break")
+  await mac.press(mac.page.getByTestId("focus-stop"))
+  expect(await phone.page.getByTestId("focus-strip").waitFor({ state: "detached", timeout: 10_000 }).then(() => true, () => false), phone.step("P9: Stop on the Mac removes the strip on the phone"))
+
   // ---- the hub stops: both go Offline and keep their taps ----
   await stopHub()
   expect((await phone.syncState("offline")) === "offline", phone.step("the Sync row shows Offline when the hub stops"))

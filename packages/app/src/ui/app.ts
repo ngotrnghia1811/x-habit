@@ -6,7 +6,9 @@ import { moveMonth, type ChartRange } from "../data/stats"
 import { entryTask, taskChoices, timelinePosition, type DayEntry } from "../data/day"
 import { fmt, signed } from "../data/format"
 import { saveClosedGroups, loadClosedGroups, loadPendingOpen, savePendingOpen } from "../data/prefs"
-import type { PlanBand, PlanTarget, TaskState } from "../data/types"
+import type { PlanBand, PlanTarget, TaskState, Timer } from "../data/types"
+import { focusMinutes, phaseLength, POMODORO_RANGE, type PomodoroNumber } from "../data/focus"
+import { beep, taskPath, updateStrip, wakeAudio } from "./focus-strip"
 import { dateKey } from "../data/stats"
 import { pendingPanel, newPlanMenu, type PlanMenu } from "./pending-panel"
 import { wirePlanDrag } from "./plan-drag"
@@ -72,6 +74,8 @@ export class App {
   private dayEntry: DayEntry | null = null
   private clockDay = dayStart(Date.now())
   private renderTimer: ReturnType<typeof setTimeout> | undefined
+  // The timer at the last look. undefined: not looked yet, so no end message at start.
+  private seenTimer: Timer | null | undefined
   private readonly menuWire: { takeSuppress: () => boolean }
   private readonly dragWire: { takeSuppress: () => boolean }
 
@@ -101,7 +105,7 @@ export class App {
       this.ui.calendarDay = dayStart(Date.now())
       this.render()
     }, (task, date, target) => this.makePlan(task, date, target))
-    root.addEventListener("click", (e) => this.onClick(e))
+    root.addEventListener("click", (e) => { wakeAudio(); this.onClick(e) })
     root.addEventListener("change", (e) => this.onChange(e))
     root.addEventListener("keydown", (e) => this.onFieldKey(e))
     root.addEventListener("input", (e) => {
@@ -157,8 +161,10 @@ export class App {
     matchMedia(DESKTOP_LAYOUT).addEventListener("change", () => { this.pendingDialog.close(); this.render() })
     // A clock refresh preserves the timeline position and the input caret.
     window.setInterval(() => this.tickDay(), 15_000)
+    // The Pomodoro tick changes only the strip, unless a phase ends.
+    window.setInterval(() => this.tickFocus(), 1000)
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) this.tickDay()
+      if (!document.hidden) { this.tickDay(); this.tickFocus() }
     })
   }
 
@@ -246,6 +252,62 @@ export class App {
       name?.focus()
       name?.select()
     }
+    this.watchFocus()
+  }
+
+  // ---- Pomodoro (Q-A 15.2, Q-A 15.3) ----
+
+  private tickFocus(): void {
+    if (this.store.tickFocus().length) this.refreshSoon()
+    else updateStrip(this.view, this.store.focusTimer(), Date.now())
+  }
+
+  // A phase that ended at its planned time gets a beep and a bottom message
+  // on each open device. A Skip, a Stop or an old end (a sleeping Mac) does not.
+  private watchFocus(): void {
+    const t = this.store.focusTimer()
+    const prev = this.seenTimer
+    this.seenTimer = t
+    if (!prev || !t || prev.id !== t.id || prev.status !== "running" || t.seq !== prev.seq + 1) return
+    const end = prev.start + prev.length
+    if (t.start !== end || Date.now() - end > 60_000) return
+    const s = snapshot(this.store.doc).settings
+    const task = this.store.task(t.taskId)
+    const text = prev.phase === "focus"
+      ? `Focus done: ${Math.round(prev.length / 60_000)} min, ${task?.name ?? "Deleted task"}. ${t.status === "running" ? `Break ${Math.round(t.length / 60_000)} min.` : "Start the break when you are ready."}`
+      : "Break done. Start focus when you are ready."
+    if (s.sound) beep()
+    this.toast.show(text, false)
+  }
+
+  // ⏱ on a row. On the task of the timer it pauses or resumes. On another
+  // task it asks first, because only one timer runs (Q-A 15.3).
+  private async startFocus(id: string): Promise<void> {
+    const task = this.store.task(id)
+    const t = this.store.focusTimer()
+    if (!task || task.value === null) return
+    if (t?.taskId === id) {
+      if (t.status === "running") this.store.pauseFocus()
+      else this.store.resumeFocus()
+      this.render()
+      return
+    }
+    if (t && !(await askOk(`A timer runs for ${taskPath(this.d.byId, t.taskId)}. Stop it and start ${task.name}?`, "Stop and start"))) return
+    this.store.startFocus(id)
+    this.refresh(`Focus ${Math.round(phaseLength("focus", task, snapshot(this.store.doc).settings) / 60_000)} min: ${task.name}`)
+  }
+
+  // Stop and Skip say what counted: 1 minute or more of focus (Q-A 15.3).
+  private endFocus(how: "stop" | "skip"): void {
+    const t = this.store.focusTimer()
+    if (!t) return
+    const min = focusMinutes(t, Date.now())
+    const name = this.store.task(t.taskId)?.name ?? "Deleted task"
+    if (!(how === "stop" ? this.store.stopFocus() : this.store.skipFocus())) return
+    const done = how === "stop" ? "stopped" : "skipped"
+    this.refresh(t.phase !== "focus" ? (how === "stop" ? "Timer stopped." : "Break skipped. Start focus when you are ready.")
+      : t.status === "waiting" ? "Timer stopped."
+      : min >= 1 ? `Focus ${done}: ${min} min, ${name}.` : `Focus ${done}. Less than 1 minute does not count.`)
   }
 
   // Redraws, and shows the message with the bar zoom note when the scale changed.
@@ -588,6 +650,34 @@ export class App {
         this.look.resetSizes()
         this.render()
         return
+      case "focus-start":
+        void this.startFocus(id)
+        return
+      case "focus-pause":
+        this.store.pauseFocus()
+        this.render()
+        return
+      case "focus-resume":
+        this.store.resumeFocus()
+        this.render()
+        return
+      case "focus-skip":
+        return this.endFocus("skip")
+      case "focus-stop":
+        return this.endFocus("stop")
+      case "pomo-step": {
+        const [key, by] = v.split(":") as [PomodoroNumber, string]
+        const range = POMODORO_RANGE[key]
+        if (!range) return
+        const [min, max] = range
+        this.store.setPomodoro(key, Math.min(max, Math.max(min, snapshot(this.store.doc).settings[key] + Number(by))))
+        this.refresh()
+        return
+      }
+      case "pomo-switch":
+        if (v === "autoBreak" || v === "sound") this.store.setPomodoro(v, !snapshot(this.store.doc).settings[v])
+        this.refresh()
+        return
     }
     if (!edit) return
     // The fields of the edit sheet.
@@ -658,6 +748,11 @@ export class App {
     } else if (f === "goal") {
       const n = whole(el.value)
       this.store.editTask(edit.id, { goal: n > 0 ? n : null })
+    } else if (f === "task-focusMin" || f === "task-shortMin" || f === "task-longMin") {
+      // Empty uses Settings. 1 to 180 minutes.
+      const n = whole(el.value)
+      const key = f === "task-focusMin" ? "focusMin" : f === "task-shortMin" ? "shortMin" : "longMin"
+      this.store.editTask(edit.id, { [key]: n > 0 ? Math.min(180, n) : null } as Partial<Record<typeof key, number | null>>)
     } else if (f === "parent") {
       const parentId = el.value || null
       if (!this.store.setParent(edit.id, parentId)) this.toast.show(`${edit.name} cannot go inside itself`, false)

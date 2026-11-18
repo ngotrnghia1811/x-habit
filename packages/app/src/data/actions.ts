@@ -6,7 +6,11 @@ import { applySide, History, type Change, type Step } from "./history"
 import { COLORS } from "./palette"
 import { pendingChoices, planLabel, planTime, validTarget } from "./plans"
 import { dateKey } from "./stats"
-import type { LogKind, MapName, Plan, PlanTarget, Round, Tap, Task, TaskState } from "./types"
+import { advance, currentTimer, focusMinutes, MINUTE, newTimer, nextPhase, phaseKey, timeLeft } from "./focus"
+import type { FocusBlock, LogKind, MapName, Plan, PlanTarget, Round, Settings, Tap, Task, TaskState, Timer } from "./types"
+
+export type PomodoroKey = keyof Pick<Settings, "focusMin" | "shortMin" | "longMin" | "longEvery" | "autoBreak" | "sound">
+const POMODORO_TEXT: Record<PomodoroKey, string> = { focusMin: "Focus length", shortMin: "Short break", longMin: "Long break", longEvery: "Long break after", autoBreak: "Start break by itself", sound: "Sound at the end" }
 
 // Every user action is one transaction with the LOCAL origin. It writes the
 // change, one click log entry, and (for most actions) one Undo step.
@@ -144,7 +148,7 @@ export class Store {
 
   // An edit of the edit sheet. A changed value counts for new taps only,
   // because each tap keeps its own value.
-  editTask(taskId: string, patch: Partial<Pick<Task, "name" | "value" | "icon" | "color" | "goal" | "tags">>): boolean {
+  editTask(taskId: string, patch: Partial<Pick<Task, "name" | "value" | "icon" | "color" | "goal" | "tags" | "focusMin" | "shortMin" | "longMin">>): boolean {
     const task = this.task(taskId)
     if (!task) return false
     const fields = (Object.keys(patch) as (keyof typeof patch)[]).filter(
@@ -251,6 +255,110 @@ export class Store {
   setBarZoom(on: boolean): void {
     if (readSettings(this.doc).barZoom === on) return
     this.commit("setting", `Bar zoom ${on ? "on" : "off"}`, (w) => w.set("settings", "barZoom", on), { undo: false })
+  }
+
+  // Pomodoro lengths and switches of Settings (Q-A 15.1). Shared, with a log entry, no Undo step.
+  setPomodoro(key: PomodoroKey, value: number | boolean): boolean {
+    const s = readSettings(this.doc)
+    if (s[key] === value || (typeof value === "number" && (!Number.isInteger(value) || value < 1))) return false
+    const text = typeof value === "boolean" ? `${POMODORO_TEXT[key]} ${value ? "on" : "off"}` : key === "longEvery" ? `${POMODORO_TEXT[key]} ${value} blocks` : `${POMODORO_TEXT[key]} ${value} min`
+    this.commit("setting", text, (w) => w.set("settings", key, value), { undo: false })
+    return true
+  }
+
+  // ---- Pomodoro timer (Q-A 15.2, Q-A 15.3) ----
+  // Timer actions are not Undo steps, and only focus blocks add log rows.
+
+  focusTimer(): Timer | null {
+    return currentTimer([...map<Timer>(this.doc, "timers").values()])
+  }
+
+  private writeTimer(build: () => void): void {
+    this.doc.transact(build, LOCAL)
+  }
+
+  // A block of at least 1 minute. The key makes a second write of the same block do nothing.
+  private recordBlock(t: Timer, minutes: number, end: number, how: FocusBlock["how"]): void {
+    const key = phaseKey(t)
+    const blocks = map<FocusBlock>(this.doc, "focus")
+    if (minutes < 1 || blocks.has(key)) return
+    const block: FocusBlock = { id: key, taskId: t.taskId, minutes, end, how, deviceId: this.device.id, device: this.device.name }
+    blocks.set(key, block)
+    const id = `focus-${key}`
+    const text = `Focus ${minutes} min, ${this.task(t.taskId)?.name ?? "Missing task"}${how === "done" ? "" : ` (${how})`}`
+    map(this.doc, "log").set(id, { id, time: end, deviceId: this.device.id, device: this.device.name, kind: "focus", text })
+  }
+
+  // ⏱ on a task. The screen asks before it replaces a running timer.
+  startFocus(taskId: string): Timer | null {
+    const task = this.task(taskId)
+    if (!task || task.value === null) return null
+    const now = this.now()
+    const old = this.focusTimer()
+    // WHY all timers: a stopped timer from a device with a fast clock must not hide this start.
+    const seen = Math.max(0, ...[...map<Timer>(this.doc, "timers").values()].map((t) => t.created))
+    const timer = newTimer(randomId(), taskId, Math.max(now, seen + 1), task, readSettings(this.doc))
+    timer.start = now
+    this.writeTimer(() => {
+      if (old) this.stopTimer(old, now)
+      map(this.doc, "timers").set(timer.id, timer)
+    })
+    return timer
+  }
+
+  private stopTimer(t: Timer, now: number): void {
+    this.recordBlock(t, focusMinutes(t, now), now, "stopped")
+    map(this.doc, "timers").set(t.id, { ...t, status: "stopped", left: timeLeft(t, now) })
+  }
+
+  // Stop early: the minutes done count if at least 1 minute.
+  stopFocus(): boolean {
+    const t = this.focusTimer()
+    if (!t) return false
+    this.writeTimer(() => this.stopTimer(t, this.now()))
+    return true
+  }
+
+  pauseFocus(): boolean {
+    const t = this.focusTimer()
+    if (t?.status !== "running") return false
+    const now = this.now()
+    this.writeTimer(() => map(this.doc, "timers").set(t.id, { ...t, status: "paused", left: timeLeft(t, now) }))
+    return true
+  }
+
+  // Resume a paused phase, or start a waiting phase.
+  resumeFocus(): boolean {
+    const t = this.focusTimer()
+    if (t?.status !== "paused" && t?.status !== "waiting") return false
+    const now = this.now()
+    this.writeTimer(() => map(this.doc, "timers").set(t.id, { ...t, status: "running", start: now - (t.length - t.left) }))
+    return true
+  }
+
+  // Skip ends a focus block now (its minutes count) or ends a break.
+  skipFocus(): boolean {
+    const t = this.focusTimer()
+    if (!t || (t.status === "waiting" && t.phase === "focus")) return false
+    const now = this.now()
+    this.writeTimer(() => {
+      this.recordBlock(t, focusMinutes(t, now), now, "skipped")
+      map(this.doc, "timers").set(t.id, nextPhase(t, now, this.task(t.taskId), readSettings(this.doc)))
+    })
+    return true
+  }
+
+  // The clock tick of each open device. The first device that sees the end writes it.
+  tickFocus(): Timer[] {
+    const t = this.focusTimer()
+    if (t?.status !== "running") return []
+    const { timer, ended } = advance(t, this.now(), this.task(t.taskId), readSettings(this.doc))
+    if (ended.length === 0) return []
+    this.writeTimer(() => {
+      for (const e of ended) if (e.phase === "focus") this.recordBlock(e, Math.floor(e.length / MINUTE), e.start + e.length, "done")
+      map(this.doc, "timers").set(timer.id, timer)
+    })
+    return ended
   }
 
   undo(): Step | null {

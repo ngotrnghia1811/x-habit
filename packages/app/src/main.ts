@@ -2,7 +2,8 @@ import { IndexeddbPersistence } from "y-indexeddb"
 import { Store } from "./data/actions"
 import { DOC_NAME, map, newDoc, randomId, logEntries } from "./data/doc"
 import { deviceId, deviceName } from "./data/prefs"
-import type { LogEntry, Snapshot, Tap, Task } from "./data/types"
+import type { FocusBlock, LogEntry, Snapshot, Tap, Task, Timer } from "./data/types"
+import { focusBeeps } from "./ui/focus-strip"
 import { addDays, dayStart } from "./data/derive"
 import { hubUrl } from "./sync/hub-url"
 import { RoomLink, SYNC_OFF } from "./sync/room-link"
@@ -18,7 +19,12 @@ interface TestHook {
   seedTaps(list: { task: string; value: number; daysAgo: number }[]): number
   logKinds(): string[]
   roundCount(): number
-  seedStats(fixture: Pick<Snapshot, "tasks" | "taps" | "rounds" | "tags"> & { log: LogEntry[] }): void
+  seedStats(fixture: Pick<Snapshot, "tasks" | "taps" | "rounds" | "tags"> & { log: LogEntry[]; focus?: FocusBlock[] }): void
+  // Pomodoro checks: the stored focus blocks, the beep count, and a jump of
+  // the running phase toward its end, so a check does not wait 25 minutes.
+  focusBlocks(): FocusBlock[]
+  focusBeeps(): number
+  ageFocus(ms: number): boolean
 }
 
 // WHY 4 s: a first start waits this long for the rounds of the hub.
@@ -91,12 +97,22 @@ async function start(): Promise<void> {
       const query = new URL(location.href).searchParams
       if (query.get("check") !== "app" || query.get("hub") !== "off") throw new Error("Fixtures require an isolated app check")
       doc.transact(() => {
-        for (const name of ["tasks", "taps", "rounds", "tags", "log", "plans"] as const) map(doc, name).clear()
+        for (const name of ["tasks", "taps", "rounds", "tags", "log", "plans", "timers", "focus"] as const) map(doc, name).clear()
         for (const name of ["tasks", "taps", "rounds", "log"] as const) {
           for (const row of fixture[name]) map(doc, name).set(row.id, row)
         }
+        for (const block of fixture.focus ?? []) map(doc, "focus").set(block.id, block)
         for (const [tag, color] of Object.entries(fixture.tags)) map(doc, "tags").set(tag, color)
       }, "check-seed")
+    },
+    focusBlocks: () => [...map<FocusBlock>(doc, "focus").values()],
+    focusBeeps,
+    // Only under browser automation. Moves the start of a running phase back by ms.
+    ageFocus(ms) {
+      const t = store.focusTimer()
+      if (!navigator.webdriver || t?.status !== "running") return false
+      doc.transact(() => map<Timer>(doc, "timers").set(t.id, { ...t, start: t.start - ms }), "check-seed")
+      return true
     },
   }
   ;(window as unknown as { __xhabitCheck: TestHook }).__xhabitCheck = hook

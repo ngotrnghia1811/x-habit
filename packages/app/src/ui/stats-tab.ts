@@ -1,4 +1,5 @@
 import { addDays, dayStart } from "../data/derive"
+import { focusStats, focusText } from "../data/focus"
 import { fmt, shortDate, signed } from "../data/format"
 import { dailyPoints, dateKey, filterLog, pointBins, roundHistory, statsData, weekStart, type DayPoints, type PointBin } from "../data/stats"
 import type { LogEntry, LogKind, Tap } from "../data/types"
@@ -6,7 +7,7 @@ import { clockTime, dayText, fullDate } from "./calendar-tab"
 import { esc, ic } from "./icons"
 import type { ViewData } from "./view-state"
 
-const ACTIONS: [LogKind, string][] = [["tap", "Tap"], ["undo", "Undo"], ["redo", "Redo"], ["tap-delete", "Delete tap"], ["hide", "Hide"], ["archive", "Archive"], ["delete", "Delete task"], ["restore", "Restore"], ["add", "Add"], ["edit", "Edit"], ["move", "Move"], ["round", "New round"], ["goal", "Goal"], ["setting", "Setting"], ["plan", "Plan"]]
+const ACTIONS: [LogKind, string][] = [["tap", "Tap"], ["undo", "Undo"], ["redo", "Redo"], ["tap-delete", "Delete tap"], ["hide", "Hide"], ["archive", "Archive"], ["delete", "Delete task"], ["restore", "Restore"], ["add", "Add"], ["edit", "Edit"], ["move", "Move"], ["round", "New round"], ["goal", "Goal"], ["setting", "Setting"], ["plan", "Plan"], ["focus", "Focus"]]
 
 function chart(bins: PointBin[]): string {
   const width = 600, height = 180, top = 24, bottom = 148
@@ -74,8 +75,24 @@ export function statsTab(v: ViewData, log: readonly LogEntry[], now: number): st
   <section class="stat-panel"><h3>${ic("flame", 16)} Activity · 21 weeks</h3>${heatmap(stats.days, now)}</section>
   <section class="stat-panel"><h3>${ic("tag", 16)} By tag · All time</h3>${breakdown(stats.byTag, (name) => name, "tag-points")}<p class="scope-note">Tags overlap. A tap can count in several tags. Tag totals do not add up to the global total.</p></section>
   <section class="stat-panel"><h3>${ic("tasks", 16)} By task · All time</h3>${breakdown(stats.own, (id) => { const task = d.byId.get(id); return task ? `${task.name}${task.state !== "active" ? ` (${task.state})` : ""}` : "Missing task" }, "task-points")}<p class="scope-note">Own taps only, without child subtotals. Hidden, archived and deleted tasks keep their points.</p></section>
+  ${focusPanel(v, now)}
   <section class="stat-panel"><h3>${ic("flame", 16)} Task streaks</h3><p class="scope-note">All time · Good tasks and groups count good days. Bad tasks count clean days.</p>${streaks || '<p class="empty">No tasks in this scope.</p>'}</section>
   <section class="stat-panel" data-testid="round-history"><div class="panel-head"><h3>${ic("trophy", 16)} Rounds</h3><button class="btn ghost" data-act="newround">New round</button></div>${rounds || '<p class="empty">No rounds yet.</p>'}</section>${clickLog(v, log)}`
+}
+
+// Pomodoro focus minutes (Q-A 5.4). Time spent, never points.
+function focusPanel(v: ViewData, now: number): string {
+  const { s, d, ui } = v
+  const f = focusStats(s.focus ?? [], s.tasks, now, ui.statsTag)
+  const rows = [...f.weekByTask].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  const max = Math.max(1, ...rows.map(([, m]) => m))
+  const bars = rows.map(([id, m]) => {
+    const task = d.byId.get(id)
+    const name = task ? `${task.name}${task.state !== "active" ? ` (${task.state})` : ""}` : "Missing task"
+    return `<div class="breakdown" data-testid="focus-task" data-key="${esc(id)}"><span class="break-name">${esc(name)}</span><span class="break-track"><i class="focus-fill" style="width:${m / max * 100}%"></i></span><b class="focus-num">${focusText(m)}</b></div>`
+  }).join("")
+  const num = (id: string, label: string, value: string): string => `<span class="focus-stat"><small>${label}</small><b data-testid="focus-${id}">${value}</b></span>`
+  return `<section class="stat-panel focus-card" data-testid="focus-card"><h3>${ic("timer", 16)} Focus</h3><div class="focus-stats">${num("today", "Focus today", focusText(f.today))}${num("week", "This week", focusText(f.week))}${num("blocks", "Blocks done today", String(f.blocksToday))}</div>${bars || '<p class="empty">No focus blocks this week in this scope.</p>'}<p class="scope-note">Today, week and blocks: all tags. Task bars: this week, ${ui.statsTag === "all" ? "all tags" : esc(ui.statsTag)}. Weeks start Monday. Focus adds no points.</p></section>`
 }
 
 // Use the unfiltered scope for the cards.

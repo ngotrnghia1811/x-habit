@@ -43,6 +43,12 @@ const PATHS: Record<string, string> = {
   // A shield with a check: "days clean" of a bad task.
   shield: "M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5",
   restore: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5",
+  // Pomodoro (Q-A 15.1): a stopwatch, and the strip buttons.
+  timer: circle(12, 13.5, 7.5) + "M12 9.5v4l2.5 1.5M9.5 2.5h5M12 2.5V6M18.5 6.5l1.5-1.5",
+  pause: "M8.5 5v14M15.5 5v14",
+  play: "M7.5 4.5l11.5 7.5-11.5 7.5z",
+  skip: "M5 5l9 7-9 7zM18.5 5v14",
+  stop: "M6.5 6.5h11v11h-11z",
 }
 
 export function ic(name: string, size = 20): string {

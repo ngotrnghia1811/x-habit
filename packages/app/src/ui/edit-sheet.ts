@@ -28,6 +28,14 @@ function stateButtons(t: Task): string {
   return `<div class="acts">${b("hidden", "hide", "Hide")}${b("archived", "archive", "Archive")}${b("deleted", "trash", "Delete", "dz")}</div>`
 }
 
+// Own Pomodoro lengths. Empty uses Settings (Q-A 15.1).
+function pomodoroField(v: ViewData, t: Task): string {
+  const s = v.s.settings
+  const f = (key: "focusMin" | "shortMin" | "longMin", label: string, shared: number): string =>
+    `<label class="pomo-own">${label}<input class="inp num" data-f="task-${key}" inputmode="numeric" aria-label="${label} minutes for this task" placeholder="${shared}" value="${t[key] ?? ""}"></label>`
+  return `<div class="fld" data-testid="task-pomodoro"><label>Pomodoro for this task, in minutes</label><div class="vrow pomo-own-row">${f("focusMin", "Focus", s.focusMin)}${f("shortMin", "Short break", s.shortMin)}${f("longMin", "Long break", s.longMin)}</div><span class="mu sm">Empty uses Settings.</span></div>`
+}
+
 export function editSheet(v: ViewData): string {
   const t = v.ui.editId ? v.d.byId.get(v.ui.editId) : undefined
   if (!t) return ""
@@ -70,6 +78,7 @@ export function editSheet(v: ViewData): string {
 <div class="fld"><label for="f-name">Name</label><input id="f-name" class="inp" data-f="name" value="${esc(t.name)}" autocomplete="off"></div>
 <div class="fld"><label>Each tap adds</label><div class="vrow"><span class="seg" role="group" aria-label="Kind of value"><button class="p" data-act="sign" data-v="1" aria-pressed="${has && !bad}">+ Good</button><button class="n" data-act="sign" data-v="-1" aria-pressed="${bad}">\u2212 Bad</button><button data-act="sign" data-v="0" aria-pressed="${!has}">No value</button></span>${has ? `<input class="inp num" data-f="value" inputmode="numeric" aria-label="Value" value="${Math.abs(t.value ?? 0)}">` : ""}</div>${has ? `<div class="quick">${QUICK.map((q) => `<button data-act="quick" data-v="${q}">${q}</button>`).join("")}</div>` : ""}</div>
 <div class="fld"><label for="f-goal">Goal this round</label><div class="vrow"><input id="f-goal" class="inp num wide" data-f="goal" inputmode="numeric" placeholder="none" value="${t.goal ?? ""}"><span class="mu sm">A thin bar under the row shows the points of this round toward it.</span></div></div>
+${has ? pomodoroField(v, t) : ""}
 <div class="fld"><label>Icon</label><div class="icgrid">${TASK_ICONS.map((k) => `<button data-act="icon" data-v="${k}" aria-pressed="${t.icon === k}" aria-label="Icon ${k}">${ic(k, 18)}</button>`).join("")}</div></div>
 <div class="fld"><label>Color</label><div class="sw">${COLORS.map((k) => `<button data-act="color" data-v="${k}" style="background:${k}" aria-pressed="${t.color === k}" aria-label="Color ${k}"></button>`).join("")}</div></div>
 <div class="fld"><label for="f-tag">Tags</label><div class="chips wrap">${ownChips}${fromGroups}${others}</div><input id="f-tag" class="inp sm" data-f="newtag" placeholder="New tag, then Enter" autocomplete="off" enterkeyhint="done"></div>
