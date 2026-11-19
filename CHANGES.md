@@ -2,6 +2,26 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-18 Unit P27 Small value button (d37757c)
+
+- Give the value button the icon button height: Mac 24, 20 and 28 px, phone 28 px. Its width follows the number (Q-A 27.2).
+- Use #0e8339 for the good value button in Light, for a contrast of 4.5 or more. Keep all builder details (Q-A 29.6).
+- Aim the check drops 7 minutes into a quarter in `scripts/check-app.mjs` and `scripts/check-desktop.mjs`.
+- Main verification: unit_check P27.1 passed five scripted checks. Inspect Electron Main in Light and the phone at 360 px and 150% in Dark.
+- Install with `--restart` (Q-A 14.3). Not verified: the real phone, the System theme with a dark Mac, and numbers above +1,000.
+
+## 2026-11-18 Unit P22 Chain and break values (9cbbb7e)
+
+- Add a chain type for each task: Off, Days or Done with a max gap (Q-A 21.2, Q-A 22.2, Q-A 26.6).
+  - Each next link adds the chain value. The first miss adds the break value once (Q-A 21.3).
+  - Each tap keeps a copy of the chain settings. Bonuses and breaks come from the taps and add no saved rows (Q-A 7.2).
+- Show the chain on Main from 2 links, a chain part in the tap message, and break rows in Daily, Calendar and the log.
+- Make the Text view aligned columns: `name | value | chain | chain value | break value | goal N #tag (hidden)` (Q-A 25.1, Q-A 26.7).
+- Keep all builder details (Q-A 29.5). Update README.md (Q-A 29.7).
+- Main verification: unit_check P22.1 failed once on an old sync row that aimed at a quarter edge. aki-main fixed the aim in `scripts/check-sync.mjs`, and the rerun passed.
+  - Inspect Mac Main with a chain and the aligned Text columns in Light.
+- Install with `--restart` (Q-A 14.3). Not verified: the real phone and a real midnight break on a device.
+
 ## 2026-11-18 Unit P26 Icon buttons, Daily tap edit, one-off edit (dfaf287)
 
 - Replace text buttons with small colorful icon buttons with a hover tip. Done is a tick (Q-A 25.1, Q-A 26.2, Q-A 26.3).

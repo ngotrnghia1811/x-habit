@@ -27,6 +27,8 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 | P25 | Unit A: plans removed, Daily tab, a drop logs a tap, repeated and one-off Pending | checked, committed as ade49be, installed (Q-A 22.3, Q-A 23.1 to 23.3, Q-A 25.1) |
 | P24 | Unit B: folding sidebar, Pending square, Fit day, one-line nodes, Text colors | checked, committed as c6e7f03, installed (Q-A 20.7, Q-A 23.4, Q-A 25.2) |
 | P26 | Unit E: small colorful icon buttons, Daily tap edit, one-off edit, One-off group in Tasks | checked, committed as dfaf287, installed (Q-A 25.1, Q-A 26.2 to 26.5, Q-A 27.3) |
+| P22 | Unit C: chain and break values, aligned Text columns | checked, committed as 9cbbb7e, installed (Q-A 21.2, Q-A 21.3, Q-A 22.2, Q-A 26.6, Q-A 26.7, Q-A 29.5) |
+| P27 | Small value button | checked, committed as d37757c, installed (Q-A 27.2, Q-A 29.6) |
 
 - The plans of P17 and P20 are removed (Q-A 22.3).
 
@@ -63,7 +65,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - The Mac uses a table instead. See Layout (Q-A 12.2).
   - The subtotal counts the current round for the task and all tasks inside it. The top rows add up to the bar total (Q-A 2.3).
   - The chevron opens or closes a group. Each device keeps its own open groups.
-  - The value button sits at the right on the phone and in the Value column on the Mac. It shows the value, for example a green "+20" or a red "-30" (Q-A 2.2).
+  - The value button sits at the right on the phone and in the Value column on the Mac. It shows the value, for example a green "+20" or a red "-30" (Q-A 2.2). It is as high as an icon button, and its width follows the number (Q-A 27.2).
   - A task with no value has no button.
   - Hidden, archived and deleted tasks do not show on Main.
 - Pomodoro (Q-A 5.4, Q-A 15.1 to 15.3, Q-A 17.3):
@@ -77,9 +79,15 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
     - Good task or group: the days in a row with at least one good tap on it or inside it.
     - Bad task: the days in a row with no tap on it, shown as "N days clean".
   - A task can have its own goal for the round, set in the edit sheet. If it has one, a thin bar in the task color shows with "120 / 500". The phone shows it under the row. The Mac shows it in the Streak / goal column (Q-A 12.2).
+- Chain (Q-A 21.2, Q-A 21.3, Q-A 22.2, Q-A 26.6):
+  - A task has a chain type: Off, Days or Done. Days links taps on days in a row. Done links taps that come within the max gap.
+  - Each next link adds the chain value. The first miss adds the break value once.
+  - The chain shows from 2 links, for example "🔗 3 days" or "🔗 2, 11h left". The Mac shows it in the Streak / goal column. The phone shows it in the small row line (Q-A 29.5).
+  - Days: the break comes at 00:00 two days after the last tap. Done: the break comes when the max gap passes. Without a typed gap, Done uses 24 hours (Q-A 29.5).
+  - A chain value of 0 gives no bonus. A break value of 0 gives no break row.
 - One tap (Q-A 1.6):
   - A tap adds at once. A small "+20" floats up from the button.
-  - A message at the bottom shows "+20 Push-ups" with an Undo button for 5 seconds.
+  - A message at the bottom shows "+20 Push-ups" with an Undo button for 5 seconds. A chain link adds ", chain +5" (Q-A 29.5).
 - Row menu: right-click on the Mac, or a long press of 520 ms on the phone. Items: Edit, Hide from Main, Archive, Delete (Q-A 1.8, Q-A 2.4).
   - Tasks with a value also offer Start focus, Pause focus or Resume focus (Q-A 20.2).
   - On the Mac, Edit and a menu button show on hover or focus in the Actions column (Q-A 12.2).
@@ -100,6 +108,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - A day counts when it has at least one good tap (Q-A 3.5).
 - A day is a calendar day in the local time of the device.
 - If today has no good tap yet, the streak shows the days up to yesterday. It breaks only after a full day with no good tap.
+- Chain bonuses and breaks add points, but never make a day count (Q-A 29.7).
 
 ### Undo and Redo
 
@@ -124,15 +133,18 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - Name.
   - Each tap adds: Good (+), Bad (-) or No value, a number, and quick values 5, 10, 20, 50, 100.
   - Goal this round: an optional number for the task bar (Q-A 3.5).
+  - Chain type: Off, Days or Done, a small text switch. Chain value, Break value, and Max gap for Done, typed as 12h, 2d or 90m (Q-A 26.6, Q-A 29.5).
   - Icon: a grid of 16 icons. Color: 8 swatches.
   - Tags: chips, and a field to type a new tag. A new tag gets a color. A task also gets the tags of its groups (Q-A 3.7).
   - Inside: the parent group.
   - "Add an item inside".
   - Hide, Archive and Delete. In the Hidden, Archived and Deleted lists the sheet shows Restore.
-- A changed value counts for new taps only. Old taps keep their value (Q-A 2.5).
+- A changed value, chain value or break value counts for new taps only. Each tap keeps a copy of the chain settings. A break uses the settings of the last tap of its chain (Q-A 2.5, Q-A 29.5).
 - Hide, Archive and Delete keep all points (Q-A 2.4).
 - The Mac has a List/Text switch for the whole task tree. The phone keeps List (Q-A 17.8, Q-A 20.4).
-  - One line is one task. Two spaces make a child. A signed number is the value.
+  - One line is one task: `name | value | chain | chain value | break value | goal N #tag (hidden)`. Two spaces make a child (Q-A 25.1, Q-A 26.7).
+  - The chain cell is empty, `days` or `done 12h`. Empty columns keep their bars. Number columns align right.
+  - Columns line up when the cursor leaves a line, and at Save. A `|` inside a name shows as `¦`. Old lines without `|` still work (Q-A 29.5).
   - `#word` is a tag. `goal N` is the goal. `(hidden)` marks hidden tasks.
   - The first supported icon emoji sets the icon. Without an emoji, the icon stays. Color stays unchanged.
   - Only the 16 task icons are supported. Tags have no spaces and save in lowercase.
@@ -174,6 +186,8 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - A move of a tap adds a row of kind Move tap, for example "Moved +20 Read 09:15 → 10:30". The original tap row stays. The log filter has a Move tap entry (Q-A 7.2, Q-A 26.4).
 - A focus block adds one row, for example "Focus 25 min, Write report". Undo and Redo do not change focus blocks (Q-A 15.3).
 - A Daily drop adds a tap row with its time, for example "+20 Read at 09:15" (Q-A 23.2, Q-A 25.1).
+- Chain bonuses and breaks come from the taps. They add no saved rows (Q-A 7.2).
+  - A break shows as a row in Daily, the Calendar day list and the log, with no device and no tools. The Chain break filter shows only when a break exists (Q-A 29.5).
 - Old "Plan" rows stay readable. The Plan filter shows only when such rows exist (Q-A 7.2, Q-A 22.3).
 - Tab switches, filters and opening a group leave no row.
 - Stats shows the saved text, local date, time to the second, action, and device.
@@ -287,9 +301,10 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - On a long-press drag, close the sheet and open Daily. An outside drop restores the sheet (Q-A 20.3).
 - Display sizes apply to both layouts (Q-A 11.5).
 - Design for the Mac desktop first. Adapt to the phone only where needed (Q-A 25.5).
-- Buttons are small icon buttons with a hover tip. Done is a tick. On the Mac an icon button is 24 px at Normal size, 20 px at Compact and 28 px at Large. On the phone it is 28 px (Q-A 26.3).
+- Buttons are small icon buttons with a hover tip. Done is a tick. On the Mac an icon button is 24 px at Normal size, 20 px at Compact and 28 px at Large. On the phone it is 28 px (Q-A 26.3). The value button has the same height. Its width follows the number (Q-A 27.2).
   - Icons keep meaning colors: green for Done and Save, red for Delete and Stop, amber for Revert and Pause, teal for Today and Skip (Q-A 26.2).
-  - These stay text: the value buttons, menu items, tag chips, sidebar and tab items, the Now button and the Pending group headers (Q-A 27.3).
+  - In Light, the good value button uses #0e8339, for a contrast of 4.5 or more (Q-A 29.6).
+  - These stay text: the value buttons (small, with the icon button height), menu items, tag chips, sidebar and tab items, the Now button and the Pending group headers (Q-A 27.2, Q-A 27.3).
 - Look: the colors, icons and spacing of `docs/mockup.html`. Text has high contrast. Every task has a color and an icon (Q-A 2.1).
 
 ## Data
@@ -302,6 +317,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - `tags`: name to color.
   - `log`: id to log entry. An entry has id, time, deviceId, kind and a short text.
   - A task can have `oneOff: true`. Such a task lives in Pending until a counted tap (Q-A 21.5).
+  - A task can have `chain` (days or done), `chainValue`, `breakValue` and `chainGap` (Q-A 26.6). Each tap keeps a `chain` copy of these settings at tap time (Q-A 29.5).
   - `plans`: not used. The app clears it at load and after the first hub sync, with no log row and no Undo step (Q-A 23.3).
   - `timers`: id to timer. A timer has taskId, created time, sequence, phase (focus, short, long), block number, length, start, time left when paused, and status (running, paused, waiting, stopped). The latest created timer wins (Q-A 15.2).
   - `focus`: block key to focus block. A block has taskId, minutes, end time, how it ended (done, skipped, stopped) and the device. Focus totals come from these blocks.
@@ -408,6 +424,8 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
 - `pnpm typecheck`: TypeScript in all packages.
 - `pnpm test`: Vitest unit tests of the data rules (totals, rounds, bar scale, streaks, undo, moves), the hub URL and sync states, the room name, the origin policy and the setup page.
 - `pnpm check:app`: builds the app, serves it on a free port with `?hub=off`, and drives it with Playwright 1.61.0.
+  - It checks the chain text, the chain toast, break rows and the aligned Text columns (Q-A 26.6, Q-A 26.7).
+  - It checks the value button height at Compact, Normal and Large, the row heights, the colors, the contrast and one tap per press (Q-A 27.2).
   - A phone-size Chromium with touch (the Pixel 7 profile), and a Mac-size WebKit (1280 x 800).
   - Each browser starts with an empty IndexedDB.
   - It prints one row per step: `PASS name - detail`, `FAIL name - detail` or `SKIP name - detail`. The last line is `PASS` or `FAIL: N step(s) failed`. SKIP is not a pass.
@@ -438,6 +456,7 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - It stops the hub instead of `setOffline`, because Playwright WebKit cannot go offline with a service worker.
   - It uses the same row format as `pnpm check:app`. Screenshots are `check-logs/sync-<browser>-<step>.png`.
 - `pnpm check:desktop`: builds the working tree and drives Electron with Playwright `_electron` (Q-A 6.4).
+  - It checks the chain, break rows, the Text columns and the value button sizes in Electron (Q-A 26.6, Q-A 27.2).
   - It uses a temporary app profile and hub data folder. It never touches the real data.
   - The test hub uses HTTP 17097. Port 17098 is reserved for HTTPS, which stays off in this check.
   - It checks Main, a +20 tap, Cmd+Z, Shift+Cmd+Z, the native Undo menu, and the window theme.
@@ -463,6 +482,7 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - `src/data/`: the data and the pure rules, with no DOM.
     - `types.ts`: the records of the document. `doc.ts`: the document and its maps.
     - `derive.ts`: totals, rounds, bar scale, streaks, days clean, tags and moves.
+    - `chain.ts`: chain links, bonuses and breaks, worked out from the taps (Q-A 21.2, Q-A 22.2).
     - `stats.ts`: local Calendar dates, daily points, chart bins, best streak, breakdowns, rounds, and log filters.
     - `pending.ts`: repeated and one-off Pending, the one-off text and the drop rules (Q-A 21.4, Q-A 21.5, Q-A 23.2).
     - `panels.ts`: local panel widths, floating box limits, the folded sidebar and the square place (Q-A 17.6, Q-A 25.2).
