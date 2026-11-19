@@ -71,19 +71,77 @@ export function dayHours(day: number): number[] {
   return [...hours, end]
 }
 
-// Dots keep their true elapsed-time position. Nodes move down only to avoid overlap.
-export function timelineItems(day: number, taps: readonly Tap[], now: number, hourRem = HOUR_REM): { id: string; time: number; anchor: number; top: number; height: number; tap?: Tap }[] {
+// A tap has an end (Q-A 29.2). It is stored only when the user sets it. Without it the end is the start plus 20 minutes.
+// WHY computed: old taps and old app versions need no migration. The end never passes 24:00 of the tap's local day.
+export const DEFAULT_TAP_MIN = 20
+export const dayEndOf = (time: number): number => addDays(dayStart(time), 1)
+export function tapEnd(tap: Tap): number {
+  const end = typeof tap.end === "number" && Number.isFinite(tap.end) && tap.end > tap.time ? tap.end : tap.time + DEFAULT_TAP_MIN * 60_000
+  return Math.min(end, dayEndOf(tap.time))
+}
+// The rule for a new end. The end must come after the start and stay on the day of the tap. After Now is allowed.
+export type EndCheck = { ok: true } | { ok: false; reason: string }
+export function endCheck(tap: Tap, start: number, end: number): EndCheck {
+  if (!(end > start)) return { ok: false, reason: "The end must be after the start" }
+  if (end > dayEndOf(start)) return { ok: false, reason: "The end must be before 24:00" }
+  if (start === tap.time && end === tapEnd(tap)) return { ok: false, reason: "Same end" }
+  return { ok: true }
+}
+// "13:00" for a time of day. The end of the day reads "24:00".
+export function endClock(time: number, day: number): string {
+  if (time >= addDays(dayStart(day), 1)) return "24:00"
+  const d = new Date(time)
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
+}
+// The end time of a typed HH:MM on the day of the tap. "24:00" is the end of the day. Null when the text is not a time.
+export function endFromText(text: string, day: number): number | null {
+  const m = /^\s*(\d{1,2})[:.](\d{2})\s*$/.exec(text)
+  if (!m) return null
+  const h = Number(m[1]), min = Number(m[2])
+  if (min > 59 || h > 24 || (h === 24 && min > 0)) return null
+  if (h === 24) return dayEndOf(day)
+  const d = new Date(dayStart(day))
+  d.setHours(h, min, 0, 0)
+  return d.getTime()
+}
+
+// Blocks that overlap sit side by side, one column to the right each, like a staircase (Q-A 29.3).
+// The columns of a cluster share the width. A block that touches nothing uses the full width.
+// WHY MAX_COLS: with more taps at once, the narrowest block would be unreadable, so the next one steps down.
+export const MAX_COLS = 6
+export interface TimelineItem { id: string; time: number; anchor: number; top: number; height: number; col: number; cols: number; tap?: Tap }
+
+// A tap block starts at its true time. Its height is its length, at least one line. The Now button is the last item.
+export function timelineItems(day: number, taps: readonly Tap[], now: number, hourRem = HOUR_REM): TimelineItem[] {
   const start = dayStart(day)
   const end = addDays(start, 1)
   const items: { id: string; time: number; tap?: Tap }[] = taps.filter((t) => counts(t) && t.time >= start && t.time < end).map((tap) => ({ id: tap.id, time: tap.time, tap }))
   if (dayStart(now) === start) items.push({ id: "now", time: now })
-  items.sort((a, b) => a.time - b.time || compareIds(a.id, b.id))
-  let bottom = -1
-  return items.map((item) => {
+  items.sort((a, b) => a.time - b.time || (a.id === "now" ? 1 : b.id === "now" ? -1 : compareIds(a.id, b.id)))
+  const out: TimelineItem[] = []
+  let bottoms: number[] = []
+  let cluster: TimelineItem[] = []
+  const close = (): void => {
+    for (const item of cluster) item.cols = bottoms.length
+    out.push(...cluster)
+    cluster = []
+    bottoms = []
+  }
+  for (const item of items) {
     const anchor = timelinePosition(day, item.time, hourRem)
-    const top = Math.max(anchor, bottom + 0.125)
-    const height = item.tap ? NODE_REM : NOW_REM
-    bottom = top + height
-    return { ...item, anchor, top, height }
-  })
+    const height = !item.tap ? NOW_REM : item.tap.chainBreak ? NODE_REM : Math.max(NODE_REM, (tapEnd(item.tap) - item.tap.time) / 3_600_000 * hourRem)
+    // The cluster ends when every column is free again.
+    if (bottoms.length && anchor >= Math.max(...bottoms)) close()
+    let col = bottoms.findIndex((b) => anchor >= b)
+    let top = anchor
+    if (col < 0 && bottoms.length < MAX_COLS) col = bottoms.length
+    if (col < 0) {
+      col = bottoms.indexOf(Math.min(...bottoms))
+      top = bottoms[col]!
+    }
+    bottoms[col] = top + height
+    cluster.push({ ...item, anchor, top, height, col, cols: 1 })
+  }
+  close()
+  return out
 }

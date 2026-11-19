@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { addDays, dayStart } from "./derive"
-import { clampHour, dayHours, entryTask, fitHourRem, hourRemFor, HOUR_RANGE, NODE_REM, NOW_REM, parseDayView, RULER_PAD_REM, taskChoices, timelineItems, timelinePosition, type DayEntry } from "./day"
+import { clampHour, dayHours, entryTask, MAX_COLS, fitHourRem, hourRemFor, HOUR_RANGE, NODE_REM, NOW_REM, parseDayView, RULER_PAD_REM, taskChoices, timelineItems, timelinePosition, type DayEntry } from "./day"
 import { minuteAtOffset } from "./pending"
 import type { Tap, Task } from "./types"
 
@@ -55,7 +55,9 @@ describe("Day hourly placement", () => {
     const items = timelineItems(start, taps, NOW)
     expect(items.map((i) => i.id)).toEqual(["a", "b", "now"])
     expect(items[0]!.anchor).toBeCloseTo((8 + 1 / 60 + 10 / 3600) * 6)
-    expect(items[1]!.top).toBeGreaterThanOrEqual(items[0]!.top + NODE_REM)
+    // Two taps at the same second overlap: they sit side by side, each at its true time (Q-A 29.3).
+    expect([items[0]!.col, items[1]!.col, items[0]!.cols, items[1]!.cols]).toEqual([0, 1, 2, 2])
+    expect(items[1]!.top).toBe(items[1]!.anchor)
     expect(timelinePosition(start, time + 6 * 3_600_000) - timelinePosition(start, time)).toBe(36)
     expect(taps).toEqual(before)
     expect(dayHours(start)).toHaveLength(25)
@@ -66,8 +68,13 @@ describe("Day hourly placement", () => {
     const taps = Array.from({ length: 500 }, (_, i) => tap(String(i).padStart(3, "0"), end - 1000 + i))
     const items = timelineItems(NOW, [...taps].reverse(), end)
     expect(items).toHaveLength(500)
-    for (let i = 1; i < items.length; i++) expect(items[i]!.top).toBeGreaterThanOrEqual(items[i - 1]!.top + NODE_REM)
     expect(new Set(items.map((i) => i.anchor)).size).toBe(500)
+    // At most MAX_COLS columns. In one column no two blocks overlap, so nothing hides another block.
+    expect(Math.max(...items.map((i) => i.col)) + 1).toBeLessThanOrEqual(MAX_COLS)
+    for (let c = 0; c < MAX_COLS; c++) {
+      const column = items.filter((i) => i.col === c)
+      for (let i = 1; i < column.length; i++) expect(column[i]!.top).toBeGreaterThanOrEqual(column[i - 1]!.top + column[i - 1]!.height)
+    }
     expect(items.at(-1)!.top).toBeGreaterThan(144)
   })
 
@@ -134,8 +141,9 @@ describe("Daily hour height (Q-A 20.7)", () => {
       expect(timelinePosition(start, time, hour)).toBeCloseTo(9.5 * hour)
       const items = timelineItems(start, [tap("a", time), tap("b", time + 1000)], NOW, hour)
       expect(items[0]!.anchor).toBeCloseTo(9.5 * hour)
-      expect(items[0]!.height).toBe(NODE_REM)
-      expect(items[1]!.top).toBeGreaterThanOrEqual(items[0]!.top + NODE_REM)
+      expect(items[0]!.height).toBeCloseTo(Math.max(NODE_REM, hour / 3))
+      expect(items[1]!.col).toBe(1)
+      expect(items[1]!.top).toBeCloseTo(items[1]!.anchor)
       expect(items.at(-1)!.height).toBe(NOW_REM)
     }
   })

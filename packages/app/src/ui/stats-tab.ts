@@ -8,7 +8,7 @@ import { esc, ibtn, ic } from "./icons"
 import type { ViewData } from "./view-state"
 
 // The "plan" row is old data (Q-A 22.3). The filter shows it only while the log holds such rows.
-const ACTIONS: [LogKind, string][] = [["tap", "Tap"], ["undo", "Undo"], ["redo", "Redo"], ["tap-delete", "Delete tap"], ["tap-move", "Move tap"], ["hide", "Hide"], ["archive", "Archive"], ["delete", "Delete task"], ["restore", "Restore"], ["add", "Add"], ["edit", "Edit"], ["move", "Move"], ["round", "New round"], ["goal", "Goal"], ["setting", "Setting"], ["plan", "Plan"], ["focus", "Focus"]]
+const ACTIONS: [LogKind, string][] = [["tap", "Tap"], ["undo", "Undo"], ["redo", "Redo"], ["tap-delete", "Delete tap"], ["tap-move", "Move tap"], ["tap-end", "Change end"], ["hide", "Hide"], ["archive", "Archive"], ["delete", "Delete task"], ["restore", "Restore"], ["add", "Add"], ["edit", "Edit"], ["move", "Move"], ["round", "New round"], ["goal", "Goal"], ["setting", "Setting"], ["plan", "Plan"], ["focus", "Focus"]]
 
 function chart(bins: PointBin[]): string {
   const width = 600, height = 180, top = 24, bottom = 148

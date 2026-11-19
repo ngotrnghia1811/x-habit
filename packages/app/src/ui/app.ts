@@ -4,11 +4,11 @@ import { derive, type Derived } from "../data/derive"
 import { logEntries, snapshot } from "../data/doc"
 import { addDays, dayStart } from "../data/derive"
 import { moveMonth, type ChartRange } from "../data/stats"
-import { clampHour, entryTask, fitHourRem, hourRemFor, loadDayView, RULER_PAD_REM, saveDayView, taskChoices, timelinePosition, type DayEntry } from "../data/day"
+import { clampHour, endCheck, endClock, endFromText, entryTask, fitHourRem, hourRemFor, loadDayView, RULER_PAD_REM, saveDayView, tapEnd, taskChoices, timelinePosition, type DayEntry } from "../data/day"
 import { fmt, signed } from "../data/format"
 import { saveClosedGroups, loadClosedGroups, loadPendingFolds, loadPendingOpen, savePendingFolds, savePendingOpen } from "../data/prefs"
 import { dropCheck, leftCount } from "../data/pending"
-import type { TaskState, Timer } from "../data/types"
+import type { Tap, TaskState, Timer } from "../data/types"
 import { focusMinutes, phaseLength, POMODORO_RANGE, type PomodoroNumber } from "../data/focus"
 import { beep, taskPath, updateStrip, wakeAudio } from "./focus-strip"
 import { dateKey } from "../data/stats"
@@ -48,7 +48,7 @@ const DESKTOP_LAYOUT = "(min-width: 1000px) and (hover: hover) and (pointer: fin
 const STATE_DONE: Record<TaskState, string> = { active: "restored", hidden: "hidden", archived: "archived", deleted: "deleted" }
 
 // The inputs that keep their focus and caret over a redraw.
-const FIELDS = ["oneoff", "oo-name", "oo-value", "tap-time"]
+const FIELDS = ["oneoff", "oo-name", "oo-value", "tap-time", "tap-end"]
 
 export class App {
   private readonly ui: UiState = {
@@ -85,7 +85,9 @@ export class App {
   private oneOffDraft = ""
   // The one-off row that is open for editing (Q-A 26.5), the tap with its time field open and the tap that a finger selected (Q-A 26.4).
   private oneOffEdit: OneOffEdit | null = null
-  private tapEdit: { id: string; value: string } | null = null
+  private tapEdit: { id: string; value: string; to: string } | null = null
+  // The last scroll position of the Daily timeline. A drag from Pending keeps it (Q-A 29.1).
+  private daySaved: { day: string; top: number } | null = null
   private selTap: string | null = null
   // Daily: Fit day and the hour spacing are per device (Q-A 20.7). fitRem is the last hour height that Fit day measured.
   private dayView = loadDayView()
@@ -139,9 +141,17 @@ export class App {
       },
       drop: (task, date, minute) => this.dropTap(task, date, minute),
       move: (tapId, date, minute) => this.moveTap(tapId, date, minute),
-      refused: (reason, moving) => this.refresh(`${moving ? "Not moved" : "Not logged"}: ${reason}.`),
-      finish: (dropped, moving) => {
-        if (moving) return
+      checkEnd: (tapId, end) => {
+        const tap = snapshot(this.store.doc).taps.find((x) => x.id === tapId)
+        if (!tap || tap.mark !== "none") return "Not a counted tap"
+        if (dateKey(tap.time) !== dateKey(Date.now())) return "Today only"
+        const check = endCheck(tap, tap.time, end)
+        return check.ok ? null : check.reason
+      },
+      end: (tapId, end) => this.endTap(tapId, end),
+      refused: (reason, kind) => this.refresh(`${kind === "drop" ? "Not logged" : kind === "move" ? "Not moved" : "Not changed"}: ${reason}.`),
+      finish: (dropped, kind) => {
+        if (kind !== "drop") return
         this.dragging = false
         const back = before
         before = null
@@ -152,6 +162,10 @@ export class App {
         if (back.sheet) this.pendingDialog.showModal()
       },
     })
+    this.view.addEventListener("scroll", (e) => {
+      const t = e.target as HTMLElement
+      if (t.matches?.(".day-scroll")) this.daySaved = { day: t.dataset["day"] ?? "", top: t.scrollTop }
+    }, true)
     root.addEventListener("click", (e) => { wakeAudio(); this.onClick(e) })
     root.addEventListener("change", (e) => this.onChange(e))
     root.addEventListener("keydown", (e) => this.onFieldKey(e))
@@ -164,6 +178,7 @@ export class App {
       else if (el.dataset["f"] === "oo-name" && this.oneOffEdit) this.oneOffEdit.name = el.value
       else if (el.dataset["f"] === "oo-value" && this.oneOffEdit) this.oneOffEdit.value = el.value
       else if (el.dataset["f"] === "tap-time" && this.tapEdit) this.tapEdit.value = el.value
+      else if (el.dataset["f"] === "tap-end" && this.tapEdit) this.tapEdit.to = el.value
       else this.onDayInput(e)
     })
     root.addEventListener("submit", (e) => {
@@ -320,7 +335,10 @@ export class App {
     if (timeline) {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
       const now = this.view.querySelector<HTMLElement>(".day-now")
-      timeline.scrollTop = oldDay === timeline.dataset["day"] && dayScroll !== undefined ? dayScroll : now ? parseFloat(now.style.top) * rem - timeline.clientHeight * (this.dragging ? 0.85 : 0.35) : 0
+      // A drag from Pending keeps the place where the user left Daily. It does not jump to Now (Q-A 29.1).
+      const saved = this.daySaved
+      const kept = this.dragging && saved && saved.day === timeline.dataset["day"] ? saved.top : undefined
+      timeline.scrollTop = oldDay === timeline.dataset["day"] && dayScroll !== undefined ? dayScroll : kept ?? (now ? parseFloat(now.style.top) * rem - timeline.clientHeight * 0.35 : 0)
     }
     if (editingDay && this.dayEntry) {
       const next = this.view.querySelector<HTMLInputElement>("#day-query")
@@ -583,19 +601,55 @@ export class App {
     this.refresh(`Moved ${signed(tap.value)} ${this.store.task(tap.taskId)?.name ?? "Task"} to ${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`, true)
   }
 
-  // The time field of a tap: HH:MM of today. The exact minute counts, a drag snaps to 15 minutes.
+  // The time fields of a tap: the start and the end, HH:MM of today (Q-A 26.4, Q-A 29.2). The exact minute counts, a drag snaps to 15 minutes.
+  // A new start moves the end with it. Both fields changed make two steps: the move, then the end.
   private saveTapEdit(): void {
     const edit = this.tapEdit
     if (!edit) return
+    const tap = snapshot(this.store.doc).taps.find((x) => x.id === edit.id)
     const m = /^\s*(\d{1,2})[:.](\d{2})\s*$/.exec(edit.value)
     const minute = m ? Number(m[1]) * 60 + Number(m[2]) : -1
-    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) { this.refresh("Type a time like 14:30."); return }
-    const result = this.store.moveTap(edit.id, dateKey(Date.now()), minute)
-    if (typeof result === "string") { this.refresh(`Not moved: ${result}.`); return }
+    if (!tap || !m || Number(m[1]) > 23 || Number(m[2]) > 59) { this.refresh("Type a time like 14:30."); return }
+    const to = edit.to.trim() === "" ? null : endFromText(edit.to, tap.time)
+    if (edit.to.trim() !== "" && to === null) { this.refresh("Type an end like 13:00."); return }
+    const when = new Date(tap.time)
+    const startChanged = minute !== when.getHours() * 60 + when.getMinutes()
+    // The field shows the end to the minute, so compare to the minute. A default end has seconds.
+    const sameEnd = (a: number, b: number): boolean => endClock(a, tap.time) === endClock(b, tap.time)
+    const endChanged = to !== null && !sameEnd(to, tapEnd(tap))
+    if (!startChanged && !endChanged) { this.refresh("Not changed: Same time."); return }
+    const name = this.store.task(tap.taskId)?.name ?? "Task"
+    // Check the end against the new start first, so that a refused end leaves the tap as it is.
+    if (endChanged && to !== null) {
+      const newStart = new Date(dayStart(tap.time))
+      newStart.setHours(0, startChanged ? minute : when.getHours() * 60 + when.getMinutes(), 0, 0)
+      const check = endCheck(startChanged ? { ...tap, time: newStart.getTime() } : tap, newStart.getTime(), to)
+      if (!check.ok) { this.refresh(`Not changed: ${check.reason}.`); return }
+    }
+    let result: Tap = tap
+    if (startChanged) {
+      const moved = this.store.moveTap(edit.id, dateKey(Date.now()), minute)
+      if (typeof moved === "string") { this.refresh(`Not moved: ${moved}.`); return }
+      result = moved
+    }
+    if (endChanged && to !== null && !sameEnd(to, tapEnd(result))) {
+      const ended = this.store.setTapEnd(edit.id, to)
+      if (typeof ended === "string") { this.refresh(`Not changed: ${ended}.`); return }
+      result = ended
+    }
     this.tapEdit = null
     this.selTap = null
-    const when = new Date(result.time)
-    this.refresh(`Moved ${signed(result.value)} ${this.store.task(result.taskId)?.name ?? "Task"} to ${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`, true)
+    const at = new Date(result.time)
+    const clock = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`
+    this.refresh(startChanged ? `Moved ${signed(result.value)} ${name} to ${clock}${endChanged ? `, ends ${endClock(tapEnd(result), result.time)}` : ""}` : `${signed(result.value)} ${name} ends at ${endClock(tapEnd(result), result.time)}`, true)
+  }
+
+  // The end of a tap from a drag of its bottom edge (Q-A 29.2). One new log row. Undo puts the old end back.
+  private endTap(tapId: string, end: number): void {
+    const tap = this.store.setTapEnd(tapId, end)
+    if (typeof tap === "string") { this.refresh(`Not changed: ${tap}.`); return }
+    this.selTap = null
+    this.refresh(`${signed(tap.value)} ${this.store.task(tap.taskId)?.name ?? "Task"} ends at ${endClock(tapEnd(tap), tap.time)}`, true)
   }
 
   private redo(): void {
@@ -717,7 +771,7 @@ export class App {
         const tap = snapshot(this.store.doc).taps.find((x) => x.id === id)
         if (!tap) return
         const when = new Date(tap.time)
-        this.tapEdit = { id, value: `${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}` }
+        this.tapEdit = { id, value: `${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`, to: endClock(tapEnd(tap), tap.time) }
         this.selTap = id
         this.render()
         const field = this.fieldOf("tap-time")
@@ -1084,7 +1138,7 @@ export class App {
     }
     // The one-off field and the open edit fields submit their form with Enter. Esc cancels an edit.
     const field = el.dataset?.["f"] ?? ""
-    if (field === "oo-name" || field === "oo-value" || field === "tap-time") {
+    if (field === "oo-name" || field === "oo-value" || field === "tap-time" || field === "tap-end") {
       if (e.key === "Escape") {
         e.preventDefault()
         const id = this.oneOffEdit?.id ?? this.tapEdit?.id

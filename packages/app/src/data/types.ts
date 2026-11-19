@@ -54,6 +54,8 @@ export interface Tap {
   mark: TapMark
   // Stored. Only when the task had a chain at tap time. Old taps have none.
   chain?: ChainSpec
+  // Stored only when the user sets it. Epoch ms. Without it the end is the start plus 20 minutes (data/day.ts).
+  end?: number
   // Derived, never stored (data/chain.ts). The chain bonus that this tap earns.
   bonus?: number
   // Derived, never stored. A chain break that counts like a tap at the break time.
@@ -73,6 +75,7 @@ export type LogKind =
   | "redo"
   | "tap-delete"
   | "tap-move"
+  | "tap-end"
   | "hide"
   | "archive"
   | "delete"

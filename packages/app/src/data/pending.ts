@@ -74,3 +74,10 @@ export function minuteAtOffset(day: number, offsetPx: number, remPx: number, hou
   const time = new Date(dayStart(day) + Math.max(0, offsetPx) / remPx / hourRem * 3_600_000)
   return snapMinute(time.getHours() * 60 + time.getMinutes())
 }
+
+// The snapped end time under a point of the ruler (Q-A 29.2). The end snaps to 15 minutes and can reach 24:00.
+export function endAtOffset(day: number, offsetPx: number, remPx: number, hourRem: number): number {
+  const start = dayStart(day)
+  const minutes = Math.max(0, offsetPx) / remPx / hourRem * 60
+  return Math.min(start + Math.round(minutes / 15) * 15 * 60_000, addDays(start, 1))
+}

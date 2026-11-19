@@ -605,7 +605,9 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       const date = new Date(Number(el.dataset.time))
       return { expected: (date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600) * 6, anchor: Number(el.dataset.anchor), top: parseFloat(el.style.top), height: el.getBoundingClientRect().height / parseFloat(getComputedStyle(document.documentElement).fontSize) }
     }))
-    expect(placement.every((p) => Math.abs(p.anchor - p.expected) < 0.00001) && placement.every((p, i) => !i || p.top >= placement[i - 1].top + placement[i - 1].height), step("Day dots use real hours and seconds, while simultaneous cards never overlap"))
+    const boxes = await page.getByTestId("day-event").evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right } }))
+    const clash = boxes.some((a, i) => boxes.some((b, j) => j > i && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5 && a.left < b.right - 0.5 && b.left < a.right - 0.5))
+    expect(placement.every((p) => Math.abs(p.anchor - p.expected) < 0.00001) && !clash, step("Day dots use real hours and seconds, while simultaneous blocks never overlap"))
     const nowVisible = await nowButton.evaluate((el) => { const box = el.getBoundingClientRect(); const scroll = el.closest(".day-scroll").getBoundingClientRect(); return box.top >= scroll.top && box.bottom <= scroll.bottom })
     expect(nowVisible && await dayScroll.evaluate((el) => el.scrollTop > 0), step("Today opens near a visible Now line"))
     await page.waitForFunction(() => { const el = document.querySelector('[data-testid="toast"]'); return !el || !el.classList.contains("on") && getComputedStyle(el).opacity === "0" })
@@ -1185,11 +1187,11 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
       return { hour: parseFloat(document.querySelector(".day-ruler").dataset.hourRem), noScroll: box.scrollHeight <= box.clientHeight + 1, first: hours[0].top >= b.top && hours[0].top <= b.bottom, last: hours.at(-1).top <= b.bottom && hours.at(-1).top >= b.top, h: Math.round(b.height), minH: Math.round(14 * rem), bottom: Math.round(b.bottom), view: Math.round(view.bottom) }
     })
-    const nodeShape = () => page.locator('[data-testid="day-event"]').first().evaluate((el) => { const mid = (r) => r.top + r.height / 2; const b = el.getBoundingClientRect(); const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); return { h: Math.round(b.height), rem: Math.round(rem), line: [".ev-ico", ".nm", ".ev-meta", ".ev-val"].every((q) => Math.abs(mid(el.querySelector(q).getBoundingClientRect()) - mid(b)) < 3), meta: el.querySelector(".ev-meta").textContent, title: el.title } })
+    const nodeShape = () => page.locator('[data-testid="day-event"]').first().evaluate((el) => { const mid = (r) => r.top + r.height / 2; const b = el.getBoundingClientRect(); const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); const shown = [".ev-ico", ".nm", ".ev-meta", ".ev-val"].map((q) => el.querySelector(q).getBoundingClientRect()).filter((r) => r.height > 0); const first = mid(shown[0]); return { h: Math.round(b.height), rem: Math.round(rem), hour: parseFloat(document.querySelector(".day-ruler").dataset.hourRem), line: shown.length >= 1 && shown.every((r) => Math.abs(mid(r) - first) < 3), mids: [".ev-ico", ".nm", ".ev-meta", ".ev-val"].map((q) => Math.round(mid(el.querySelector(q).getBoundingClientRect()))), w: Math.round(b.width), meta: el.querySelector(".ev-meta").textContent, title: el.title } })
     const g0 = await dayGeo()
     expect(g0.hour === 6 && !g0.noScroll && (g0.bottom >= g0.view - 40 || g0.h === g0.minH), step("P24: the Daily box takes the free height of the view"), JSON.stringify(g0))
     const node0 = await nodeShape()
-    expect(node0.h <= Math.round(1.75 * node0.rem) + 2 && node0.line && /^ - \d\d:\d\d - /.test(node0.meta) && node0.title.includes(" - ") && /[+-]\d+$/.test(node0.title), step("P24: a timeline node is one line like name - 20:40 - Mac with the value"), JSON.stringify(node0))
+    expect(node0.h <= Math.round(Math.max(1.75, node0.hour / 3) * node0.rem) + 2 && node0.line && /^ - \d\d:\d\d( \u2192 \d\d:\d\d)? - /.test(node0.meta) && node0.title.includes(" - ") && /[+-]\d+$/.test(node0.title), step("P24: a timeline node is one line like name - 20:40 - Mac with the value"), JSON.stringify(node0))
     const detail0 = await page.locator('[data-testid="calendar-tap"]').first().evaluate((el) => { const b = el.getBoundingClientRect(); const mid = (r) => r.top + r.height / 2; return { h: Math.round(b.height), line: [".nm", ".td-meta", "b:last-child"].every((q) => Math.abs(mid(el.querySelector(q).getBoundingClientRect()) - mid(b)) < 3) } })
     expect(detail0.h <= 40 && detail0.line, step("P24: a row of the tap list is one line"), JSON.stringify(detail0))
     // Fit day: 00:00 to 24:00 with no inner scroll, and a drop at an earlier hour logs the right quarter.
@@ -1309,7 +1311,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     await p25Shot("daily-narrow-dark-150")
     // P24: at 360 px, 150% and large text the nodes stay one line, the tools keep their targets, Fit day still fits.
     const nodeN = await nodeShape()
-    expect(nodeN.h <= Math.round(1.75 * nodeN.rem) + 2 && nodeN.line, step("P24: a node stays one line at 360px with 150% zoom"), JSON.stringify(nodeN))
+    expect(nodeN.h <= Math.round(Math.max(1.75, nodeN.hour / 3) * nodeN.rem) + 2 && nodeN.line, step("P24: a node stays one line at 360px with 150% zoom"), JSON.stringify(nodeN))
     const toolsN = await page.locator(".day-tools button").evaluateAll((els) => els.map((el) => { const b = el.getBoundingClientRect(); return b.height >= 26 && b.width >= 26 && b.left >= 0 && b.right <= innerWidth + 1 }))
     expect(toolsN.length >= 5 && toolsN.every(Boolean) && await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth), step("P26: the Daily tools are icon buttons of 28px or more and fit the narrow screen"), JSON.stringify(toolsN))
     await press(page.getByTestId("day-fit"))
@@ -1736,8 +1738,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         expect(await node().locator(".ev-tools").isHidden(), step("P26: a Daily tap shows no tools until the pointer is over it"))
       }
       await reveal()
-      const tools = await node().locator(".ev-tools button").evaluateAll((els) => els.map((el) => ({ w: Math.round(el.getBoundingClientRect().width), label: el.getAttribute("aria-label") })))
-      expect(tools.length === 3 && tools.every((t) => t.w === (phone ? 28 : 24) && t.label) && /^Move/.test(tools[0].label) && /^Edit/.test(tools[1].label) && /^Delete/.test(tools[2].label), step(phone ? "P26: a tap on a node shows a move grip, a pencil and a trash icon" : "P26: hover shows a move grip, a pencil and a trash icon"), JSON.stringify(tools))
+      const tools = (await node().locator(".ev-tools button").evaluateAll((els) => els.map((el) => ({ w: Math.round(el.getBoundingClientRect().width), label: el.getAttribute("aria-label") })))).filter((t) => t.w > 0)
+      expect(tools.length === (phone ? 2 : 3) && tools.every((t) => t.w === (phone ? 28 : 24) && t.label) && (phone || /^Move/.test(tools[0].label)) && /^Edit/.test(tools.at(-2).label) && /^Delete/.test(tools.at(-1).label), step(phone ? "P26: a tap on a node shows a pencil and a trash icon (a hold moves it)" : "P26: hover shows a move grip, a pencil and a trash icon"), JSON.stringify(tools))
       await p26Shot(phone ? "daily-tools-dark" : "daily-hover-dark")
       const moveNode = async (minuteWanted, held) => {
         const grip = phone ? node().locator(".nm") : node().locator("[data-move-tap]")
@@ -1851,8 +1853,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         await tab("day")
         if (await fit.getAttribute("aria-pressed") !== "true") await press(fit)
         await press(node().locator(".nm"))
-        const narrowTools = await node().locator(".ev-tools button").evaluateAll((els) => els.map((el) => { const b = el.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.width >= 26 }))
-        expect(narrowTools.length === 3 && narrowTools.every(Boolean) && await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth), step("P26: at 360px and 150% the tap tools stay inside the screen"), JSON.stringify(narrowTools))
+        const narrowTools = await node().locator(".ev-tools button").evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().width > 0).map((el) => { const b = el.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.width >= 26 }))
+        expect(narrowTools.length === 2 && narrowTools.every(Boolean) && await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth), step("P26: at 360px and 150% the tap tools stay inside the screen"), JSON.stringify(narrowTools))
         await p26Shot("daily-narrow-dark-150")
         await press(fit)
         await settings()
@@ -2132,6 +2134,189 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await press(page.locator('[data-act="theme"][data-v="light"]'))
       await tab("main")
       await p27Shot("main-light")
+    }
+    // ---- P28: Daily blocks with an end, a staircase, set the end, no jump to Now on a drag (Q-A 27.1, Q-A 29.1 to 29.3) ----
+    {
+      const p28Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `p28-${label}-${name}.png`) })
+      await page.setViewportSize(phone ? { width: 393, height: 851 } : { width: 1280, height: 800 })
+      await page.clock.setFixedTime(new Date("2026-11-15T14:30:00-05:00"))
+      await settings()
+      await press(page.locator('[data-act="sizes-reset"]'))
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+      // The staircase of the user: 12:30 to 13:00, 12:40 to 13:30, and a third block at 12:50. A fourth one at 13:10 reuses the first column.
+      await page.evaluate(() => {
+        const start = new Date(2026, 10, 15).getTime()
+        const at = (h, m) => new Date(2026, 10, 15, h, m, 0).getTime()
+        const task = (id, name, value, parentId = null) => ({ id, name, value, parentId, state: "active", created: start, order: 0, icon: "book", color: "#1f4fbf", goal: null, tags: [] })
+        const tap = (id, taskId, value, time, end) => ({ id, taskId, value, time, ...(end ? { end } : {}), deviceId: "mac", device: "Mac", mark: "none" })
+        window.__xhabitCheck.seedStats({
+          tasks: [task("p28-read", "Read", 20), task("p28-walk", "Walk", 10), task("p28-kendo", "Kendo", 30)],
+          taps: [tap("p28-a", "p28-read", 20, at(12, 30), at(13, 0)), tap("p28-b", "p28-walk", 10, at(12, 40), at(13, 30)), tap("p28-c", "p28-kendo", 30, at(12, 50), at(13, 15)), tap("p28-f", "p28-walk", 10, at(13, 10)), tap("p28-d", "p28-read", 20, at(9, 0))],
+          rounds: [{ id: "p28-round", number: 1, start, goal: 10000 }], tags: {}, log: [],
+        })
+      })
+      await settle()
+      await tab("day")
+      await press(page.locator('[data-act="day-today"]'))
+      const node = (id) => page.locator(`[data-testid="day-event"][data-tap-id="${id}"]`)
+      const info = (id) => node(id).evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        const ruler = document.querySelector(".day-ruler")
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+        const mins = (ms) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes() }
+        const endD = new Date(Number(el.dataset.end)), startD = new Date(Number(el.dataset.time))
+        return { timeMin: mins(Number(el.dataset.time)), endMin: mins(Number(el.dataset.end)), endsAtMidnight: endD.getTime() === new Date(startD.getFullYear(), startD.getMonth(), startD.getDate() + 1).getTime(), left: Math.round(r.left * 10) / 10, width: Math.round(r.width * 10) / 10, right: r.right, top: r.top, h: Math.round(r.height / rem * 100) / 100, col: Number(el.style.getPropertyValue("--col")), cols: Number(el.style.getPropertyValue("--cols")), time: Number(el.dataset.time), end: Number(el.dataset.end), to: el.querySelector(".ev-to")?.textContent ?? "", rulerRight: ruler.getBoundingClientRect().right, hour: parseFloat(ruler.dataset.hourRem) }
+      })
+      const minuteOf = (ms) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes() }
+      await scrollDayTo(12.2)
+      const A = await info("p28-a"), B = await info("p28-b"), C = await info("p28-c"), F = await info("p28-f"), D = await info("p28-d")
+      expect(Math.abs(A.h - 3) < 0.05 && Math.abs(B.h - 5) < 0.05 && Math.abs(C.h - 2.5) < 0.05 && A.hour === 6, step("P28: a block is as tall as its length: 30, 50 and 25 minutes at 6 rem per hour"), JSON.stringify([A.h, B.h, C.h]))
+      expect(Math.abs(D.h - 2) < 0.05 && D.to.includes("09:20") && D.cols === 1, step("P28: a tap without a stored end is a block of 20 minutes, alone in its row"), JSON.stringify(D))
+      expect([A.col, B.col, C.col].join() === "0,1,2" && A.cols === 3 && B.cols === 3 && C.cols === 3 && A.left < B.left - 20 && B.left < C.left - 20 && Math.abs(A.width - B.width) < 1.5 && Math.abs(B.width - C.width) < 1.5 && C.right <= C.rulerRight + 1, step("P28: overlapping blocks sit side by side, one column to the right each, like a staircase"), JSON.stringify([A, B, C].map((x) => [x.col, x.cols, x.left, x.width])))
+      expect(F.col === 0 && F.cols === 3, step("P28: a block that starts when the first column is free again reuses that column"), JSON.stringify([F.col, F.cols]))
+      expect(A.width > 0 && D.width > A.width * 2.5, step("P28: a block that overlaps nothing takes the full width"), JSON.stringify([A.width, D.width]))
+      const nodeLine = await node("p28-d").evaluate((el) => { const mid = (r) => r.top + r.height / 2; const shown = [".ev-ico", ".nm", ".ev-meta", ".ev-val"].map((q) => el.querySelector(q).getBoundingClientRect()).filter((r) => r.height > 0); const first = mid(shown[0]); return { line: [".nm", ".ev-meta", ".ev-val"].every((q) => Math.abs(mid(el.querySelector(q).getBoundingClientRect()) - first) < 3), title: el.title } })
+      expect(nodeLine.line && nodeLine.title.includes("09:00") && nodeLine.title.includes("09:20"), step("P28: the text stays on one line at the top of a block, and the tooltip names start and end"), JSON.stringify(nodeLine))
+      // The tools stay inside a narrow block.
+      const showTools = async (id) => { if (phone) { if (!await node(id).locator(".ev-tools").isVisible()) await node(id).dispatchEvent("click") } else await node(id).hover() }
+      await showTools("p28-c")
+      const toolsIn = await node("p28-c").evaluate((el) => { const r = el.getBoundingClientRect(), t = el.querySelector(".ev-tools").getBoundingClientRect(); return t.width > 0 && t.left >= r.left - 1 && t.right <= r.right + 1 })
+      expect(toolsIn, step("P28: the tools of a narrow block stay inside it"))
+      await p28Shot("staircase-light")
+      // The resize handle is for the mouse only.
+      const handleShown = await node("p28-a").locator("[data-resize-tap]").evaluate((el) => getComputedStyle(el).display !== "none" && el.getBoundingClientRect().height > 0)
+      expect(handleShown === !phone, step(phone ? "P28: the phone has no bottom edge handle" : "P28: a block of today has a bottom edge handle"))
+      const toastQuiet = () => page.waitForFunction(() => { const el = document.querySelector('[data-testid="toast"]'); return !el || (!el.classList.contains("on") && getComputedStyle(el).opacity === "0") })
+      const logKinds = () => page.evaluate(() => window.__xhabitCheck.logKinds())
+      if (!phone) {
+        expect(await node("p28-a").locator("[data-resize-tap]").evaluate((el) => getComputedStyle(el).cursor) === "row-resize", step("P28: the bottom edge shows a row-resize cursor"))
+        // Drag the bottom edge of the first block from 13:00 to 13:30.
+        const edgeDrag = async (id, hour, held) => {
+          await scrollDayTo(12.2)
+          await node(id).hover()
+          const handle = await center(node(id).locator("[data-resize-tap]"))
+          await page.mouse.move(handle.x, handle.y)
+          await page.mouse.down()
+          await page.mouse.move(handle.x, handle.y + 14, { steps: 3 })
+          const to = await hourPoint(hour)
+          await page.mouse.move(to.x, to.y, { steps: 8 })
+          if (held) await held()
+          await page.mouse.up()
+        }
+        let ghost = ""
+        await edgeDrag("p28-a", 13.5, async () => { ghost = (await page.locator(".tap-drag-ghost").textContent()) ?? ""; await p28Shot("end-drag-light") })
+          const A2 = await info("p28-a")
+        expect(/Read 12:30 → 13:30$/.test(ghost) && A2.endMin === 13 * 60 + 30 && A2.to.includes("13:30") && A2.time === A.time, step("P28: a drag of the bottom edge sets the end to the quarter under the pointer"), `${ghost} / ${A2.to} / ${A2.endMin} / ${A2.time === A.time}`)
+        expect((await logKinds()).includes("tap-end") && (await text(toast)).includes("ends at 13:30"), step("P28: an end change adds a tap-end log row and a message"))
+        await press(page.getByTestId("toast-undo"))
+        const A3 = await info("p28-a")
+        expect(A3.endMin === 13 * 60 && Math.abs(A3.h - 3) < 0.05, step("P28: one Undo takes the end back"), JSON.stringify(A3))
+        // An end before the start is refused. A red label says why. Nothing changes.
+        let refuse = { text: "", red: false }
+        await edgeDrag("p28-a", 12, async () => { refuse = { text: (await page.locator(".tap-drag-ghost").textContent()) ?? "", red: await page.locator(".tap-drag-ghost.refuse").count() === 1 } })
+        const A4 = await info("p28-a")
+        expect(refuse.red && refuse.text.includes("after the start") && (await text(toast)).includes("Not changed") && A4.endMin === 13 * 60, step("P28: an end before the start shows a red label, says so and changes nothing"), JSON.stringify(refuse))
+        // Escape cancels.
+        await edgeDrag("p28-a", 13.5, async () => { await page.keyboard.press("Escape") })
+        const A5 = await info("p28-a")
+        expect(A5.endMin === 13 * 60 && await page.locator(".tap-drag-ghost").count() === 0, step("P28: Escape cancels a drag of the bottom edge"))
+      }
+      // The pencil has a to field beside the start on the Mac and on the phone.
+      const openPencil = async (id) => { try { await showTools(id); await press(node(id).locator('[data-act="tap-edit"]')) } catch (error) { const html = await node(id).evaluate((el) => el.outerHTML.slice(0, 700) + " :: " + el.className).catch((e) => "no node " + e.message.slice(0, 50)); throw new Error(String(error.message).split("\n").slice(0, 14).join(" | ") + " || " + html) } }
+      await scrollDayTo(12.2)
+      await openPencil("p28-a")
+      const toField = page.getByTestId("tap-end"), fromField = page.getByTestId("tap-time")
+      await toField.waitFor()
+      expect(await toField.inputValue() === "13:00" && await fromField.inputValue() === "12:30", step("P28: the pencil shows the start and the end in two fields"), `${await fromField.inputValue()} ${await toField.inputValue()}`)
+      await p28Shot("pencil-to-light")
+      await toField.fill("xx")
+      await toField.press("Enter")
+      expect((await text(toast)).includes("Type an end like") && await toField.isVisible(), step("P28: a bad typed end keeps the field and says what to type"))
+      await toField.fill("12:10")
+      await toField.press("Enter")
+      expect((await text(toast)).includes("Not changed") && (await text(toast)).includes("after the start") && (await info("p28-a")).endMin === 13 * 60, step("P28: a typed end before the start is refused and nothing changes"))
+      await toField.fill("13:22")
+      await toField.press("Enter")
+      const A6 = await info("p28-a")
+      expect(A6.endMin === 13 * 60 + 22 && A6.time === A.time && A6.to.includes("13:22"), step("P28: a typed end is exact to the minute"), JSON.stringify([A6.endMin, A6.to]))
+      await press(page.getByTestId("toast-undo"))
+      expect((await info("p28-a")).endMin === 13 * 60, step("P28: Undo takes the typed end back"))
+      // A move with the pencil keeps the length of the tap.
+      await openPencil("p28-a")
+      await fromField.fill("12:45")
+      await fromField.press("Enter")
+      const A7 = await info("p28-a")
+      expect(A7.timeMin === 12 * 60 + 45 && A7.endMin === 13 * 60 + 15, step("P28: moving the start moves the end with it, so the length stays"), JSON.stringify([A7.timeMin, A7.endMin]))
+      await press(page.getByTestId("toast-undo"))
+      const A8 = await info("p28-a")
+      expect(A8.timeMin === 12 * 60 + 30 && A8.endMin === 13 * 60, step("P28: one Undo puts the start and the end back"))
+      // 24:00 is allowed as an end.
+      await scrollDayTo(9)
+      await openPencil("p28-d")
+      await toField.fill("24:00")
+      await toField.press("Enter")
+      const D2 = await info("p28-d")
+      expect(D2.endsAtMidnight, step("P28: 24:00 is a valid end and is the end of the day"), String(D2.end))
+      await press(page.getByTestId("toast-undo"))
+      expect((await info("p28-d")).endMin === 9 * 60 + 20, step("P28: Undo takes the 24:00 end back"))
+      // The click log keeps an End row and the Stats filter lists Change end.
+      await tab("stats")
+      await page.locator('[data-f="log-action"]').selectOption("tap-end")
+      await settle()
+      const endRows = await page.locator(".log-row").allTextContents()
+      expect(endRows.length >= 1 && endRows.every((r) => r.includes("End +20 Read")) && (await page.locator('[data-f="log-action"] option[value="tap-end"]').textContent()).includes("Change end"), step("P28: the Stats click log has Change end rows like End +20 Read 13:00 → 13:22"), endRows.join(" | ").slice(0, 200))
+      await page.locator('[data-f="log-action"]').selectOption("all")
+      await tab("day")
+      // Dark look.
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="dark"]'))
+      await tab("day")
+      await scrollDayTo(12.2)
+      await p28Shot("staircase-dark")
+      // A Pending drag opens Daily where it was, not at Now (Q-A 29.1). The fixture tasks p28-read and p28-walk are in Pending.
+      await scrollDayTo(6)
+      await page.waitForTimeout(200)
+      const savedTop = await page.locator(".day-scroll").evaluate((el) => el.scrollTop)
+      await tab("main")
+      await openPending()
+      let during = -1
+      await dragPending("p28-read", async () => { const b = await page.locator(".day-scroll").boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }, async () => {
+        during = await page.locator(".day-scroll").evaluate((el) => el.scrollTop)
+        await p28Shot("drag-keeps-scroll-dark")
+        await page.keyboard.press("Escape")
+      })
+      expect(savedTop > 100 && Math.abs(during - savedTop) <= 3, step("P28: a Pending drag opens Daily where it was scrolled and does not jump to Now"), `${savedTop} / ${during}`)
+      await tab("main")
+      if (phone) {
+        // 360 px at 150%: blocks and the pencil fit the screen.
+        await page.setViewportSize({ width: 360, height: 780 })
+        await settings()
+        await setZoom(150)
+        await tab("day")
+        await scrollDayTo(12.2)
+        const fit = await page.evaluate(() => {
+          const view = document.querySelector(".view")
+          const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+          const ev = [...document.querySelectorAll('[data-testid="day-event"]')].filter((el) => ["p28-a", "p28-b", "p28-c", "p28-f"].includes(el.dataset.tapId))
+          return { overflow: view.scrollWidth > view.clientWidth + 1, inside: ev.every((el) => el.getBoundingClientRect().right <= innerWidth + 1), n: ev.length, rem }
+        })
+        expect(!fit.overflow && fit.inside && fit.n === 4, step("P28: at 360px with 150% the blocks fit the screen"), JSON.stringify(fit))
+        await p28Shot("staircase-narrow-dark-150")
+        await page.locator(".day-scroll").evaluate((el) => el.scrollIntoView({ block: "start" }))
+        await scrollDayTo(12.2)
+        await openPencil("p28-c")
+        const formFit = await page.locator(".ev-edit").evaluate((el) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1 && el.querySelectorAll("input").length === 2 })
+        expect(formFit && await page.getByTestId("tap-end").isVisible(), step("P28: at 360px with 150% the time fields fit and both show"))
+        await p28Shot("pencil-narrow-dark-150")
+        await page.keyboard.press("Escape")
+        await settings()
+        await press(page.locator('[data-act="sizes-reset"]'))
+        await page.setViewportSize({ width: 393, height: 851 })
+      }
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
     }
   } catch (error) {
     report("FAIL", step("the run could not finish"), error instanceof Error ? error.message.split("\n")[0] : String(error))

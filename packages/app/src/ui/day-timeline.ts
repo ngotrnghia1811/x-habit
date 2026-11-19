@@ -1,5 +1,5 @@
 import { dayStart } from "../data/derive"
-import { dayHours, entryTask, HOUR_REM, taskChoices, timelineItems, timelinePosition, type DayEntry } from "../data/day"
+import { dayHours, endClock, entryTask, HOUR_REM, NODE_REM, taskChoices, tapEnd, timelineItems, timelinePosition, type DayEntry } from "../data/day"
 import { signed } from "../data/format"
 import { dateKey } from "../data/stats"
 import type { Tap } from "../data/types"
@@ -25,33 +25,40 @@ export function dayEntryForm(v: ViewData, entry: DayEntry, now: number): string 
 // One tap is one line: icon, name, " - 20:40 - Mac" and the value (Q-A 20.7). The full text is the tooltip.
 // hourRem is the height of one hour. Fit day and the spacing control both set it.
 // The tap that has its time field open (Q-A 26.4) and the tap that a finger selected to show its tools.
-export interface TapUi { edit: { id: string; value: string } | null; sel: string | null }
+// edit has the start and the end text of the open form (Q-A 29.2).
+export interface TapUi { edit: { id: string; value: string; to: string } | null; sel: string | null }
 export function dayTimeline(v: ViewData, taps: readonly Tap[], name: (tap: Tap) => string, entry: DayEntry | null, now: number, hourRem = HOUR_REM, tapUi: TapUi = { edit: null, sel: null }): string {
   const day = dayStart(v.ui.calendarDay)
   const hours = dayHours(day)
   const items = timelineItems(day, taps, now, hourRem)
   const height = Math.max(timelinePosition(day, hours.at(-1)!, hourRem), ...items.map((item) => item.top + item.height))
+  const cell = (item: { col: number; cols: number }): string => `--col:${item.col};--cols:${item.cols}`
   const dst = hours.length !== 25
   const tasks = new Map(v.s.tasks.map((t) => [t.id, t]))
   // Only the taps of today can move or go (Q-A 26.4). Other days are read-only.
   const editable = day === dayStart(now)
-  return `${entry ? dayEntryForm(v, entry, now) : ""}<p class="scope-note">${day === dayStart(now) ? "Select Now to record an existing task. Drag a Pending task to an hour to log a tap there." : "Recorded taps only. Use Today to record a tap."} Dots mark exact times. Nearby nodes stack.${dst ? " Clock change: repeated hours include their time zone." : ""}</p>
+  return `${entry ? dayEntryForm(v, entry, now) : ""}<p class="scope-note">${day === dayStart(now) ? "Select Now to record an existing task. Drag a Pending task to an hour to log a tap there." : "Recorded taps only. Use Today to record a tap."} Dots mark exact times. A block runs from its start to its end. Blocks that overlap sit side by side.${dst ? " Clock change: repeated hours include their time zone." : ""}</p>
   <div class="day-scroll" tabindex="0" role="region" aria-label="Hourly tap timeline" data-day="${dateKey(day)}" data-testid="day-scroll"><div class="day-ruler" data-hour-rem="${hourRem}" style="height:${height}rem">
   ${hours.map((hour) => `<div class="day-hour" style="top:${timelinePosition(day, hour, hourRem)}rem"><span>${dst ? esc(zoneText(hour)) : hour === hours.at(-1) ? "24:00" : `${String(new Date(hour).getHours()).padStart(2, "0")}:00`}</span></div>`).join("")}
   ${items.map((item) => {
     const dot = `<i class="day-dot${item.tap ? item.tap.value < 0 ? " bad" : " good" : " now"}" style="top:${item.anchor}rem;height:${Math.max(0, item.top - item.anchor)}rem" aria-hidden="true"></i>`
-    if (!item.tap) return dot + `<div class="day-now-line" style="top:${item.anchor}rem" aria-hidden="true"></div><button class="day-now" data-act="day-now" data-testid="day-now" style="top:${item.top}rem;height:${item.height}rem">${ic("plus", 18)} <span>Now <b>${timeText(now)}</b><small>Record a task</small></span></button>`
+    if (!item.tap) return dot + `<div class="day-now-line" style="top:${item.anchor}rem" aria-hidden="true"></div><button class="day-now" data-act="day-now" data-testid="day-now" style="top:${item.top}rem;height:${item.height}rem;${cell(item)}">${ic("plus", 18)} <span>Now <b>${timeText(now)}</b><small>Record a task</small></span></button>`
     const tap = item.tap
     const label = name(tap)
     const task = tasks.get(tap.taskId)
     const where = `${esc(tap.device)}${dst ? ` - ${esc(zoneText(item.time))}` : ""}`
-    const full = `${label}${tap.chainBreak ? " - chain broken" : ""} - ${timeText(item.time)}${tap.chainBreak ? "" : ` - ${tap.device}`} ${signed(tap.value + (tap.bonus ?? 0))}`
+    // The block runs from the start to the end. A chain break is worked out and has no end.
+    const end = tapEnd(tap)
+    const range = tap.chainBreak ? "" : `${minuteTime(item.time)} \u2192 ${endClock(end, item.time)}`
+    const full = `${label}${tap.chainBreak ? " - chain broken" : ""} - ${tap.chainBreak ? timeText(item.time) : `${range} (${timeText(item.time)})`}${tap.chainBreak ? "" : ` - ${tap.device}`} ${signed(tap.value + (tap.bonus ?? 0))}`
+    // Taller than one line: the range shows beside the start time. The tooltip always has it.
+    const tall = !tap.chainBreak && item.height > NODE_REM + 0.01
     const real = !tap.chainBreak
     const editing = real && editable && tapUi.edit?.id === tap.id
     const tools = real && editable ? `<span class="ev-tools">${editing ? "" : `<button type="button" class="ib t-pu ev-grip" data-move-tap="${esc(tap.id)}" title="Drag to move ${esc(label)} to another time" aria-label="Move ${esc(label)}">${ic("grip", 16)}</button>${ibtn("tap-edit", "edit", `Edit the time of ${label}`, { id: tap.id, tone: "ac" })}${ibtn("tap-del", "trash", `Delete ${label} at ${minuteTime(item.time)}`, { id: tap.id, tone: "bad" })}`}</span>` : ""
     const body = editing
-      ? `<span class="ev-ico" aria-hidden="true">${ic(task?.icon ?? "spark", 14)}</span><b class="nm">${esc(label)}</b><form class="ev-edit" data-testid="tap-edit-form" data-id="${esc(tap.id)}"><input class="inp" data-f="tap-time" data-testid="tap-time" aria-label="New time of ${esc(label)}" inputmode="numeric" placeholder="HH:MM" value="${esc(tapUi.edit?.value ?? "")}" autocomplete="off">${ibtn("", "tick", "Save the time", { type: "submit", tone: "ok", testid: "tap-time-save" })}${ibtn("tap-edit-cancel", "x", "Cancel", { testid: "tap-time-cancel" })}</form>`
-      : `<span class="ev-ico" aria-hidden="true">${ic(task?.icon ?? "spark", 14)}</span><b class="nm">${esc(label)}</b><span class="ev-meta">${tap.chainBreak ? " - chain broken" : ""} - <time datetime="${new Date(item.time).toISOString()}">${minuteTime(item.time)}</time>${tap.chainBreak ? "" : ` - ${where}`}</span>${tap.bonus ? `<span class="ev-chain ${tap.bonus < 0 ? "neg" : "pos"}" title="Chain bonus">\u{1F517} ${signed(tap.bonus)}</span>` : ""}<b class="ev-val ${tap.value < 0 ? "neg" : "pos"}">${signed(tap.value)}</b>${tools}`
-    return dot + `<div class="day-event${real && editable ? " editable" : ""}${tap.chainBreak ? " chain-break" : ""}${tapUi.sel === tap.id ? " sel" : ""}${editing ? " editing" : ""}" data-testid="${tap.chainBreak ? "day-break" : "day-event"}" data-tap-id="${esc(tap.id)}" data-time="${item.time}" data-anchor="${item.anchor}" title="${esc(full)}" style="top:${item.top}rem;height:${item.height}rem;--c:${esc(task?.color ?? "var(--ac)")}">${body}</div>`
+      ? `<span class="ev-ico" aria-hidden="true">${ic(task?.icon ?? "spark", 14)}</span><b class="nm">${esc(label)}</b><form class="ev-edit" data-testid="tap-edit-form" data-id="${esc(tap.id)}"><input class="inp" data-f="tap-time" data-testid="tap-time" aria-label="New time of ${esc(label)}" inputmode="numeric" placeholder="HH:MM" value="${esc(tapUi.edit?.value ?? "")}" autocomplete="off"><span class="ev-arrow" aria-hidden="true">\u2192</span><input class="inp" data-f="tap-end" data-testid="tap-end" aria-label="New end of ${esc(label)}" inputmode="numeric" placeholder="to HH:MM" value="${esc(tapUi.edit?.to ?? "")}" autocomplete="off">${ibtn("", "tick", "Save the time", { type: "submit", tone: "ok", testid: "tap-time-save" })}${ibtn("tap-edit-cancel", "x", "Cancel", { testid: "tap-time-cancel" })}</form>`
+      : `<span class="ev-ico" aria-hidden="true">${ic(task?.icon ?? "spark", 14)}</span><b class="nm">${esc(label)}</b><span class="ev-meta">${tap.chainBreak ? " - chain broken" : ""} - <time datetime="${new Date(item.time).toISOString()}">${minuteTime(item.time)}</time>${tall ? `<span class="ev-to"> \u2192 ${endClock(end, item.time)}</span>` : ""}${tap.chainBreak ? "" : ` - ${where}`}</span>${tap.bonus ? `<span class="ev-chain ${tap.bonus < 0 ? "neg" : "pos"}" title="Chain bonus">\u{1F517} ${signed(tap.bonus)}</span>` : ""}<b class="ev-val ${tap.value < 0 ? "neg" : "pos"}">${signed(tap.value)}</b>${tools}`
+    return dot + `<div class="day-event${real && editable ? " editable" : ""}${tap.chainBreak ? " chain-break" : ""}${item.cols > 1 ? " stair" : ""}${tapUi.sel === tap.id ? " sel" : ""}${editing ? " editing" : ""}" data-testid="${tap.chainBreak ? "day-break" : "day-event"}" data-tap-id="${esc(tap.id)}" data-time="${item.time}" data-anchor="${item.anchor}"${tap.chainBreak ? "" : ` data-end="${end}"`} title="${esc(full)}" style="top:${item.top}rem;height:${item.height}rem;${cell(item)};--c:${esc(task?.color ?? "var(--ac)")}">${body}${real && editable && !editing ? `<span class="ev-resize" data-resize-tap="${esc(tap.id)}" title="Drag to change the end of ${esc(label)}" aria-hidden="true"></span>` : ""}</div>`
   }).join("")}</div></div>${taps.length ? "" : '<p class="scope-note">No taps on this day.</p>'}`
 }

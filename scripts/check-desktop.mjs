@@ -814,17 +814,19 @@ try {
   await timeField.fill("xx")
   await timeField.press("Enter")
   expect((await page.getByTestId("toast").textContent()).includes("Type a time like") && await timeField.isVisible(), "P26: a bad typed time keeps the field and says what to type")
-  await timeField.fill("08:07")
+  // A time a few minutes before Now, so the check also passes early in the day.
+  const typedTime = `${String(Math.floor(Math.max(0, nowMin - 13) / 60)).padStart(2, "0")}:${String(Math.max(0, nowMin - 13) % 60).padStart(2, "0")}`
+  await timeField.fill(typedTime)
   await timeField.press("Enter")
   await page.getByTestId("toast").filter({ hasText: "Moved" }).waitFor()
-  expect((await pushTime()).trim().startsWith("08:07"), "P26: a typed time moves the tap to that exact minute", await pushTime())
+  expect((await pushTime()).trim().startsWith(typedTime), "P26: a typed time moves the tap to that exact minute", await pushTime())
   await page.getByTestId("toast-undo").click()
-  expect((await pushTime()).trim() === time0, "P26: Undo of a typed time puts the tap back")
+  expect((await pushTime()).trim() === time0, "P26: Undo of a typed time puts the tap back", `${await pushTime()} / ${time0}`)
   await pushNode.hover()
   await pushNode.locator('[data-act="tap-edit"]').click()
   await timeField.fill("09:00")
   await timeField.press("Escape")
-  expect(await timeField.count() === 0 && (await pushTime()).trim() === time0, "P26: Esc closes the time field and changes nothing")
+  expect(await timeField.count() === 0 && (await pushTime()).trim() === time0, "P26: Esc closes the time field and changes nothing", `${await timeField.count()} ${await pushTime()} / ${time0}`)
   // Trash: delete the tap, Undo brings it back.
   await pushNode.hover()
   await pushNode.locator('[data-act="tap-del"]').click()
@@ -1148,6 +1150,141 @@ try {
   await rowSize("normal")
   await settings(page)
   await page.locator('[data-act="theme"][data-v="dark"]').click()
+  // ---- P28: Daily blocks with an end, a staircase, set the end, no jump to Now on a drag (Q-A 27.1, Q-A 29.1 to 29.3) ----
+  const p28Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `desktop-p28-${name}.png`) })
+  const nowMin28 = await page.evaluate(() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() })
+  const geo28 = () => page.evaluate(() => {
+    const ruler = document.querySelector(".day-ruler")
+    return { rem: parseFloat(getComputedStyle(document.documentElement).fontSize), hour: parseFloat(ruler.dataset.hourRem) }
+  })
+  const scrollDay28 = async (minute) => {
+    await page.evaluate((m) => {
+      const box = document.querySelector(".day-scroll")
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+      box.scrollTop = Math.max(0, m / 60 * parseFloat(document.querySelector(".day-ruler").dataset.hourRem) * rem - box.clientHeight * 0.25)
+    }, minute)
+  }
+  const pushBlocks = () => page.evaluate(() => [...document.querySelectorAll('[data-testid="day-event"]')].filter((el) => el.textContent.includes("Push-ups")).map((el) => {
+    const r = el.getBoundingClientRect()
+    const ruler = document.querySelector(".day-ruler").getBoundingClientRect()
+    return { id: el.dataset.tapId, left: Math.round(r.left * 10) / 10, width: Math.round(r.width * 10) / 10, right: Math.round(r.right * 10) / 10, height: Math.round(r.height * 10) / 10, top: r.top, col: Number(el.style.getPropertyValue("--col")), cols: Number(el.style.getPropertyValue("--cols")), end: Number(el.dataset.end), time: Number(el.dataset.time), to: el.querySelector(".ev-to")?.textContent ?? "", rulerRight: ruler.right }
+  }))
+  const minuteOf = (ms) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes() }
+  const p28Node = () => page.locator('[data-testid="day-event"]').filter({ hasText: "Push-ups" }).first()
+  if (nowMin28 >= 40 && nowMin28 < 1380) {
+    await tab(page, "day")
+    await p28Node().scrollIntoViewIfNeeded()
+    const first = (await pushBlocks())[0]
+    const g = await geo28()
+    const wantRem = Math.max(1.75, g.hour / 3)
+    expect(Math.abs(first.height / g.rem - wantRem) < 0.1 && first.width > 150, "P28: a tap is a block as tall as its default 20 minutes and at least one line", JSON.stringify(first))
+    await p28Shot("blocks-dark")
+    // Drag the bottom edge to the quarter 45 minutes after the start quarter.
+    const startQ = Math.floor(minuteOf(first.time) / 15) * 15
+    await scrollDay28(startQ)
+    await p28Node().hover()
+    const handle = p28Node().locator("[data-resize-tap]")
+    expect(await handle.count() === 1, "P28: a block of today has a bottom edge handle on the Mac")
+    expect(await handle.evaluate((el) => getComputedStyle(el).cursor) === "row-resize", "P28: the bottom edge shows a row-resize cursor")
+    let endGhost = ""
+    await dragTo(page, handle, () => dayPoint(page, startQ + 45), async () => {
+      endGhost = (await page.locator(".tap-drag-ghost").textContent()) ?? ""
+      await p28Shot("end-drag-dark")
+    })
+    await page.getByTestId("toast").filter({ hasText: "ends at" }).waitFor()
+    const grown = (await pushBlocks())[0]
+    expect(endGhost.includes("Push-ups") && endGhost.includes(snapText(startQ + 45)) && minuteOf(grown.end) === startQ + 45 && grown.to.includes(snapText(startQ + 45)), "P28: a drag of the bottom edge sets the end to the quarter under the pointer", `${endGhost} / ${grown.to}`)
+    expect(grown.height > first.height && grown.time === first.time, "P28: the block grows and its start stays", `${first.height} -> ${grown.height}`)
+    expect(await page.evaluate(() => window.__xhabitCheck.logKinds().includes("tap-end")), "P28: an end change adds a tap-end log row")
+    expect((await waitTotal(page, "20")).trim() === "20", "P28: the end changes no points")
+    await tab(page, "day")
+    await page.getByTestId("toast-undo").click().catch(() => {})
+    await tab(page, "main")
+    await page.getByTestId("undo").click().catch(() => {})
+    await tab(page, "day")
+    const undone = (await pushBlocks())[0]
+    expect(Math.abs(undone.height - first.height) < 1 && undone.to === first.to, "P28: one Undo takes the end back to the default", `${first.height} / ${undone.height}`)
+    // An end before the start is refused with a red label and nothing changes.
+    await scrollDay28(startQ)
+    await p28Node().hover()
+    let refuseGhost = ""
+    let refuseRed = false
+    await dragTo(page, p28Node().locator("[data-resize-tap]"), () => dayPoint(page, Math.max(0, startQ - 15)), async () => {
+      refuseGhost = (await page.locator(".tap-drag-ghost").textContent()) ?? ""
+      refuseRed = await page.locator(".tap-drag-ghost.refuse").count() === 1
+      await p28Shot("end-refused-dark")
+    })
+    await page.getByTestId("toast").filter({ hasText: "Not changed" }).waitFor()
+    const same = (await pushBlocks())[0]
+    expect(refuseRed && refuseGhost.includes("after the start") && (await page.getByTestId("toast").textContent()).includes("after the start") && Math.abs(same.height - first.height) < 1, "P28: an end before the start shows a red label, says so and changes nothing", refuseGhost)
+    // Escape cancels a drag.
+    await scrollDay28(startQ)
+    await p28Node().hover()
+    await dragTo(page, p28Node().locator("[data-resize-tap]"), () => dayPoint(page, startQ + 45), async () => { await page.keyboard.press("Escape") })
+    const kept = (await pushBlocks())[0]
+    expect(Math.abs(kept.height - first.height) < 1 && await page.locator(".tap-drag-ghost").count() === 0, "P28: Escape cancels a drag of the bottom edge")
+    // The pencil has a "to" field next to the start.
+    await p28Node().hover()
+    await p28Node().locator('[data-act="tap-edit"]').click()
+    const toField = page.getByTestId("tap-end")
+    await toField.waitFor()
+    expect((await toField.inputValue()).length === 5 && await page.getByTestId("tap-time").isVisible(), "P28: the pencil shows a to field beside the start", await toField.inputValue())
+    await toField.fill("xx")
+    await toField.press("Enter")
+    expect((await page.getByTestId("toast").textContent()).includes("Type an end like") && await toField.isVisible(), "P28: a bad typed end keeps the field and says what to type")
+    const typedEnd = `${String(Math.floor((minuteOf(first.time) + 47) / 60)).padStart(2, "0")}:${String((minuteOf(first.time) + 47) % 60).padStart(2, "0")}`
+    await toField.fill(typedEnd)
+    await toField.press("Enter")
+    await page.getByTestId("toast").filter({ hasText: "ends at" }).waitFor()
+    const typed = (await pushBlocks())[0]
+    expect(minuteOf(typed.end) === minuteOf(first.time) + 47 && typed.time === first.time, "P28: a typed end is exact to the minute", `${typedEnd} / ${minuteOf(typed.end)}`)
+    await page.getByTestId("toast-undo").click()
+    expect(Math.abs((await pushBlocks())[0].height - first.height) < 1, "P28: Undo takes the typed end back")
+    // The staircase: two more taps now make overlapping blocks side by side.
+    await tab(page, "main")
+    const stairBefore = (await page.getByTestId("total").textContent()).trim()
+    await page.locator('.row[data-name="Push-ups"] .vb').click()
+    await page.locator('.row[data-name="Push-ups"] .vb').click()
+    await waitTotal(page, String(Number(stairBefore) + 40))
+    await tab(page, "day")
+    await scrollDay28(startQ)
+    const stair = await pushBlocks()
+    const lefts = stair.map((b) => b.left)
+    expect(stair.length === 3 && stair.every((b) => b.cols === stair[0].cols && b.cols >= 3) && lefts.every((l, i) => i === 0 || l > lefts[i - 1] + 20) && stair.every((b) => Math.abs(b.width - stair[0].width) < 1.5 && b.right <= b.rulerRight + 1), "P28: three overlapping taps sit side by side, one column to the right each, with equal widths", JSON.stringify(stair.map((b) => [b.col, b.cols, b.left, b.width])))
+    await p28Node().scrollIntoViewIfNeeded()
+    const lastBlock = page.locator('[data-testid="day-event"]').filter({ hasText: "Push-ups" }).last()
+    await lastBlock.hover()
+    const inside = await lastBlock.evaluate((el) => { const r = el.getBoundingClientRect(); const t = el.querySelector(".ev-tools").getBoundingClientRect(); return t.width > 0 && t.left >= r.left - 1 && t.right <= r.right + 1 })
+    expect(inside, "P28: the tools of a narrow block stay inside it")
+    await p28Shot("staircase-dark")
+    await settings(page)
+    await page.locator('[data-act="theme"][data-v="light"]').click()
+    await tab(page, "day")
+    await p28Shot("staircase-light")
+    await settings(page)
+    await page.locator('[data-act="theme"][data-v="dark"]').click()
+    await tab(page, "main")
+    await page.getByTestId("undo").click()
+    await page.getByTestId("undo").click()
+    expect((await waitTotal(page, stairBefore)).trim() === stairBefore, "P28: two Undo steps take the extra taps away again")
+  } else expect(true, "P28: block, end drag and staircase rows are skipped (the run is near midnight)")
+  // A Pending drag keeps the scroll place of Daily and does not jump to Now (Q-A 29.1).
+  const farHour = nowMin28 / 60 > 10 ? 3 : 15
+  await tab(page, "day")
+  await scrollDay28(farHour * 60)
+  await page.waitForTimeout(150)
+  const savedTop = await page.evaluate(() => document.querySelector(".day-scroll").scrollTop)
+  await tab(page, "main")
+  const p28Row = page.locator(".pending-panel .pending-row[data-task-id]").first()
+  if (!await p28Row.isVisible()) await page.getByTestId("pending-square").click()
+  await p28Row.waitFor()
+  let topDuring = -1
+  await dragTo(page, p28Row.locator(".pending-drag"), async () => { const b = await page.locator(".day-scroll").boundingBox(); return { x: b.x + 300, y: b.y + b.height / 2 } }, async () => {
+    topDuring = await page.evaluate(() => document.querySelector(".day-scroll")?.scrollTop ?? -1)
+    await p28Shot("drag-keeps-scroll-dark")
+    await page.keyboard.press("Escape")
+  })
+  expect(savedTop > 100 && Math.abs(topDuring - savedTop) <= 3, "P28: a Pending drag opens Daily where it was scrolled and does not jump to Now", `${savedTop} / ${topDuring}`)
   await tab(page, "main")
   await browser.close()
   browser = null

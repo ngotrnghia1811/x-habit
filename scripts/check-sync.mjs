@@ -403,6 +403,39 @@ try {
   await phone.tab("main")
   await mac.tab("main")
 
+  // ---- P28: an end set on one device shows on the other (Q-A 29.2) ----
+  await mac.tab("day")
+  const endNode = mac.page.locator('[data-testid="day-event"][data-tap-id="' + movedId + '"]')
+  await endNode.waitFor()
+  const endPlan = await endNode.evaluate((el) => {
+    const start = Number(el.dataset.time)
+    const end = new Date(start + 53 * 60_000)
+    const same = end.getDate() === new Date(start).getDate()
+    return { end: same ? end.getTime() : null, text: same ? `${String(end.getHours()).padStart(2, "0")}:${String(end.getMinutes()).padStart(2, "0")}` : "24:00" }
+  })
+  await endNode.hover()
+  await endNode.locator('[data-act="tap-edit"]').click()
+  await mac.page.getByTestId("tap-end").fill(endPlan.text)
+  await mac.page.getByTestId("tap-end").press("Enter")
+  await mac.page.getByTestId("toast").filter({ hasText: "ends at" }).waitFor()
+  await phone.tab("day")
+  const endOnPhone = await phone.page.waitForFunction(({ id, text }) => {
+    const el = document.querySelector(`[data-testid="day-event"][data-tap-id="${id}"]`)
+    return !!el && (el.querySelector(".ev-to")?.textContent ?? "").includes(text)
+  }, { id: movedId, text: endPlan.text }, { timeout: 10_000 }).then(() => true, () => false)
+  expect(endOnPhone && await phone.page.evaluate(() => window.__xhabitCheck.logKinds().includes("tap-end")), phone.step("P28: an end that the Mac set shows on the phone, with a tap-end log row"))
+  expect((await mac.waitTotal("60")) === "60", mac.step("P28: an end changes no points"))
+  await phone.tab("day")
+  await phone.shot("p28-end-synced")
+  await mac.page.getByTestId("undo").click()
+  const endBack = await phone.page.waitForFunction(({ id, text }) => {
+    const el = document.querySelector(`[data-testid="day-event"][data-tap-id="${id}"]`)
+    return !!el && !(el.querySelector(".ev-to")?.textContent ?? "").includes(text)
+  }, { id: movedId, text: endPlan.text }, { timeout: 10_000 }).then(() => true, () => false)
+  expect(endBack, phone.step("P28: Undo of the end on the Mac takes it back on the phone"))
+  await phone.tab("main")
+  await mac.tab("main")
+
   // ---- P22: a chain setting and a chain bonus on one device show the same totals on the other (Q-A 21.2, Q-A 21.3) ----
   const base22 = await mac.waitTotal(await phone.total())
   await phone.tab("tasks")

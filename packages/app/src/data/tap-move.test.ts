@@ -131,7 +131,7 @@ describe("Daily tap tools", () => {
     const { store, task, clock } = setup()
     const tap = store.tap(task.id)!
     const v = view(store, clock.t, { tab: "day" })
-    const html = dayTimeline(v, snapshot(store.doc).taps, () => "<i>Read</i>", null, clock.t, 6, { edit: { id: tap.id, value: "14:30" }, sel: tap.id })
+    const html = dayTimeline(v, snapshot(store.doc).taps, () => "<i>Read</i>", null, clock.t, 6, { edit: { id: tap.id, value: "14:30", to: "14:50" }, sel: tap.id })
     expect(html).toContain('data-f="tap-time"')
     expect(html).toContain('value="14:30"')
     expect(html).not.toContain("<i>Read</i>")

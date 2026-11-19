@@ -1,6 +1,7 @@
 import type * as Y from "yjs"
 import { scoreTaps, specOf } from "./chain"
 import { canMoveInto, currentRound, nextTagColor, placeTask, roundTaps, sumTaps, type DropPlace } from "./derive"
+import { dayEndOf, endCheck, endClock, tapEnd } from "./day"
 import { map, randomId, readSettings, snapshot } from "./doc"
 import { fmt, signed } from "./format"
 import { dateKey } from "./stats"
@@ -164,9 +165,24 @@ export class Store {
     if (!check.ok) return check.reason
     if (dateKey(check.time) === dateKey(tap.time) && new Date(check.time).getHours() * 60 + new Date(check.time).getMinutes() === new Date(tap.time).getHours() * 60 + new Date(tap.time).getMinutes()) return "Same time"
     const moved: Tap = { ...tap, time: check.time }
+    // The end moves with the start, so the length stays (Q-A 29.2). A stored end never passes 24:00.
+    if (typeof tap.end === "number") moved.end = Math.min(tap.end + (check.time - tap.time), dayEndOf(check.time))
     const clock = (time: number): string => minuteText(new Date(time).getHours() * 60 + new Date(time).getMinutes())
     this.commit("tap-move", `Moved ${signed(tap.value)} ${this.task(tap.taskId)?.name ?? "task"} ${clock(tap.time)} \u2192 ${clock(check.time)}`, (w) => w.set("taps", tapId, moved), { tapId })
     return moved
+  }
+
+  // Set the end of a tap of today (Q-A 29.2). The tap keeps its start, its value and its points. One Undo step, one new log row.
+  // The end may be after Now. A refused change records nothing.
+  setTapEnd(tapId: string, end: number): Tap | string {
+    const tap = map<Tap>(this.doc, "taps").get(tapId)
+    if (!tap || tap.mark !== "none") return "Not a counted tap"
+    if (dateKey(tap.time) !== dateKey(this.now())) return "Today only"
+    const check = endCheck(tap, tap.time, end)
+    if (!check.ok) return check.reason
+    const next: Tap = { ...tap, end }
+    this.commit("tap-end", `End ${signed(tap.value)} ${this.task(tap.taskId)?.name ?? "task"} ${endClock(tapEnd(tap), tap.time)} \u2192 ${endClock(end, tap.time)}`, (w) => w.set("taps", tapId, next, tap), { tapId })
+    return next
   }
 
   // The name and the value of an open one-off task, from the Pending panel (Q-A 26.5). A normal edit row and Undo step.

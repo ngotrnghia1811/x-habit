@@ -1162,8 +1162,9 @@ button {
 .day-ruler { position: relative; margin: .75rem .5rem 1.75rem 0; }
 .day-hour { position: absolute; left: 0; right: 0; border-top: 1px solid var(--ln); }
 .day-hour > span { position: absolute; top: .2rem; left: .25rem; max-width: 3.5rem; font-size: .6875rem; font-variant-numeric: tabular-nums; color: var(--mu); }
-.day-event, .day-now { position: absolute; left: 4rem; right: .25rem; border: 1px solid var(--ln); border-radius: .5rem; background: var(--sf); color: var(--tx); }
-.day-event { display: flex; align-items: center; gap: .375rem; padding: 0 .5rem; overflow: hidden; white-space: nowrap; border-left: 3px solid var(--c, var(--ac)); }
+/* Blocks that overlap sit in columns, one to the right each, like a staircase (Q-A 29.3). --col and --cols come from data/day.ts. */
+.day-event, .day-now { position: absolute; left: calc(4rem + (100% - 4.25rem) * var(--col, 0) / var(--cols, 1)); width: calc((100% - 4.25rem) / var(--cols, 1) - .125rem); border: 1px solid var(--ln); border-radius: .5rem; background: var(--sf); color: var(--tx); }
+.day-event { display: flex; align-items: flex-start; gap: .375rem; padding: 0 .5rem; overflow: hidden; white-space: nowrap; border-left: 3px solid var(--c, var(--ac)); line-height: calc(1.75rem - 2px); }
 .day-event .ev-ico { display: inline-flex; flex: none; color: var(--c, var(--ac)); }
 .day-event .nm { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .day-event .ev-meta { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--mu); }
@@ -1657,3 +1658,43 @@ body { font-size: calc(.9375rem * var(--text-scale)); }
 .tap-detail.chain-break, .log-row.derived { opacity: .92; border-left: 3px dashed var(--chain); }
 .hl-bar { color: var(--mu); }
 .hl-chain { color: var(--chain); font-weight: 700; }
+
+/* ---- Daily blocks with an end time (Q-A 29.2, Q-A 29.3) ---- */
+.day-event > * { align-self: flex-start; }
+.day-event .ev-ico { align-self: flex-start; height: calc(1.75rem - 2px); align-items: center; }
+.day-event.chain-break { align-items: center; }
+.day-event .ev-to { color: var(--mu); }
+.day-event .ev-resize { display: none; position: absolute; left: 0; right: 0; bottom: 0; height: .375rem; cursor: row-resize; z-index: 2; background: linear-gradient(transparent, color-mix(in srgb, var(--c, var(--ac)) 55%, transparent)); }
+@media (min-width: 1000px) and (hover: hover) and (pointer: fine) {
+  .day-event.editable .ev-resize { display: block; }
+}
+.day-event.resizing { border-style: dashed; }
+.tap-drop-line.refuse-line { background: var(--neg); }
+.tap-drag-ghost { max-width: 18rem; }
+/* The open form needs room, so the block grows over its neighbours while it is open. */
+.day-event.editing { left: 4rem; width: calc(100% - 4.25rem); height: auto !important; min-height: 1.75rem; z-index: 6; flex-wrap: wrap; align-items: center; white-space: normal; line-height: normal; padding-block: .125rem; box-shadow: 0 .25rem .75rem rgb(0 0 0 / .25); }
+.ev-edit { flex-wrap: wrap; }
+.ev-edit .ev-arrow { color: var(--mu); }
+.ev-edit .inp { width: 4.25rem; }
+.day-event .ev-tools { align-self: flex-start; align-items: center; height: calc(1.75rem - 2px); }
+/* The phone moves a block with a 400 ms hold, so its tools are the pencil and the trash. Narrow blocks keep name and value. */
+@media not all and (min-width: 1000px) and (hover: hover) and (pointer: fine) {
+  .day-event .ev-grip { display: none; }
+}
+.day-event { container: dayev / inline-size; }
+/* The name keeps its room. The start and end text gives way first. */
+.day-event .nm { flex: 0 0 auto; max-width: 55%; }
+@container dayev (max-width: 7rem) {
+  .day-event .ev-ico, .day-event .ev-meta { display: none; }
+  .day-event .nm { flex: 1 1 auto; max-width: none; }
+}
+@container dayev (max-width: 4.5rem) {
+  .day-event .ev-val { display: none; }
+}
+/* On the phone a block that you select opens to the full width over its neighbours, so name, value and tools show and the tools never leave the block. */
+@media not all and (min-width: 1000px) and (hover: hover) and (pointer: fine) {
+  .day-event.sel { left: 4rem; width: calc(100% - 4.25rem); z-index: 6; box-shadow: 0 .25rem .75rem rgb(0 0 0 / .25); }
+}
+/* In a column of a staircase the block is narrow. The tools then cover its end, so they never leave the block. */
+.day-event.stair .ev-tools { position: absolute; right: 0; top: 0; margin: 0; padding: 0 .25rem; background: var(--sf); border-radius: 0 .5rem .5rem 0; }
+.day-event:hover, .day-event:focus-within { z-index: 5; }
