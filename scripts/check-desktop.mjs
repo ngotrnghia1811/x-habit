@@ -134,7 +134,8 @@ async function dragTo(page, locator, where, held) {
 async function dayPoint(page, minute) {
   const b = await page.locator(".day-ruler").boundingBox()
   const { rem, hour } = await page.evaluate(() => ({ rem: parseFloat(getComputedStyle(document.documentElement).fontSize), hour: parseFloat(document.querySelector(".day-ruler").dataset.hourRem) }))
-  return { x: b.x + 220, y: b.y + minute / 60 * hour * rem }
+  // Aim 7 minutes into the quarter. A point on the exact edge can snap to the quarter before.
+  return { x: b.x + 220, y: b.y + (minute + 7) / 60 * hour * rem }
 }
 // Scroll the Daily timeline so Now sits low in its box, as a drag from another tab does. Earlier hours then show above it.
 const nowLow = (page) => page.evaluate(() => {
@@ -1117,6 +1118,37 @@ try {
   await page.locator('[data-act="tasks-view"][data-v="list"]').click()
   await tab(page, "main")
   await p22Shot("main-dark")
+  // ---- P27: the Main value button keeps its number and takes the icon button height (Q-A 27.2, Q-A 26.3) ----
+  const p27Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `desktop-p27-${name}.png`) })
+  const pill = page.locator('.row[data-name="Push-ups"] .vb')
+  const pillSizes = {}
+  const rowSize = async (size) => { await settings(page); await page.locator(`[data-act="row-size"][data-v="${size}"]`).click(); await tab(page, "main") }
+  for (const size of ["normal", "compact", "large"]) {
+    await rowSize(size)
+    pillSizes[size] = await page.evaluate(() => { const b = document.querySelector('.row[data-name="Push-ups"] .vb').getBoundingClientRect(); const r = document.querySelector('.row[data-name="Push-ups"]').getBoundingClientRect(); return { w: Math.round(b.width * 10) / 10, h: Math.round(b.height * 10) / 10, row: Math.round(r.height * 10) / 10, cut: document.querySelector('.row[data-name="Push-ups"] .vb').scrollWidth > document.querySelector('.row[data-name="Push-ups"] .vb').clientWidth + 1 } })
+    await p27Shot(`main-${size}-dark`)
+  }
+  await rowSize("normal")
+  expect(Math.abs(pillSizes.normal.h - 24) < 0.6 && Math.abs(pillSizes.compact.h - 20) < 0.6 && Math.abs(pillSizes.large.h - 28) < 0.6 && !pillSizes.normal.cut && pillSizes.normal.w < 60, "P27: the value button is 24 px at Normal, 20 px at Compact and 28 px at Large in Electron", JSON.stringify(pillSizes))
+  expect(Math.abs(pillSizes.normal.row - 46) < 0.6 && Math.abs(pillSizes.compact.row - 38) < 0.6 && Math.abs(pillSizes.large.row - 54) < 0.6, "P27: the Main row heights stay 46, 38 and 54 px", JSON.stringify({ n: pillSizes.normal.row, c: pillSizes.compact.row, l: pillSizes.large.row }))
+  const tapsNow = () => page.evaluate(() => window.__xhabitCheck?.logKinds?.().filter((k) => k === "tap").length ?? 0)
+  const p27Before = { total: (await page.getByTestId("total").textContent()).trim(), taps: await tapsNow() }
+  await pill.click()
+  expect((await waitTotal(page, String(Number(p27Before.total) + 20))).trim() === String(Number(p27Before.total) + 20) && await tapsNow() === p27Before.taps + 1, "P27: one click on the small value button logs one tap", JSON.stringify(p27Before))
+  await page.getByTestId("undo").click()
+  expect((await waitTotal(page, p27Before.total)).trim() === p27Before.total, "P27: Undo takes that tap away")
+  await settings(page)
+  await page.locator('[data-act="theme"][data-v="light"]').click()
+  await tab(page, "main")
+  await p27Shot("main-normal-light")
+  await rowSize("compact")
+  await p27Shot("main-compact-light")
+  await rowSize("large")
+  await p27Shot("main-large-light")
+  await rowSize("normal")
+  await settings(page)
+  await page.locator('[data-act="theme"][data-v="dark"]').click()
+  await tab(page, "main")
   await browser.close()
   browser = null
   await closeDesktop("online-trace")

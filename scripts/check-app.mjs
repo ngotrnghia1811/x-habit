@@ -752,7 +752,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     expect(largeText.font > normalSizes.font && largeText.button === normalSizes.button, step("Text size updates preview text without changing button size"), JSON.stringify({ normalSizes, largeText }))
     await press(page.locator('[data-act="row-size"][data-v="large"]'))
     const largeRows = await measure()
-    expect(largeRows.button > largeText.button && largeRows.row > largeText.row, step("Large grows preview buttons and rows"), JSON.stringify(largeRows))
+    expect((phone ? largeRows.button === largeText.button : largeRows.button > largeText.button) && largeRows.row > largeText.row, step("Large grows preview rows, and buttons on the Mac (the phone button is 28 px at every size)"), JSON.stringify(largeRows))
     await setZoom(105)
     const zoom = page.locator('[data-f="ui-zoom"]')
     await zoom.focus()
@@ -770,12 +770,12 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     expect(await page.evaluate(() => window.__xhabitCheck.logKinds().join(",")) === beforeSizes, step("size controls and sample row create no shared data or action log rows"))
     await setZoom(80)
     // P26 (Q-A 26.3): an icon button is 1.5 rem (1.75 rem on the phone) and scales with the zoom. Text controls keep their height.
-    const smallTargets = await window.locator("button, input, select").evaluateAll((els, phoneRun) => els.filter((el) => el.getClientRects().length).flatMap((el) => { const b = el.getBoundingClientRect(); const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); const want = (phoneRun ? 1.75 : 1.5) * rem; const ok = el.matches(".ib, .pen") ? Math.abs(b.width - want) < 1 && Math.abs(b.height - want) < 1 : b.height >= 44 - 0.5; return ok ? [] : [{ label: el.textContent || el.getAttribute("aria-label"), width: b.width, height: b.height }] }), phone)
-    expect(smallTargets.length === 0, step("P26: Normal keeps icon buttons at their rem size and text controls at 44px even at 80% zoom"), JSON.stringify(smallTargets))
+    const smallTargets = await window.locator("button, input, select").evaluateAll((els, phoneRun) => els.filter((el) => el.getClientRects().length).flatMap((el) => { const b = el.getBoundingClientRect(); const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); const want = (phoneRun ? 1.75 : 1.5) * rem; const ok = el.matches(".ib, .pen") ? Math.abs(b.width - want) < 1 && Math.abs(b.height - want) < 1 : el.matches(".vb") ? Math.abs(b.height - want) < 1 : b.height >= 44 - 0.5; return ok ? [] : [{ label: el.textContent || el.getAttribute("aria-label"), width: b.width, height: b.height }] }), phone)
+    expect(smallTargets.length === 0, step("P26: Normal keeps icon buttons and the value button at their rem size and text controls at 44px even at 80% zoom"), JSON.stringify(smallTargets))
     await press(page.locator('[data-act="sizes-reset"]'))
     await press(page.locator('[data-act="row-size"][data-v="compact"]'))
     const compact = await measure()
-    expect(phone ? compact.button >= 44 : compact.button < normalSizes.button, step("Compact stays touch-safe and is denser only with a Mac pointer"), JSON.stringify(compact))
+    expect(phone ? compact.button === normalSizes.button : compact.button < normalSizes.button, step("Compact is denser only with a Mac pointer (the phone value button stays 28 px)"), JSON.stringify(compact))
     await press(page.locator('[data-act="sizes-reset"]'))
     await page.locator(".settings-content").evaluate((el) => el.scrollTop = 0)
     await shot("settings-display-light")
@@ -830,7 +830,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     await setZoom(150)
     await page.locator('[data-f="text-size"]').selectOption("large")
     await press(page.locator('[data-act="row-size"][data-v="compact"]'))
-    const narrow = await window.evaluate((el) => ({ width: el.scrollWidth, client: el.clientWidth, controls: [...el.querySelectorAll('button, input, select')].filter((item) => item.getClientRects().length).every((item) => { const b = item.getBoundingClientRect(); const icon = item.matches('.ib, .pen'); return (icon ? b.height >= 26 && b.width >= 26 : b.height >= 40) && b.left >= 0 && b.right <= innerWidth }) }))
+    const narrow = await window.evaluate((el) => { const bad = [...el.querySelectorAll('button, input, select')].filter((item) => item.getClientRects().length).filter((item) => { const b = item.getBoundingClientRect(); const icon = item.matches('.ib, .pen, .vb'); return !((icon ? b.height >= 26 && b.width >= 26 : b.height >= 40) && b.left >= 0 && b.right <= innerWidth) }).map((item) => `${item.className || item.dataset.f || item.tagName}:${Math.round(item.getBoundingClientRect().width)}x${Math.round(item.getBoundingClientRect().height)}`); return { width: el.scrollWidth, client: el.clientWidth, controls: bad.length === 0, bad } })
     expect(narrow.width <= narrow.client + 1 && narrow.controls, step("P26: 360px Settings at 150% keeps visible controls unclipped and icon buttons 28px or more"), JSON.stringify(narrow))
     await shot("settings-narrow-dark-150")
     await preview.scrollIntoViewIfNeeded()
@@ -984,7 +984,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     // The planning drag is by grip with a mouse and by a press and hold with a finger. A drop logs a tap (Q-A 23.2).
     // Scroll so that the hour sits at 30% of the box. The box takes the free height of the view, so its size differs for each screen.
     const scrollDayTo = (hour) => page.locator(".day-scroll").evaluate((el, h) => { const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); el.scrollTop = (0.75 + h * parseFloat(el.querySelector(".day-ruler").dataset.hourRem)) * rem - el.clientHeight * 0.3 }, hour)
-    const hourPoint = (hour) => page.locator(".day-ruler").evaluate((el, h) => { const b = el.getBoundingClientRect(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize); return { x: b.left + 12, y: b.top + h * parseFloat(el.dataset.hourRem) * rem } }, hour)
+    // Aim 7 minutes into the quarter. A point on the exact edge can snap to the quarter before.
+    const hourPoint = (hour) => page.locator(".day-ruler").evaluate((el, h) => { const b = el.getBoundingClientRect(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize); return { x: b.left + 12, y: b.top + (h + 7 / 60) * parseFloat(el.dataset.hourRem) * rem } }, hour)
     const waitToast = () => page.waitForFunction(() => { const el = document.querySelector('[data-testid="toast"]'); return !el || (!el.classList.contains("on") && getComputedStyle(el).opacity === "0") })
     // A target above or below the box is out of reach. Hold the pointer inside the edge zone until the box scrolls, then aim at the target.
     const aimAt = async (where, move) => {
@@ -2026,6 +2027,111 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         await p22Shot("text-columns-light")
         await press(page.getByTestId("tasks-view-list"))
       }
+    }
+    // ---- P27: the Main value button keeps its number and takes the icon button height (Q-A 27.2, Q-A 26.3) ----
+    {
+      const p27Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `p27-${label}-${name}.png`) })
+      await page.setViewportSize(phone ? { width: 393, height: 851 } : { width: 1280, height: 800 })
+      await page.clock.setFixedTime(new Date("2026-11-15T14:30:00-05:00"))
+      await settings()
+      await press(page.locator('[data-act="sizes-reset"]'))
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+      await page.evaluate(() => {
+        const start = new Date(2026, 10, 15).getTime()
+        const task = (id, name, value) => ({ id, name, value, parentId: null, state: "active", created: start, order: 0, icon: "book", color: "#1f4fbf", goal: null, tags: [] })
+        window.__xhabitCheck.seedStats({ tasks: [task("p27-read", "Read", 20), task("p27-junk", "Junk food", -40), task("p27-big", "Big goal", 1000)], taps: [], rounds: [{ id: "p27-round", number: 1, start, goal: 10000 }], tags: {}, log: [] })
+      })
+      await settle()
+      const sizeOf = async (name) => { const b = await row(name).locator(".vb").boundingBox(); const r = await row(name).boundingBox(); return { w: Math.round(b.width * 10) / 10, h: Math.round(b.height * 10) / 10, row: Math.round(r.height * 10) / 10 } }
+      const sizes = {}
+      for (const size of ["normal", "compact", "large"]) {
+        await settings()
+        await press(page.locator(`[data-act="row-size"][data-v="${size}"]`))
+        await tab("main")
+        sizes[size] = await sizeOf("Read")
+        await p27Shot(`main-${size}-light`)
+      }
+      await settings()
+      await press(page.locator('[data-act="row-size"][data-v="normal"]'))
+      await tab("main")
+      const want = phone ? { normal: 28, compact: 28, large: 28 } : { normal: 24, compact: 20, large: 28 }
+      expect(["normal", "compact", "large"].every((k) => Math.abs(sizes[k].h - want[k]) < 0.6), step(phone ? "P27: the value button is 28 px high at every row size on the phone" : "P27: the value button is 24 px at Normal, 20 px at Compact and 28 px at Large"), JSON.stringify(sizes))
+      const wantRow = phone ? { normal: 50, compact: 50, large: 60 } : { normal: 46, compact: 38, large: 54 }
+      expect(["normal", "compact", "large"].every((k) => Math.abs(sizes[k].row - wantRow[k]) < 0.6), step("P27: the row heights of the Display sizes do not change"), JSON.stringify({ got: Object.fromEntries(Object.entries(sizes).map(([k, v]) => [k, v.row])), want: wantRow }))
+      const wide = { read: await sizeOf("Read"), junk: await sizeOf("Junk food"), big: await sizeOf("Big goal") }
+      const cut = await page.evaluate(() => [...document.querySelectorAll(".row .vb")].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent))
+      expect(wide.big.w > wide.read.w && wide.read.w < 60 && cut.length === 0, step("P27: the width follows the text, stays tight and cuts no number"), JSON.stringify({ wide, cut }))
+      // Colors: green for good, red for bad, readable in Light and Dark.
+      const contrast = () => page.evaluate(() => {
+        const lum = (c) => { const [r, g, b] = c.match(/[\d.]+/g).slice(0, 3).map(Number).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+        const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
+        const probe = (name) => { const el = document.createElement("i"); el.style.color = `var(--${name})`; document.body.append(el); const c = getComputedStyle(el).color; el.remove(); return c }
+        const read = (name) => { const el = document.querySelector(`.row[data-name="${name}"] .vb`); const cs = getComputedStyle(el); return { bg: cs.backgroundColor, fg: cs.color, ratio: Math.round(ratio(cs.backgroundColor, cs.color) * 100) / 100 } }
+        return { good: read("Read"), bad: read("Junk food"), pos: probe("pos"), neg: probe("neg") }
+      })
+      const light = await contrast()
+      const near = (x, y) => x.match(/\d+/g).slice(0, 3).every((v, i) => Math.abs(Number(v) - Number(y.match(/\d+/g)[i])) <= 12)
+      expect(near(light.good.bg, light.pos) && light.bad.bg === light.neg && light.good.ratio >= 4.5 && light.bad.ratio >= 4.5, step("P27: Light keeps green for good and red for bad with a contrast of 4.5 or more"), JSON.stringify(light))
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="dark"]'))
+      await tab("main")
+      const dark = await contrast()
+      expect(dark.good.bg === dark.pos && dark.bad.bg === dark.neg && dark.good.ratio >= 4.5 && dark.bad.ratio >= 4.5, step("P27: Dark keeps green for good and red for bad with a contrast of 4.5 or more"), JSON.stringify(dark))
+      await p27Shot("main-normal-dark")
+      // One tap still logs one tap.
+      const taps = () => page.evaluate(() => window.__xhabitCheck.logKinds().filter((k) => k === "tap").length)
+      const before = { total: await total(), taps: await taps() }
+      await press(row("Read").locator(".vb"))
+      await settle()
+      expect(await total() === String(Number(before.total) + 20) && await taps() === before.taps + 1 && (await text(toast)).includes("+20 Read"), step("P27: one press on the small value button logs one tap"), JSON.stringify({ before, total: await total(), taps: await taps() }))
+      await press(row("Junk food").locator(".vb"))
+      await settle()
+      expect((await total()).replace("\u2212", "-") === String(Number(before.total) - 20) && await taps() === before.taps + 2, step("P27: a bad value button lowers the total by its value"), await total())
+      await press(page.getByTestId("toast-undo"))
+      await press(page.getByTestId("undo"))
+      await settle()
+      if (!phone) {
+        // The row menu and the long press still work on the Mac with a right click.
+        await row("Read").click({ button: "right" })
+        expect(await page.getByTestId("menu-focus").count() === 1, step("P27: the row menu still opens"))
+        await page.keyboard.press("Escape")
+      } else {
+        const b = await center(row("Read").locator(".nm b"))
+        await touch("touchStart", [{ x: b.x, y: b.y }])
+        await page.waitForTimeout(650)
+        await touch("touchEnd", [])
+        expect(await page.getByTestId("menu-focus").count() === 1, step("P27: a long press still opens the row menu"))
+        await page.keyboard.press("Escape").catch(() => {})
+      }
+      if (phone) {
+        // 360 px at 150%: the number is not cut and the name keeps room.
+        await page.setViewportSize({ width: 360, height: 780 })
+        await settings()
+        await setZoom(150)
+        await tab("main")
+        const narrow = await page.evaluate(() => [...document.querySelectorAll(".main-list .row")].map((el) => { const v = el.querySelector(".vb").getBoundingClientRect(); const n = el.querySelector(".nm b"); return { name: n.textContent, shown: n.getBoundingClientRect().width, cut: n.scrollWidth > n.clientWidth + 1, pillCut: el.querySelector(".vb").scrollWidth > el.querySelector(".vb").clientWidth + 1, h: Math.round(v.height * 10) / 10, inside: v.right <= innerWidth + 1 && v.left >= 0 } }))
+        expect(narrow.length === 3 && narrow.every((r) => r.inside && !r.pillCut && r.h === 42 && r.shown >= 40), step("P27: at 360px and 150% the number is not cut and the name keeps room"), JSON.stringify(narrow))
+        await p27Shot("main-narrow-dark-150")
+        await settings()
+        await press(page.locator('[data-act="theme"][data-v="light"]'))
+        await tab("main")
+        await p27Shot("main-narrow-light-150")
+        await settings()
+        await press(page.locator('[data-act="sizes-reset"]'))
+        await page.setViewportSize({ width: 393, height: 851 })
+      } else {
+        await settings()
+        await press(page.locator('[data-act="row-size"][data-v="compact"]'))
+        await tab("main")
+        await p27Shot("main-compact-dark")
+        await settings()
+        await press(page.locator('[data-act="row-size"][data-v="normal"]'))
+      }
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+      await p27Shot("main-light")
     }
   } catch (error) {
     report("FAIL", step("the run could not finish"), error instanceof Error ? error.message.split("\n")[0] : String(error))
