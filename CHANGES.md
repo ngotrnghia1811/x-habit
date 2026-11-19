@@ -2,6 +2,18 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-18 Unit P26 Icon buttons, Daily tap edit, one-off edit (dfaf287)
+
+- Replace text buttons with small colorful icon buttons with a hover tip. Done is a tick (Q-A 25.1, Q-A 26.2, Q-A 26.3).
+  - Mac 24 px at Normal, 20 px at Compact, 28 px at Large. Phone 28 px. The 44 px rule goes.
+- Edit taps of today on Daily: move by drag, type a time, or delete. A move is one Undo step and adds a Moved row (Q-A 26.4).
+- Edit one-off tasks in Pending with a pencil. Show the open one-offs in a One-off group in Tasks (Q-A 26.5).
+- Keep the builder details (Q-A 27.3). Update README.md (Q-A 27.4).
+- Main verification: unit_check P26.1 passed five scripted checks. The builder reported 184 app tests.
+  - Inspect Electron Main, a Daily drag move, the Tasks One-off group and the phone Daily at 360 px and 150%.
+- Install with `--restart` (Q-A 14.3).
+- Not verified: the real phone, a real finger long press, a move across a daylight-saving change, and screen readers.
+
 ## 2026-11-18 Unit P24 Compact workspace (c6e7f03)
 
 - Fold the sidebar to a 52 px icon bar with a button or Cmd+\ (Q-A 20.7, Q-A 23.4).

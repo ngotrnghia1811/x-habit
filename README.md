@@ -26,6 +26,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 | P21 | Mac task tree as text | checked, committed as 937dfd0, installed (Q-A 17.8) |
 | P25 | Unit A: plans removed, Daily tab, a drop logs a tap, repeated and one-off Pending | checked, committed as ade49be, installed (Q-A 22.3, Q-A 23.1 to 23.3, Q-A 25.1) |
 | P24 | Unit B: folding sidebar, Pending square, Fit day, one-line nodes, Text colors | checked, committed as c6e7f03, installed (Q-A 20.7, Q-A 23.4, Q-A 25.2) |
+| P26 | Unit E: small colorful icon buttons, Daily tap edit, one-off edit, One-off group in Tasks | checked, committed as dfaf287, installed (Q-A 25.1, Q-A 26.2 to 26.5, Q-A 27.3) |
 
 - The plans of P17 and P20 are removed (Q-A 22.3).
 
@@ -88,7 +89,8 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - One-off: type a task in the box at the top, for example "Call bank +10". A signed number at the end or the start is the value. The default is 0 (Q-A 21.5).
   - A one-off task never expires. It leaves Pending after a drop or Done. Undo brings it back (Q-A 22.3, Q-A 25.1).
   - Done on a one-off logs one tap at the press time.
-  - One-off tasks do not show on Main, in the Tasks tree, in the Text view or in the Daily search box. Stats counts them.
+  - The pencil on a one-off row edits its name and value in place. The tick saves and Esc cancels. It is one Undo step (Q-A 26.2, Q-A 26.5).
+  - One-off tasks do not show on Main, in the Text view or in the Daily search box. The Tasks tab lists the open ones in a One-off group (Q-A 26.5). Stats counts them.
   - Rows show the name once. The group name shows above the rows. The full path shows on hover (Q-A 25.2).
   - Each device keeps its folded groups in localStorage.
 - Empty state: with no tasks, Main shows one line and a "New task" button.
@@ -103,7 +105,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 
 - Undo and Redo work on taps, deleted taps, Hide, Archive, Delete, Restore, edits, moves and New round (Q-A 3.7).
   - One Text Save is one Undo step and one log row (Q-A 17.8, Q-A 20.4).
-  - A Daily drop and a one-off add are Undo steps with log rows (Q-A 23.2, Q-A 25.1).
+  - A Daily drop, a tap move, a tap delete, a one-off add and a one-off edit are Undo steps with log rows (Q-A 23.2, Q-A 25.1, Q-A 26.4).
 - Each device has its own history of the last 100 steps. It clears when the app restarts.
 - The Mac keys are Cmd+Z and Shift+Cmd+Z. They do nothing while a text field has the focus.
 - Undo of a tap does not erase it. The tap gets the mark "undone" and stops counting.
@@ -114,6 +116,9 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - A "New task" button, a filter "Active, Hidden, Archived, Deleted" with counts, and the tag chips (Q-A 2.1, Q-A 2.4).
 - Rows show a drag grip, the icon, the name, the tags, the value and an edit button.
 - Drag the grip to reorder a row, or drop it onto a group to move it inside (Q-A 3.7).
+- A One-off tasks group sits below the tree. It lists the open one-offs and hides when it is empty. A row opens the same Edit panel (Q-A 26.5).
+  - The Edit panel of a one-off hides "No value", "Inside" and "Add an item inside" (Q-A 27.3).
+  - A done one-off leaves the group. Undo brings it back.
 - Tap a row to open the edit sheet. On the phone it is a bottom sheet. On the Mac it is a panel at the right.
 - Edit sheet fields:
   - Name.
@@ -166,6 +171,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 
 - The app saves each tap and each change with the time to the second and the device (Q-A 2.1, Q-A 3.6).
 - Changes: Undo, Redo, delete of a tap, Hide, Archive, Delete, Restore, edits, Text saves, moves, New round, goal change, focus blocks.
+- A move of a tap adds a row of kind Move tap, for example "Moved +20 Read 09:15 → 10:30". The original tap row stays. The log filter has a Move tap entry (Q-A 7.2, Q-A 26.4).
 - A focus block adds one row, for example "Focus 25 min, Write report". Undo and Redo do not change focus blocks (Q-A 15.3).
 - A Daily drop adds a tap row with its time, for example "+20 Read at 09:15" (Q-A 23.2, Q-A 25.1).
 - Old "Plan" rows stay readable. The Plan filter shows only when such rows exist (Q-A 7.2, Q-A 22.3).
@@ -210,6 +216,15 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - Show a drop highlight and the time label. A drop outside changes nothing. Escape cancels on the Mac.
   - Refuse a drop after Now, on another date, or before the round start. Show "Not logged: After now (HH:MM)", "Today only" or "Before this round started" (Q-A 25.1).
   - The tap counts like any tap. Undo and Redo work on it.
+- Edit a tap of today (Q-A 26.4):
+  - On the Mac, hover a tap to see a move grip, a pencil and a trash.
+  - Drag the grip to move the tap. It snaps to 15 minutes. The label reads, for example, "Read → 10:30".
+  - The pencil opens a time field. It keeps the exact minute that you type. Enter saves and Esc cancels (Q-A 27.3).
+  - The trash deletes the tap. Undo brings it back.
+  - Refuse a move after Now, to another date, before the round start, or to the same time. Show a red label and "Not moved: <reason>".
+  - A move is one Undo step. It adds a log row, for example "Moved +20 Read 09:15 → 10:30". The original row stays.
+  - On the phone, tap a node to see the tools over its end. Hold it for 400 ms to move it.
+  - Taps of other days are read-only.
 - At Now, autocomplete selects an existing tappable task. Show its parent path and signed value (Q-A 9.2).
   - Do not create a task or guess a value. A task without a match links to Tasks.
 - Submit one normal tap at submission time with the configured value of the selected task (Q-A 9.1).
@@ -220,7 +235,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - The cog button opens Settings (Q-A 5.5).
   - Phone: the cog sits in the Main header. Settings opens as a full-screen sheet.
   - Mac: the cog sits at the bottom of the sidebar. Settings opens as a centered dialog.
-  - Cmd+, opens Settings on the Mac. Esc or Done closes it.
+  - Cmd+, opens Settings on the Mac. Esc or the green Done tick closes it (Q-A 26.3).
 - A search box filters the rows of all sections.
 - Sections: Display, Goal and rounds, Pomodoro, Sync, Shortcuts, About.
 - Pomodoro: Focus 25 min, Short break 5 min, Long break 15 min, Long break after 4 blocks, Start break by itself On, Sound at the end On (Q-A 15.1).
@@ -228,7 +243,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - Display. Each device keeps its own choices (Q-A 11.5):
   - Theme: Light, Dark or System.
   - Text size: Small 90%, Normal 100% or Large 115%.
-  - Button and row size: Compact, Normal or Large. Compact is denser only with a mouse or trackpad.
+  - Button and row size: Compact, Normal or Large. It sets the icon button size on the Mac. On the phone icon buttons stay 28 px (Q-A 26.3).
   - Overall zoom: 80% to 150%, in 5% steps. The old UI scale moves into it.
   - A live sample task row shows the sizes.
   - Reset sizes sets Normal text, Normal rows and 100% zoom. It does not change the theme.
@@ -271,7 +286,10 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - Phone and narrow windows: Pending opens as a sheet from a button (Q-A 11.4).
   - On a long-press drag, close the sheet and open Daily. An outside drop restores the sheet (Q-A 20.3).
 - Display sizes apply to both layouts (Q-A 11.5).
-- Touch targets are at least 44 px. Only Compact with a mouse or trackpad is denser (Q-A 11.5).
+- Design for the Mac desktop first. Adapt to the phone only where needed (Q-A 25.5).
+- Buttons are small icon buttons with a hover tip. Done is a tick. On the Mac an icon button is 24 px at Normal size, 20 px at Compact and 28 px at Large. On the phone it is 28 px (Q-A 26.3).
+  - Icons keep meaning colors: green for Done and Save, red for Delete and Stop, amber for Revert and Pause, teal for Today and Skip (Q-A 26.2).
+  - These stay text: the value buttons, menu items, tag chips, sidebar and tab items, the Now button and the Pending group headers (Q-A 27.3).
 - Look: the colors, icons and spacing of `docs/mockup.html`. Text has high contrast. Every task has a color and an icon (Q-A 2.1).
 
 ## Data
@@ -408,10 +426,12 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - Check that no Plan control exists, both themes, and 360 px with 150% zoom (Q-A 22.3).
   - Check Fit day, the hour height, the folded sidebar, the Pending square and one-line nodes (Q-A 25.2).
   - Check Text editing, errors, Save summary, archive, Undo and Redo (Q-A 20.5).
+  - Check that no text-label button is left, the icon sizes, Daily tap move, typed time, delete, the refusals, one-off edit and the One-off group (Q-A 26.2 to 26.5).
 - `pnpm check:sync`: builds the app and starts the real hub on the test ports 17067 and 17068 with a temp data folder.
   - The phone is a Chromium with the Pixel 7 profile. The Mac is a WebKit of 1280 x 800. Both load the app from the hub.
   - Steps: both show Synced. A task, taps, a dropped tap and a one-off task on one device show on the other. The second device makes no second round.
   - Check a phone long-press drop, cleared plans on both devices, and a Mac Text Save on the other device (Q-A 23.2, Q-A 23.3).
+  - Check that a tap moved on the Mac and a one-off edited on the Mac show on the phone, and that Undo puts the tap back (Q-A 26.4, Q-A 26.5).
   - It stops the hub. Both show Offline and keep their taps. It starts the hub again, and both show the same total.
   - It restarts the hub, and a new device gets the total from `rooms/x-habit.ybin`.
   - It checks the refusal of a wrong room and of a foreign page, the setup page, the certificate or the `pnpm cert` hint, the manifest icons, and the service worker in Chromium.
@@ -427,6 +447,7 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - Check edge limits, double-click reset, arrow keys, Float, move, resize, Dock and persistence (Q-A 20.5).
   - Check a drag from the floating panel and the fixed Settings size.
   - Check Text Cmd+S, summary, errors, sync notice, archive and one Undo step per Save (Q-A 20.5).
+  - Check icon buttons, Daily hover tools with a real drag move, one-off edit and the One-off group (Q-A 26.2 to 26.5).
   - It checks Synced, a second Chromium client, and an offline restart with the saved total.
   - It fails on page errors or unexpected console errors. Failed sockets after the hub stops are expected.
   - It watches focus with `lsappinfo`. The Electron window stays inactive and Chromium runs headless.
@@ -461,7 +482,8 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
     - `pending-panel.ts`: pending groups, quick-add, Float and Dock. `tap-drag.ts`: mouse and long-press drops that log a tap (Q-A 23.2).
     - `panels.ts`: panel edges, floating movement, the Pending square and keyboard controls (Q-A 17.6, Q-A 25.2).
     - `text-editor.ts`: Text editing, the color layer, errors and Save summary (Q-A 17.8, Q-A 25.2).
-    - Other files: one for each view, the edit sheet, the row menu, the drag, the message, the dialog, the icons and the theme.
+    - `icons.ts`: the icons and the `ibtn` helper for small icon buttons with a tip and an aria-label (Q-A 26.3).
+    - Other files: one for each view, the edit sheet, the row menu, the drag, the message, the dialog and the theme.
   - `src/style.css`: the phone look of `docs/mockup.html` and the approved Mac layout, in rem, Light and Dark (Q-A 3.2, Q-A 12.2).
   - `build/`: the icon drawing and the service worker text. `vite.config.ts` adds them, with the manifest, to the build.
 - `packages/hub`: the hub (Node, run with tsx, no build step).
