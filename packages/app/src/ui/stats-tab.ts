@@ -47,24 +47,39 @@ function breakdown(values: ReadonlyMap<string, number>, label: (id: string) => s
   return rows.map(([id, value]) => `<div class="breakdown" data-testid="${testId}" data-key="${esc(id)}"><span class="break-name">${esc(label(id))}</span><span class="break-track"><i class="${value < 0 ? "negative-fill" : "positive-fill"}" style="width:${Math.abs(value) / max * 100}%"></i></span><b class="${value < 0 ? "neg" : "pos"}">${signed(value)}</b></div>`).join("") || '<p class="empty">No taps in this scope.</p>'
 }
 
+const CHAIN_BREAK = "chain-break"
+
 function clickLog(v: ViewData, log: readonly LogEntry[]): string {
   const filter = v.ui.logFilter
   const filtered = filterLog(log, filter)
   const devices = [...new Map(log.map((e) => [e.deviceId, e.device])).entries()].sort((a, b) => a[0].localeCompare(b[0]))
   const names = devices.map(([, name]) => name)
   const deviceOptions = devices.map(([id, name]) => `<option value="${esc(id)}" ${filter.device === id ? "selected" : ""}>${esc(name)}${names.filter((n) => n === name).length > 1 ? ` (${esc(id.slice(-6))})` : ""}</option>`).join("")
-  const rows = filtered.slice(0, v.ui.logLimit).map((entry) => `<div class="log-row" data-log-id="${esc(entry.id)}" data-kind="${entry.kind}"><div class="log-meta"><time datetime="${new Date(entry.time).toISOString()}">${dateKey(entry.time)} ${clockTime(entry.time)}</time><span>${esc(entry.device)}</span><span class="log-kind">${ACTIONS.find(([k]) => k === entry.kind)?.[1] ?? esc(entry.kind)}</span></div><div class="log-body"><span>${esc(entry.text)}</span>${entry.kind === "tap" && entry.tapId ? `${ibtn("delete-tap", "trash", `Delete tap: ${entry.text}`, { id: entry.tapId, tone: "bad", cls: "pen" })}` : ""}</div></div>`).join("")
-  return `<section class="stat-panel" data-testid="click-log"><h3>${ic("clock", 16)} Click log</h3><div class="log-filters"><label>Action<select class="inp" data-f="log-action"><option value="all">All actions</option>${ACTIONS.filter(([kind]) => kind !== "plan" || log.some((e) => e.kind === "plan")).map(([kind, name]) => `<option value="${kind}" ${filter.action === kind ? "selected" : ""}>${name}</option>`).join("")}</select></label><label>Date<input class="inp" type="date" data-f="log-date" value="${esc(filter.date)}"></label><label>Device<select class="inp" data-f="log-device"><option value="all">All devices</option>${deviceOptions}</select></label>${ibtn("log-clear", "x", "Clear filters", { tone: "warn" })}</div><p class="scope-note">${filtered.length} saved actions · All tags · Local time · Original rows stay unchanged.</p>${rows || '<p class="empty">No actions match these filters.</p>'}${filtered.length > v.ui.logLimit ? `<div class="log-more">${ibtn("log-more", "down", `Load more (${filtered.length - v.ui.logLimit} left)`, { tone: "ac" })}<small>${filtered.length - v.ui.logLimit} left</small></div>` : ""}</section>`
+  const bonusOf = new Map(v.d.points.filter((t) => t.bonus).map((t) => [t.id, t.bonus as number]))
+  const saved = filtered.map((entry) => {
+    const bonus = entry.tapId ? bonusOf.get(entry.tapId) : undefined
+    const note = bonus ? `<small class="chain-note ${bonus < 0 ? "neg" : "pos"}" data-testid="log-chain">chain ${signed(bonus)}</small>` : ""
+    return { time: entry.time, id: entry.id, html: `<div class="log-row" data-log-id="${esc(entry.id)}" data-kind="${entry.kind}"><div class="log-meta"><time datetime="${new Date(entry.time).toISOString()}">${dateKey(entry.time)} ${clockTime(entry.time)}</time><span>${esc(entry.device)}</span><span class="log-kind">${ACTIONS.find(([k]) => k === entry.kind)?.[1] ?? esc(entry.kind)}</span></div><div class="log-body"><span>${esc(entry.text)}${note}</span>${entry.kind === "tap" && entry.tapId ? `${ibtn("delete-tap", "trash", `Delete tap: ${entry.text}`, { id: entry.tapId, tone: "bad", cls: "pen" })}` : ""}</div></div>` }
+  })
+  // A chain break is worked out from the taps. It has no saved row, so the original rows stay unchanged (Q-A 7.2).
+  const breaks = filter.device !== "all" || (filter.action !== "all" && filter.action !== CHAIN_BREAK) ? [] : v.d.breaks
+    .filter((b) => !filter.date || dateKey(b.time) === filter.date)
+    .map((b) => ({ time: b.time, id: b.id, html: `<div class="log-row derived" data-log-id="${esc(b.id)}" data-kind="${CHAIN_BREAK}"><div class="log-meta"><time datetime="${new Date(b.time).toISOString()}">${dateKey(b.time)} ${clockTime(b.time)}</time><span>-</span><span class="log-kind">Chain break</span></div><div class="log-body"><span>${esc(v.d.byId.get(b.taskId)?.name ?? "Task")} - chain broken after ${b.links} links <b class="${b.value < 0 ? "neg" : "pos"}">${signed(b.value)}</b></span></div></div>` }))
+  const all = [...saved, ...breaks].sort((a, b) => b.time - a.time || (a.id < b.id ? -1 : 1))
+  const rows = all.slice(0, v.ui.logLimit).map((r) => r.html).join("")
+  return `<section class="stat-panel" data-testid="click-log"><h3>${ic("clock", 16)} Click log</h3><div class="log-filters"><label>Action<select class="inp" data-f="log-action"><option value="all">All actions</option>${ACTIONS.filter(([kind]) => kind !== "plan" || log.some((e) => e.kind === "plan")).map(([kind, name]) => `<option value="${kind}" ${filter.action === kind ? "selected" : ""}>${name}</option>`).join("")}${v.d.breaks.length ? `<option value="${CHAIN_BREAK}" ${filter.action === CHAIN_BREAK ? "selected" : ""}>Chain break</option>` : ""}</select></label><label>Date<input class="inp" type="date" data-f="log-date" value="${esc(filter.date)}"></label><label>Device<select class="inp" data-f="log-device"><option value="all">All devices</option>${deviceOptions}</select></label>${ibtn("log-clear", "x", "Clear filters", { tone: "warn" })}</div><p class="scope-note">${filtered.length} saved actions · All tags · Local time · Original rows stay unchanged.</p>${rows || '<p class="empty">No actions match these filters.</p>'}${all.length > v.ui.logLimit ? `<div class="log-more">${ibtn("log-more", "down", `Load more (${all.length - v.ui.logLimit} left)`, { tone: "ac" })}<small>${all.length - v.ui.logLimit} left</small></div>` : ""}</section>`
 }
 
 export function statsTab(v: ViewData, log: readonly LogEntry[], now: number): string {
   const { s, d, ui } = v
-  const stats = statsData(s, now, ui.statsTag)
-  const today = dailyPointsToday(s.taps, now)
+  // WHY d.points: chain bonuses and breaks count as points (Q-A 22.2).
+  const scored = { ...s, taps: d.points }
+  const stats = statsData(scored, now, ui.statsTag)
+  const today = dailyPointsToday(d.points, now)
   const card = (icon: string, title: string, value: string, note: string, tone: string, id: string): string => `<div class="stat-card ${tone}"><h3>${ic(icon, 14)} ${title}</h3><b class="stat-big" data-testid="stats-${id}">${value}</b><small>${note}</small></div>`
   const tags = [...new Set([...Object.keys(s.tags), ...[...stats.taskTags.values()].flat()])].sort()
   const chips = ["all", ...tags].map((tag) => `<button class="chip" data-act="stats-tag" data-v="${esc(tag)}" aria-pressed="${ui.statsTag === tag}">${tag === "all" ? ic("tag", 14) + " All tags" : esc(tag)}</button>`).join("")
-  const rounds = roundHistory(s).map(({ round, end, total }) => `<div class="round-row" data-round-id="${esc(round.id)}"><span class="nm"><b>Round ${round.number}${round.id === d.round?.id ? " · Current" : ""}</b><small>${dateKey(round.start)} ${clockTime(round.start)}${end === null ? " to now" : ` to ${dateKey(end)} ${clockTime(end)}`} · Goal ${fmt(round.goal)}</small></span><b class="${total < 0 ? "neg" : "pos"}">${signed(total)}</b></div>`).join("")
+  const rounds = roundHistory(scored).map(({ round, end, total }) => `<div class="round-row" data-round-id="${esc(round.id)}"><span class="nm"><b>Round ${round.number}${round.id === d.round?.id ? " · Current" : ""}</b><small>${dateKey(round.start)} ${clockTime(round.start)}${end === null ? " to now" : ` to ${dateKey(end)} ${clockTime(end)}`} · Goal ${fmt(round.goal)}</small></span><b class="${total < 0 ? "neg" : "pos"}">${signed(total)}</b></div>`).join("")
   const streaks = s.tasks.filter((task) => ui.statsTag === "all" || stats.taskTags.get(task.id)?.includes(ui.statsTag)).map((task) => {
     const info = d.info.get(task.id)
     const clean = info?.clean

@@ -1,9 +1,13 @@
+import { chainTypeOf, DEFAULT_GAP, gapText, parseChainNumber, parseGap } from "./chain"
 import { childrenOf, nextTagColor } from "./derive"
 import { COLORS } from "./palette"
-import type { Task } from "./types"
+import type { ChainType, Task } from "./types"
 
-// The whole task tree as text (Q-A 17.8). One line is one task:
-//   <indent> <emoji> <name> <+value|-value> goal <N> #tag ... (hidden)
+// The whole task tree as text (Q-A 17.8). One line is one task, in aligned columns (Q-A 26.7):
+//   <indent><emoji> <name> | <value> | <chain> | <chain value> | <break value> | goal <N> #tag ... (hidden)
+// For example:  🏋️ Push-ups | +20 | days | +5 | -20 | goal 600 #health
+// chain is empty (no chain), "days", or "done 12h" (the max gap). An empty column keeps its bar.
+// A line without a bar still reads in the old way: <emoji> <name> <+value> goal <N> #tag (hidden).
 // Two spaces of indent make a child of the line above. The color is not in the text.
 // The editor keeps a hidden id for each line, so a rename keeps the task and its points.
 
@@ -24,19 +28,114 @@ const EMOJI_TOKEN = /^(\p{Extended_Pictographic}|\uFE0F|\u200D|\p{Emoji_Modifier
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim()
 const tagText = (tag: string): string => tag.trim().toLowerCase().replace(/\s+/g, "-")
 
-export function printLine(t: Task, depth: number): string {
-  const parts: string[] = []
+const signedText = (n: number): string => (n >= 0 ? `+${n}` : String(n))
+
+// The six cells of a task line, without the indent.
+function cellsOf(t: Task): string[] {
+  const name: string[] = []
   const emoji = ICON_EMOJI[t.icon]
-  if (emoji) parts.push(emoji)
-  parts.push(oneLine(t.name))
-  if (t.value !== null) parts.push(t.value >= 0 ? `+${t.value}` : String(t.value))
-  if (t.goal !== null) parts.push(`goal ${t.goal}`)
-  for (const tag of t.tags) parts.push(`#${tagText(tag)}`)
-  if (t.state === "hidden") parts.push(HIDDEN_MARK)
-  return INDENT.repeat(depth) + parts.join(" ")
+  if (emoji) name.push(emoji)
+  // WHY: a bar in a name would split the columns.
+  name.push(oneLine(t.name).replace(/\|/g, "\u00a6"))
+  const type = chainTypeOf(t)
+  const extra: string[] = []
+  if (t.goal !== null) extra.push(`goal ${t.goal}`)
+  for (const tag of t.tags) extra.push(`#${tagText(tag)}`)
+  if (t.state === "hidden") extra.push(HIDDEN_MARK)
+  return [
+    name.join(" "),
+    t.value !== null ? signedText(t.value) : "",
+    type === "off" ? "" : type === "days" ? "days" : `done ${gapText(t.chainGap ?? DEFAULT_GAP)}`,
+    t.chainValue === null || t.chainValue === undefined ? "" : signedText(t.chainValue),
+    t.breakValue === null || t.breakValue === undefined ? "" : signedText(t.breakValue),
+    extra.join(" "),
+  ]
+}
+
+// One line, without alignment. Used to tell whether the user changed a line.
+export function printLine(t: Task, depth: number): string {
+  return (INDENT.repeat(depth) + cellsOf(t).join(" | ")).trimEnd()
+}
+
+// ---- alignment ----
+
+const COLUMNS = 6
+// The columns that hold numbers. They line up on the right, so the signs line up.
+const NUMBER_COLUMNS = new Set([1, 3, 4])
+
+// The width of text in a monospace box. An emoji is two cells wide. A variation selector has no width.
+export function displayWidth(text: string): number {
+  let n = 0
+  for (const ch of text) n += ch === "\uFE0F" || ch === "\u200D" ? 0 : /\p{Extended_Pictographic}/u.test(ch) ? 2 : 1
+  return n
+}
+
+const padTo = (text: string, width: number, right: boolean): string => {
+  const gap = " ".repeat(Math.max(0, width - displayWidth(text)))
+  return right ? gap + text : text + gap
+}
+
+// Put the bars of all lines with a bar in line. Other lines stay as they are. Only spaces change.
+export function alignLines(lines: readonly string[]): string[] {
+  const parsed = lines.map((raw) => {
+    const line = raw.replace(/\r$/, "")
+    if (!line.includes("|")) return null
+    const cells = line.split("|")
+    const indent = /^[ \t]*/.exec(cells[0] as string)?.[0] ?? ""
+    if (cells.length > COLUMNS || indent.includes("\t")) return null
+    const out = cells.map((c, i) => (i === 0 ? c.slice(indent.length) : c).trim().replace(/\s+/g, " "))
+    while (out.length < COLUMNS) out.push("")
+    return { indent, cells: out }
+  })
+  const widths = Array.from({ length: COLUMNS - 1 }, () => 0)
+  for (const row of parsed) {
+    if (!row) continue
+    for (let k = 0; k < COLUMNS - 1; k++) widths[k] = Math.max(widths[k] as number, displayWidth(row.cells[k] as string) + (k === 0 ? row.indent.length : 0))
+  }
+  return lines.map((raw, i) => {
+    const row = parsed[i]
+    if (!row) return raw
+    const cells = row.cells.map((c, k) => (k === COLUMNS - 1 ? c : padTo(c, (widths[k] as number) - (k === 0 ? row.indent.length : 0), NUMBER_COLUMNS.has(k))))
+    return (row.indent + cells.join(" | ")).trimEnd()
+  })
+}
+
+export const alignText = (text: string): string => alignLines(text.split("\n")).join("\n")
+
+// Where the caret goes after an alignment. Alignment changes spaces only, so the caret keeps its line
+// and its place after the same number of letters.
+export function mapCaret(before: string, after: string, pos: number): number {
+  const head = before.slice(0, pos)
+  const line = head.split("\n").length - 1
+  const oldLines = before.split("\n")
+  const newLines = after.split("\n")
+  const oldLine = oldLines[line] ?? ""
+  const newLine = newLines[line] ?? ""
+  const col = pos - (head.lastIndexOf("\n") + 1)
+  let start = 0
+  for (let i = 0; i < line; i++) start += (newLines[i] ?? "").length + 1
+  const letters = (oldLine.slice(0, col).match(/\S/g) ?? []).length
+  if (letters === 0) return start + Math.min(col, /^ */.exec(newLine)?.[0].length ?? 0)
+  let seen = 0
+  let at = 0
+  while (at < newLine.length && seen < letters) { if (/\S/.test(newLine[at] as string)) seen++; at++ }
+  // Spaces that followed the letters before the caret stay with the caret, as far as they exist.
+  let extra = col - (oldLine.slice(0, col).trimEnd().length)
+  while (extra > 0 && newLine[at] === " ") { at++; extra-- }
+  return start + at
+}
+
+// A line without its alignment: the same value for the same cells. Trailing empty cells do not count.
+export function canon(line: string): string {
+  const t = line.trim()
+  if (!t.includes("|")) return t
+  const cells = t.split("|").map((c) => c.trim().replace(/\s+/g, " "))
+  while (cells.length > 1 && cells[cells.length - 1] === "") cells.pop()
+  return cells.join("|")
 }
 
 // Active and hidden tasks, in tree order. Archived and deleted tasks, and what is inside them, stay out.
+// The lines are aligned.
 export function printTree(tasks: readonly Task[]): { lines: string[]; ids: string[] } {
   const kids = childrenOf(tasks.filter((t) => !t.oneOff))
   const lines: string[] = []
@@ -52,7 +151,7 @@ export function printTree(tasks: readonly Task[]): { lines: string[]; ids: strin
     }
   }
   walk(null, 0)
-  return { lines, ids }
+  return { lines: alignLines(lines), ids }
 }
 
 // ---- parse ----
@@ -68,6 +167,13 @@ export interface Row {
   icon: string | null
   tags: string[]
   hidden: boolean
+  // true: the line has columns. Then the chain fields below are what the user typed.
+  cols: boolean
+  chain: ChainType
+  chainValue: number | null
+  breakValue: number | null
+  // null: no gap typed.
+  chainGap: number | null
 }
 export interface LineError { line: number; message: string }
 
@@ -89,20 +195,19 @@ export function parseText(text: string): { rows: Row[]; errors: LineError[] } {
       return
     }
     prev = depth
-    const tokens = line.trim().split(/\s+/)
+    const row: Row = { line: index, depth, name: "", value: null, goal: null, icon: null, tags: [], hidden: false, cols: false, chain: "off", chainValue: null, breakValue: null, chainGap: null }
     const name: string[] = []
-    const row: Row = { line: index, depth, name: "", value: null, goal: null, icon: null, tags: [], hidden: false }
     let bad = false
     const problem = (message: string): void => { bad = true; fail(message) }
-    for (let k = 0; k < tokens.length; k++) {
-      const token = tokens[k] as string
-      if (/^[+-]\d+$/.test(token)) {
+    // The words of the last column, or of a whole line in the old way.
+    const word = (token: string, tokens: string[], at: { k: number }, columns: boolean): void => {
+      if (!columns && /^[+-]\d+$/.test(token)) {
         if (row.value !== null) problem("The line has two values.")
         else row.value = Number(token)
-      } else if (/^[+-]\d/.test(token)) {
+      } else if (!columns && /^[+-]\d/.test(token)) {
         problem(`Bad number "${token}". Use a whole number such as +20 or -40.`)
-      } else if (token === "goal" && tokens[k + 1] !== undefined && /^[+-]?\d/.test(tokens[k + 1] as string)) {
-        const next = tokens[++k] as string
+      } else if (token === "goal" && tokens[at.k + 1] !== undefined && /^[+-]?\d/.test(tokens[at.k + 1] as string)) {
+        const next = tokens[++at.k] as string
         if (!/^\d+$/.test(next) || Number(next) < 1) problem(`Bad goal "${next}". Use a whole number of 1 or more.`)
         else row.goal = Number(next)
       } else if (token === HIDDEN_MARK) {
@@ -110,11 +215,55 @@ export function parseText(text: string): { rows: Row[]; errors: LineError[] } {
       } else if (token.startsWith("#")) {
         if (token.length === 1) problem("A tag needs a word after #.")
         else if (!row.tags.includes(token.slice(1).toLowerCase())) row.tags.push(token.slice(1).toLowerCase())
-      } else if (row.icon === null && EMOJI_TOKEN.test(token)) {
+      } else if (!columns && row.icon === null && EMOJI_TOKEN.test(token)) {
         const icon = EMOJI_ICON.get(plain(token))
         if (icon) row.icon = icon
         else problem(`${token} is not one of the 16 icons.`)
-      } else name.push(token)
+      } else if (columns) problem(`Unknown word "${token}" in the last column. Use goal 600, #tag or ${HIDDEN_MARK}.`)
+      else name.push(token)
+    }
+    if (line.includes("|")) {
+      row.cols = true
+      const cells = line.split("|").map((c) => c.trim())
+      if (cells.length > 6) { problem("The line has more than 5 bars. Use name | value | chain | chain value | break value | goal."); return }
+      // Column 1: the icon and the name.
+      for (const token of (cells[0] ?? "").split(/\s+/).filter(Boolean)) {
+        if (row.icon === null && EMOJI_TOKEN.test(token)) {
+          const icon = EMOJI_ICON.get(plain(token))
+          if (icon) row.icon = icon
+          else problem(`${token} is not one of the 16 icons.`)
+        } else name.push(token)
+      }
+      const value = (cells[1] ?? "").replace(/^\u2212/, "-")
+      if (value) {
+        if (/^[+-]\d+$/.test(value)) row.value = Number(value)
+        else problem(`Bad value "${cells[1]}". Use a whole number such as +20 or -40.`)
+      }
+      const chain = (cells[2] ?? "").toLowerCase().split(/\s+/).filter(Boolean)
+      if (chain.length === 0 || (chain[0] === "off" && chain.length === 1)) row.chain = "off"
+      else if (chain[0] === "days" && chain.length === 1) row.chain = "days"
+      else if (chain[0] === "done" && chain.length <= 2) {
+        row.chain = "done"
+        if (chain[1] !== undefined) {
+          const gap = parseGap(chain[1])
+          if (gap === null) problem(`Bad max gap "${chain[1]}". Use 12h, 2d or 90m.`)
+          else row.chainGap = gap
+        }
+      } else problem(`Bad chain "${cells[2]}". Use days, done 12h or leave it empty.`)
+      for (const [k, label] of [[3, "chain value"], [4, "break value"]] as const) {
+        const n = parseChainNumber(cells[k] ?? "")
+        if (n === "bad") problem(`Bad ${label} "${cells[k]}". Use a whole number such as +5 or -20.`)
+        else if (k === 3) row.chainValue = n
+        else row.breakValue = n
+      }
+      if (!bad && row.value === null && (row.chain !== "off" || row.chainValue !== null || row.breakValue !== null)) problem("A group has no value, so it has no chain.")
+      const last = (cells[5] ?? "").split(/\s+/).filter(Boolean)
+      const at = { k: 0 }
+      for (; at.k < last.length; at.k++) word(last[at.k] as string, last, at, true)
+    } else {
+      const tokens = line.trim().split(/\s+/)
+      const at = { k: 0 }
+      for (; at.k < tokens.length; at.k++) word(tokens[at.k] as string, tokens, at, false)
     }
     row.name = name.join(" ")
     if (!row.name && !bad) problem("The name is empty.")
@@ -137,7 +286,7 @@ export function reconcileIds(prevLines: readonly string[], prevIds: readonly (st
   const oldMid = prevLines.length - head - tail
   const newMid = next.length - head - tail
   for (let k = 0; k < newMid; k++) {
-    const text = (next[head + k] as string).trim()
+    const text = canon(next[head + k] as string)
     if (k < oldMid) out.push(prevIds[head + k] ?? null)
     else {
       const parked = text ? grave.get(text) : undefined
@@ -147,7 +296,7 @@ export function reconcileIds(prevLines: readonly string[], prevIds: readonly (st
   }
   for (let k = newMid; k < oldMid; k++) {
     const id = prevIds[head + k]
-    const text = (prevLines[head + k] as string).trim()
+    const text = canon(prevLines[head + k] as string)
     if (id && text) grave.set(text, id)
   }
   out.push(...prevIds.slice(prevLines.length - tail))
@@ -240,6 +389,8 @@ export function planTree(input: PlanInput): TreePlan {
         color: parent ? parent.color : (COLORS[roots++ % COLORS.length] ?? COLORS[0]), tags: row.tags, goal: row.goal,
         state: row.hidden ? "hidden" : "active", created: input.now,
       }
+      if (row.chain !== "off") Object.assign(task, { chain: row.chain, chainValue: row.chainValue, breakValue: row.breakValue, ...(row.chain === "done" ? { chainGap: row.chainGap ?? DEFAULT_GAP } : {}) })
+      else if (row.chainValue !== null || row.breakValue !== null) Object.assign(task, { chainValue: row.chainValue, breakValue: row.breakValue })
       created.set(task.id, task)
       writes.push(task)
       added.push(task.name)
@@ -249,13 +400,24 @@ export function planTree(input: PlanInput): TreePlan {
     const old = baseById.get(e.id) as Task
     let next: Task = { ...cur }
     // A line that the user did not touch keeps every field, even a name that the text cannot show as written.
-    if (lines[row.line]?.trim() !== printLine(old, 0).trim()) {
+    if (canon(lines[row.line] ?? "") !== canon(printLine(old, 0))) {
       const fields: string[] = []
       if (row.name !== oneLine(old.name)) { next.name = row.name; fields.push("name") }
       if (row.value !== old.value) { next.value = row.value; fields.push("value") }
       if (row.goal !== old.goal) { next.goal = row.goal; fields.push("goal") }
       if (row.icon !== null && row.icon !== old.icon) { next.icon = row.icon; fields.push("icon") }
       if (!sameJson(row.tags, old.tags.map(tagText))) { next.tags = row.tags; fields.push("tags") }
+      if (row.cols) {
+        // A line with columns sets the chain. A line without columns leaves it as it is.
+        if (row.chain !== chainTypeOf(old)) { next.chain = row.chain; fields.push("chain") }
+        if (row.chainValue !== (old.chainValue ?? null)) { next.chainValue = row.chainValue; fields.push("chain value") }
+        if (row.breakValue !== (old.breakValue ?? null)) { next.breakValue = row.breakValue; fields.push("break value") }
+        if (row.chain === "done") {
+          const gap = row.chainGap ?? old.chainGap ?? DEFAULT_GAP
+          if (gap !== (old.chainGap ?? DEFAULT_GAP)) { next.chainGap = gap; fields.push("max gap") }
+          else if (next.chainGap == null) next.chainGap = gap
+        }
+      }
       if (row.hidden !== (old.state === "hidden") && (cur.state === "active" || cur.state === "hidden")) { next.state = row.hidden ? "hidden" : "active"; fields.push("state") }
       if (fields.length) changed.push(next.name)
     }

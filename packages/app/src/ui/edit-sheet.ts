@@ -1,3 +1,4 @@
+import { chainTypeOf, gapText, DEFAULT_GAP } from "../data/chain"
 import { subtreeIds } from "../data/derive"
 import { COLORS, TASK_ICONS } from "../data/palette"
 import type { Task, TaskState } from "../data/types"
@@ -26,6 +27,16 @@ function stateButtons(t: Task): string {
     return ibtn("state", restore ? "restore" : icon, restore ? "Restore" : label, { v: restore ? "active" : st, tone: restore ? "ok" : tone })
   }
   return `<div class="acts">${b("hidden", "hide", "Hide", "warn")}${b("archived", "archive", "Archive", "info")}${b("deleted", "trash", "Delete", "bad")}</div>`
+}
+
+// The chain of a task (Q-A 21.2, Q-A 22.2). Off, Days or Done. A new tap copies these values.
+function chainField(t: Task): string {
+  const type = chainTypeOf(t)
+  const num = (f: string, label: string, value: number | null | undefined, hint: string): string =>
+    `<label class="chain-own">${label}<input class="inp num" data-f="${f}" data-testid="${f}" inputmode="numeric" aria-label="${label}" placeholder="${hint}" value="${value === null || value === undefined ? "" : value > 0 ? `+${value}` : value}" autocomplete="off"></label>`
+  const seg = (["off", "days", "done"] as const).map((k) => `<button data-act="chain-type" data-v="${k}" data-testid="chain-${k}" aria-pressed="${type === k}">${k === "off" ? "Off" : k === "days" ? "Days" : "Done"}</button>`).join("")
+  const more = type === "off" ? "" : `<div class="vrow chain-row">${num("chain-value", "Chain value", t.chainValue, "+5")}${num("break-value", "Break value", t.breakValue, "-20")}${type === "done" ? `<label class="chain-own">Max gap<input class="inp num" data-f="chain-gap" data-testid="chain-gap" aria-label="Max gap" placeholder="24h" value="${gapText(t.chainGap ?? DEFAULT_GAP)}" autocomplete="off"></label>` : ""}</div><span class="mu sm">${type === "days" ? "Days in a row with a tap." : "Taps no more than the max gap apart."} A new tap copies these values. A change counts for new taps only.</span>`
+  return `<div class="fld" data-testid="task-chain"><label>Chain</label><div class="vrow"><span class="seg" role="group" aria-label="Chain type">${seg}</span></div>${more}</div>`
 }
 
 // Own Pomodoro lengths. Empty uses Settings (Q-A 15.1).
@@ -78,6 +89,7 @@ export function editSheet(v: ViewData): string {
 <div class="fld"><label for="f-name">Name</label><input id="f-name" class="inp" data-f="name" value="${esc(t.name)}" autocomplete="off"></div>
 <div class="fld"><label>Each tap adds</label><div class="vrow"><span class="seg" role="group" aria-label="Kind of value"><button class="p" data-act="sign" data-v="1" aria-pressed="${has && !bad}">+ Good</button><button class="n" data-act="sign" data-v="-1" aria-pressed="${bad}">\u2212 Bad</button>${t.oneOff ? "" : `<button data-act="sign" data-v="0" aria-pressed="${!has}">No value</button>`}</span>${has ? `<input class="inp num" data-f="value" inputmode="numeric" aria-label="Value" value="${Math.abs(t.value ?? 0)}">` : ""}</div>${has ? `<div class="quick">${QUICK.map((q) => `<button data-act="quick" data-v="${q}">${q}</button>`).join("")}</div>` : ""}</div>
 <div class="fld"><label for="f-goal">Goal this round</label><div class="vrow"><input id="f-goal" class="inp num wide" data-f="goal" inputmode="numeric" placeholder="none" value="${t.goal ?? ""}"><span class="mu sm">A thin bar under the row shows the points of this round toward it.</span></div></div>
+${has && !t.oneOff ? chainField(t) : ""}
 ${has ? pomodoroField(v, t) : ""}
 <div class="fld"><label>Icon</label><div class="icgrid">${TASK_ICONS.map((k) => `<button data-act="icon" data-v="${k}" aria-pressed="${t.icon === k}" aria-label="Icon ${k}">${ic(k, 18)}</button>`).join("")}</div></div>
 <div class="fld"><label>Color</label><div class="sw">${COLORS.map((k) => `<button data-act="color" data-v="${k}" style="background:${k}" aria-pressed="${t.color === k}" aria-label="Color ${k}"></button>`).join("")}</div></div>

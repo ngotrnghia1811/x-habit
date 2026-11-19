@@ -12,7 +12,7 @@ import type { ViewData } from "./view-state"
 // date comes from Calendar ("Open in Daily") or from the arrows here.
 export function dayTab(v: ViewData, log: readonly LogEntry[], entry: DayEntry | null = null, now = Date.now(), view: DayView = { fit: false, hour: 6 }, hourRem = view.hour, tapUi: TapUi = { edit: null, sel: null }): string {
   const day = dayStart(v.ui.calendarDay)
-  const selected = dailyPoints(v.s.taps).get(day)
+  const selected = dailyPoints(v.d.points).get(day)
   const saved = savedTexts(log)
   const net = selected?.net ?? 0
   return `<div class="th day-head"><h2>${ic("clock", 21)} Daily</h2><span class="pill ${net < 0 ? "neg" : "pos"}" data-testid="day-points" title="Net points of this day">${signed(net)} points</span></div>

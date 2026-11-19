@@ -1,3 +1,4 @@
+import { chainText } from "../data/chain"
 import { fillPercent } from "../data/derive"
 import { currentTimer, focusStats, focusText } from "../data/focus"
 import { fmt, signed } from "../data/format"
@@ -33,6 +34,12 @@ function header(v: ViewData): { html: string; pct: number } {
   return { html, pct }
 }
 
+// "🔗 4 days" or "🔗 3, 11h left" when the task has a chain of two links (Q-A 22.2).
+function chain(v: ViewData, t: Task, testid: string): string {
+  const text = chainText(v.d.chains.get(t.id), Date.now())
+  return text ? `<span class="chn" data-testid="${testid}" title="Chain">${text}</span>` : ""
+}
+
 function meta(v: ViewData, t: Task): string {
   const info = v.d.info.get(t.id)
   if (!info) return ""
@@ -43,6 +50,8 @@ function meta(v: ViewData, t: Task): string {
   } else if (info.streak > 0) {
     parts.push(`<span class="stk" data-testid="task-streak" title="Days in a row">${ic("flame", 12)} ${info.streak}</span>`)
   }
+  const link = chain(v, t, "chain-text-small")
+  if (link) parts.push(link)
   return parts.join(" \u00b7 ")
 }
 
@@ -72,7 +81,7 @@ function row(v: ViewData, t: Task, depth: number, group: boolean, open: boolean,
       ? `<button class="vb${t.value < 0 ? " n" : ""}" data-act="tap" aria-label="Add ${signed(t.value)} for ${esc(t.name)}">${signed(t.value)}</button>`
       : ""
   return `<div class="row${group ? " g" : ""}${group && open ? " open" : ""}${timer?.taskId === t.id ? " focus-on" : ""}" data-id="${t.id}" data-name="${esc(t.name)}" data-depth="${depth}" ${group ? 'data-act="toggle"' : ""} style="--d:${depth};--c:${t.color}">
- <span class="chv" ${group ? `role="button" tabindex="0" data-act="toggle" aria-label="${open ? "Collapse" : "Expand"} ${esc(t.name)}" aria-expanded="${open}"` : ""}>${group ? ic("chev", 16) : ""}</span><span class="ico">${ic(t.icon, 18)}</span><span class="nm"><b title="${esc(t.name)}">${esc(t.name)}</b><small>${meta(v, t)}</small><span class="row-progress"><span class="desktop-streak">${streak}</span>${taskBar(v, t)}</span></span>${btn}<span class="row-subtotal ${(info?.subtotal ?? 0) < 0 ? "neg" : ""}">${fmt(info?.subtotal ?? 0)}</span><span class="row-actions"><button class="pen" data-act="edit" aria-label="Edit ${esc(t.name)}" title="Edit">${ic("edit", 16)}</button><button class="pen" data-act="row-menu" aria-label="Actions for ${esc(t.name)}" aria-haspopup="menu" title="Task actions">${ic("more", 16)}</button></span>${focusCell(t, timer, minutes)}</div>`
+ <span class="chv" ${group ? `role="button" tabindex="0" data-act="toggle" aria-label="${open ? "Collapse" : "Expand"} ${esc(t.name)}" aria-expanded="${open}"` : ""}>${group ? ic("chev", 16) : ""}</span><span class="ico">${ic(t.icon, 18)}</span><span class="nm"><b title="${esc(t.name)}">${esc(t.name)}</b><small>${meta(v, t)}</small><span class="row-progress"><span class="desktop-streak">${streak}${chain(v, t, "chain-text")}</span>${taskBar(v, t)}</span></span>${btn}<span class="row-subtotal ${(info?.subtotal ?? 0) < 0 ? "neg" : ""}">${fmt(info?.subtotal ?? 0)}</span><span class="row-actions"><button class="pen" data-act="edit" aria-label="Edit ${esc(t.name)}" title="Edit">${ic("edit", 16)}</button><button class="pen" data-act="row-menu" aria-label="Actions for ${esc(t.name)}" aria-haspopup="menu" title="Task actions">${ic("more", 16)}</button></span>${focusCell(t, timer, minutes)}</div>`
 }
 
 export function mainTab(v: ViewData, now = Date.now()): { html: string; pct: number } {

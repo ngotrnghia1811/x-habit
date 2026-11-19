@@ -25,6 +25,22 @@ export interface Task {
   longMin?: number | null
   // A one-off task of the Pending panel (Q-A 21.5, Q-A 22.3). Main, Tasks and Text do not show it.
   oneOff?: boolean
+  // The chain of the task (Q-A 21.2, Q-A 22.2). Missing: no chain. Each new tap copies these settings.
+  chain?: ChainType
+  chainValue?: number | null
+  breakValue?: number | null
+  // Done chain only: the longest time in ms between two taps that keeps the chain.
+  chainGap?: number | null
+}
+
+export type ChainType = "off" | "days" | "done"
+
+// The chain settings that a tap keeps from its tap time. A later change counts for new taps only (Q-A 2.5).
+export interface ChainSpec {
+  type: "days" | "done"
+  value: number
+  brk: number
+  gap: number
 }
 
 export interface Tap {
@@ -36,6 +52,12 @@ export interface Tap {
   // "Mac" or "Phone", for the click log (Q-A 3.6).
   device: string
   mark: TapMark
+  // Stored. Only when the task had a chain at tap time. Old taps have none.
+  chain?: ChainSpec
+  // Derived, never stored (data/chain.ts). The chain bonus that this tap earns.
+  bonus?: number
+  // Derived, never stored. A chain break that counts like a tap at the break time.
+  chainBreak?: boolean
 }
 
 export interface Round {

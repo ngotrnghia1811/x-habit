@@ -1,7 +1,7 @@
 import type { Store } from "../data/actions"
 import { snapshot, randomId } from "../data/doc"
 import { highlightHtml } from "../data/task-highlight"
-import { HIDDEN_MARK, ICON_EMOJI, INDENT, parseText, planTree, printTree, reconcileIds, type TreePlan } from "../data/task-text"
+import { alignText, HIDDEN_MARK, ICON_EMOJI, INDENT, mapCaret, parseText, planTree, printTree, reconcileIds, type TreePlan } from "../data/task-text"
 import type { Task } from "../data/types"
 import { esc, ibtn } from "./icons"
 import type { ViewData } from "./view-state"
@@ -15,7 +15,7 @@ const SKELETON = `<div class="th"><h2>Tasks</h2><span class="ibg" role="group" a
 <div class="text-frame"><div class="text-gutter" data-testid="text-gutter" aria-hidden="true"></div><div class="text-code"><div class="text-hl" aria-hidden="true"><div class="text-hl-in" data-testid="text-hl"></div></div><textarea class="text-area" data-testid="text-area" spellcheck="false" wrap="off" autocomplete="off" autocapitalize="off" aria-label="Task tree as text"></textarea></div></div>
 <ul class="text-errors" data-testid="text-errors" aria-live="polite"></ul>
 <div class="text-summary" data-testid="text-summary" role="alertdialog" aria-label="Save summary" hidden></div>
-<p class="hint text-help">Two spaces make a child. <b class="hl-pos">+20</b> or <b class="hl-neg">-40</b> is the value. <b class="hl-tag">#tag</b> <b class="hl-goal">goal 600</b> <b class="hl-hidden">${HIDDEN_MARK}</b> The first emoji is the icon. Tab indents. ${ibtn("text-icons", "spark", "Show icons", { testid: "text-icons-toggle", tone: "pu", expanded: false })}</p>
+<p class="hint text-help">One task per line: name <b class="hl-bar">|</b> <b class="hl-pos">+20</b> <b class="hl-bar">|</b> <b class="hl-chain">days</b> or <b class="hl-chain">done 12h</b> <b class="hl-bar">|</b> chain <b class="hl-pos">+5</b> <b class="hl-bar">|</b> break <b class="hl-neg">-20</b> <b class="hl-bar">|</b> <b class="hl-goal">goal 600</b> <b class="hl-tag">#tag</b> <b class="hl-hidden">${HIDDEN_MARK}</b>. Two spaces make a child. The first emoji is the icon. Tab indents. ${ibtn("text-icons", "spark", "Show icons", { testid: "text-icons-toggle", tone: "pu", expanded: false })}</p>
 <p class="hint text-icons" data-testid="text-icons" hidden>${Object.values(ICON_EMOJI).join(" ")}</p>`
 
 const q = <T extends Element>(root: Element, selector: string): T => root.querySelector(selector) as T
@@ -33,6 +33,7 @@ export class TextEditor {
   private readonly grave = new Map<string, string>()
   private plan: TreePlan | null = null
   private changedOutside = false
+  private lastLine = -1
 
   constructor(private readonly store: Store, private readonly saved: (message: string) => void) {
     this.root.className = "text-view"
@@ -43,6 +44,9 @@ export class TextEditor {
     this.area.addEventListener("input", () => this.onInput())
     this.area.addEventListener("keydown", (e) => this.onKey(e))
     this.area.addEventListener("scroll", () => this.follow())
+    // Align the bars when the caret leaves a line, never while the user types in it (Q-A 26.7).
+    for (const type of ["keyup", "mouseup"]) this.area.addEventListener(type, (e) => this.track(e))
+    this.area.addEventListener("blur", () => this.tidy(false))
     this.root.addEventListener("click", (e) => {
       const act = (e.target as Element).closest<HTMLElement>("[data-act]")?.dataset["act"]
       if (act === "text-save") this.requestSave()
@@ -102,6 +106,39 @@ export class TextEditor {
     this.update()
   }
 
+  private lineOf(pos: number): number { return this.area.value.slice(0, pos).split("\n").length - 1 }
+
+  private track(e: Event): void {
+    if ((e as KeyboardEvent).isComposing) return
+    const a = this.area
+    const line = this.lineOf(a.selectionEnd)
+    const left = this.lastLine >= 0 && line !== this.lastLine
+    this.lastLine = line
+    if (left && a.selectionStart === a.selectionEnd) this.tidy(true)
+  }
+
+  // Align the columns. Spaces change, the text stays. The caret keeps its place.
+  private tidy(refocus: boolean): void {
+    const a = this.area
+    const before = a.value
+    const after = alignText(before)
+    if (after === before) return
+    const [s, end] = [a.selectionStart, a.selectionEnd]
+    let head = 0
+    while (head < before.length && before[head] === after[head]) head++
+    let tail = 0
+    while (tail < before.length - head && tail < after.length - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++
+    const text = after.slice(head, after.length - tail)
+    const [ns, ne] = [mapCaret(before, after, s), mapCaret(before, after, end)]
+    if (refocus) this.replace(head, before.length - tail, text, ns, ne)
+    else {
+      a.setRangeText(text, head, before.length - tail, "preserve")
+      a.setSelectionRange(ns, ne)
+      this.onInput()
+    }
+    this.lastLine = this.lineOf(a.selectionEnd)
+  }
+
   // The gutter and the color layer move with the textarea.
   private follow(): void {
     this.gutter.scrollTop = this.area.scrollTop
@@ -115,6 +152,7 @@ export class TextEditor {
 
   // Cmd+S and the Save button: show the summary first.
   requestSave(): void {
+    this.tidy(false)
     if (this.hasErrors || !this.dirty || this.plan) return
     const plan = this.compute()
     if (plan.empty) {

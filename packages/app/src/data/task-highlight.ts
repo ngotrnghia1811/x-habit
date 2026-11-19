@@ -1,18 +1,22 @@
 // The color layer behind the Text editor (Q-A 20.7, Q-A 17.8). It only paints. The textarea owns the text.
 // Each line becomes one block with its indent depth, so the editor can draw one guide for each level.
 
-export type Kind = "pos" | "neg" | "tag" | "goal" | "hidden"
+export type Kind = "pos" | "neg" | "tag" | "goal" | "hidden" | "bar" | "chain"
 export interface Token { text: string; kind: Kind | null }
 
 const VALUE = /^[+\-\u2212]\d+$/
 
 // Split the part of a line after its indent into words and spaces. Words get a kind or null.
 export function tokenize(body: string): Token[] {
-  const parts = body.split(/(\s+)/).filter((p) => p !== "")
+  const parts = body.split(/(\s+|\|)/).filter((p) => p !== "")
   const tokens: Token[] = []
+  // The column number, from the bars. Column 3 holds the chain type and its max gap.
+  let col = 0
   for (let i = 0; i < parts.length; i++) {
     const text = parts[i]!
     if (/^\s+$/.test(text)) tokens.push({ text, kind: null })
+    else if (text === "|") { col++; tokens.push({ text, kind: "bar" }) }
+    else if (col === 2 && /^(days|done|off|\d+[mhd])$/i.test(text)) tokens.push({ text, kind: "chain" })
     else if (VALUE.test(text)) tokens.push({ text, kind: text.startsWith("+") ? "pos" : "neg" })
     else if (text.length > 1 && text.startsWith("#")) tokens.push({ text, kind: "tag" })
     else if (text === "(hidden)") tokens.push({ text, kind: "hidden" })

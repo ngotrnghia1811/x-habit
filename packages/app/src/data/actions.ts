@@ -1,4 +1,5 @@
 import type * as Y from "yjs"
+import { scoreTaps, specOf } from "./chain"
 import { canMoveInto, currentRound, nextTagColor, placeTask, roundTaps, sumTaps, type DropPlace } from "./derive"
 import { map, randomId, readSettings, snapshot } from "./doc"
 import { fmt, signed } from "./format"
@@ -97,6 +98,9 @@ export class Store {
       device: this.device.name,
       mark: "none",
     }
+    // WHY: the tap keeps the chain settings of this moment. A later change counts for new taps only (Q-A 2.5).
+    const chain = specOf(task)
+    if (chain) tap.chain = chain
     const when = new Date(time)
     this.commit("tap", `${signed(tap.value)} ${task.name}${at ? ` at ${minuteText(when.getHours() * 60 + when.getMinutes())}` : ""}`, (w) => {
       w.set("taps", tap.id, tap, { ...tap, mark: "undone" })
@@ -191,7 +195,7 @@ export class Store {
 
   // An edit of the edit sheet. A changed value counts for new taps only,
   // because each tap keeps its own value.
-  editTask(taskId: string, patch: Partial<Pick<Task, "name" | "value" | "icon" | "color" | "goal" | "tags" | "focusMin" | "shortMin" | "longMin">>): boolean {
+  editTask(taskId: string, patch: Partial<Pick<Task, "name" | "value" | "icon" | "color" | "goal" | "tags" | "focusMin" | "shortMin" | "longMin" | "chain" | "chainValue" | "breakValue" | "chainGap">>): boolean {
     const task = this.task(taskId)
     if (!task) return false
     const fields = (Object.keys(patch) as (keyof typeof patch)[]).filter(
@@ -287,7 +291,7 @@ export class Store {
   newRound(): Round {
     const s = snapshot(this.doc)
     const cur = currentRound(s.rounds)
-    const total = cur ? sumTaps(roundTaps(s.rounds, s.taps, cur)) : 0
+    const total = cur ? sumTaps(roundTaps(s.rounds, scoreTaps(s.taps, this.now()), cur)) : 0
     const number = (cur?.number ?? 0) + 1
     const round: Round = { id: randomId(), number, start: Math.max(this.now(), (cur?.start ?? 0) + 1), goal: s.settings.goal }
     const text = cur ? `Round ${cur.number} ended at ${fmt(total)}. Round ${number} started` : `Round ${number} started`

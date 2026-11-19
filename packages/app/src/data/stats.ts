@@ -1,3 +1,4 @@
+import { points } from "./chain"
 import { addDays, counts, dayStart, roundOf, streakOfDays, tagsOf } from "./derive"
 import type { LogEntry, Round, Snapshot, Tap } from "./types"
 
@@ -56,10 +57,11 @@ export function dailyPoints(taps: readonly Tap[]): Map<number, DayPoints> {
     if (!counts(tap)) continue
     const day = dayStart(tap.time)
     const row = days.get(day) ?? { day, net: 0, positive: 0, negative: 0, good: false, taps: [] }
-    row.net += tap.value
-    row.positive += Math.max(0, tap.value)
-    row.negative += Math.max(0, -tap.value)
-    row.good ||= tap.value > 0
+    // WHY points: a chain bonus and a chain break count like points of the tap (Q-A 22.2). A good day needs a real positive tap.
+    row.net += points(tap)
+    row.positive += Math.max(0, points(tap))
+    row.negative += Math.max(0, -points(tap))
+    row.good ||= tap.value > 0 && !tap.chainBreak
     row.taps.push(tap)
     days.set(day, row)
   }
@@ -92,7 +94,7 @@ export function roundHistory(s: Snapshot): RoundPoints[] {
   for (const tap of s.taps) {
     if (!counts(tap)) continue
     const round = roundOf(rows, tap.time)
-    if (round) totals.set(round.id, (totals.get(round.id) ?? 0) + tap.value)
+    if (round) totals.set(round.id, (totals.get(round.id) ?? 0) + points(tap))
   }
   return rows.map((round, i) => ({ round, end: rows[i + 1]?.start ?? null, total: totals.get(round.id) ?? 0 })).reverse()
 }
@@ -107,12 +109,12 @@ export function statsData(s: Snapshot, now: number, tag: string) {
   const byTag = new Map<string, number>()
   for (const tap of scoped) {
     // Own taps only. Group subtotals would count children twice.
-    own.set(tap.taskId, (own.get(tap.taskId) ?? 0) + tap.value)
-    for (const name of taskTags.get(tap.taskId) ?? []) byTag.set(name, (byTag.get(name) ?? 0) + tap.value)
+    own.set(tap.taskId, (own.get(tap.taskId) ?? 0) + points(tap))
+    for (const name of taskTags.get(tap.taskId) ?? []) byTag.set(name, (byTag.get(name) ?? 0) + points(tap))
   }
   const globalDays = tag === "all" ? days : dailyPoints(live)
   const good = new Set([...globalDays.values()].filter((d) => d.good).map((d) => d.day))
-  return { days, own, byTag, taskTags, all: live.reduce((n, t) => n + t.value, 0), best: bestStreak(globalDays, now), streak: streakOfDays(good, now) }
+  return { days, own, byTag, taskTags, all: live.reduce((n, t) => n + points(t), 0), best: bestStreak(globalDays, now), streak: streakOfDays(good, now) }
 }
 
 export type ChartRange = "day" | "week" | "month"

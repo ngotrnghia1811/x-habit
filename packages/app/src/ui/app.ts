@@ -1,3 +1,4 @@
+import { chainTypeOf, DEFAULT_GAP, deriveChains, gapText, parseChainNumber, parseGap } from "../data/chain"
 import { LOCAL, type Store } from "../data/actions"
 import { derive, type Derived } from "../data/derive"
 import { logEntries, snapshot } from "../data/doc"
@@ -504,7 +505,13 @@ export class App {
     // Clear first, so a second Submit cannot record another tap.
     this.dayEntry = null
     const tap = this.store.tap(task.id)
-    if (tap) this.refresh(`${signed(tap.value)} ${task.name}`, true)
+    if (tap) this.refresh(this.chainText(tap.id, `${signed(tap.value)} ${task.name}`), true)
+  }
+
+  // The toast of a tap names its chain bonus: "+20 Push-ups, chain +5" (Q-A 22.2).
+  private chainText(tapId: string, text: string): string {
+    const bonus = deriveChains(snapshot(this.store.doc).taps, Date.now()).bonus.get(tapId)
+    return bonus ? `${text}, chain ${signed(bonus)}` : text
   }
 
   private undo(): void {
@@ -532,7 +539,7 @@ export class App {
     this.ui.tab = "day"
     this.ui.calendarDay = dayStart(Date.now())
     const when = new Date(tap.time)
-    this.refresh(`${signed(tap.value)} ${this.store.task(tap.taskId)?.name ?? "Task"} at ${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`, true)
+    this.refresh(this.chainText(tap.id, `${signed(tap.value)} ${this.store.task(tap.taskId)?.name ?? "Task"} at ${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`), true)
     this.view.querySelector<HTMLElement>(`.day-event[data-tap-id="${CSS.escape(tap.id)}"]`)?.scrollIntoView({ block: "nearest" })
   }
 
@@ -733,7 +740,7 @@ export class App {
         const tap = this.store.tap(id)
         if (!t || !tap) { this.refresh("This task is no longer open."); return }
         fly(a, signed(tap.value), tap.value < 0)
-        this.refresh(`${signed(tap.value)} ${t.name}`, true)
+        this.refresh(this.chainText(tap.id, `${signed(tap.value)} ${t.name}`), true)
         return
       }
       case "settings":
@@ -749,8 +756,8 @@ export class App {
         const t = this.store.task(id)
         if (!t || t.value === null) return
         fly(a, signed(t.value), t.value < 0)
-        this.store.tap(id)
-        this.refresh(`${signed(t.value)} ${t.name}`, true)
+        const done = this.store.tap(id)
+        this.refresh(done ? this.chainText(done.id, `${signed(t.value)} ${t.name}`) : `${signed(t.value)} ${t.name}`, true)
         return
       }
       case "toggle":
@@ -950,6 +957,11 @@ export class App {
       case "quick":
         this.store.editTask(edit.id, { value: (edit.value !== null && edit.value < 0 ? -1 : 1) * Number(v) })
         break
+      case "chain-type": {
+        if (chainTypeOf(edit) === v || !["off", "days", "done"].includes(v)) return
+        this.store.editTask(edit.id, { chain: v as "off" | "days" | "done", ...(v === "done" && !edit.chainGap ? { chainGap: DEFAULT_GAP } : {}) })
+        break
+      }
       case "icon":
         this.store.editTask(edit.id, { icon: v })
         break
@@ -1013,6 +1025,22 @@ export class App {
       const n = whole(el.value)
       const key = f === "task-focusMin" ? "focusMin" : f === "task-shortMin" ? "shortMin" : "longMin"
       this.store.editTask(edit.id, { [key]: n > 0 ? Math.min(180, n) : null } as Partial<Record<typeof key, number | null>>)
+    } else if (f === "chain-value" || f === "break-value") {
+      const n = parseChainNumber(el.value)
+      if (n === "bad") {
+        el.value = String((f === "chain-value" ? edit.chainValue : edit.breakValue) ?? "")
+        this.toast.show("Type a whole number like +5 or -20.", false)
+        return
+      }
+      this.store.editTask(edit.id, f === "chain-value" ? { chainValue: n } : { breakValue: n })
+    } else if (f === "chain-gap") {
+      const ms = parseGap(el.value)
+      if (ms === null) {
+        el.value = gapText(edit.chainGap ?? DEFAULT_GAP)
+        this.toast.show("Type a gap like 12h, 2d or 90m.", false)
+        return
+      }
+      this.store.editTask(edit.id, { chainGap: ms })
     } else if (f === "parent") {
       const parentId = el.value || null
       if (!this.store.setParent(edit.id, parentId)) this.toast.show(`${edit.name} cannot go inside itself`, false)

@@ -1523,6 +1523,7 @@ body { font-size: calc(.9375rem * var(--text-scale)); }
   .row-subtotal { display: block; grid-area: 1 / 5; text-align: center; font-size: calc(.8125rem * var(--text-scale)); font-weight: 750; font-variant-numeric: tabular-nums; }
   .main-list .row-progress { display: block; grid-area: 1 / 6; min-width: 0; padding: .125rem .25rem; }
   .desktop-streak { display: block; text-align: center; font-size: calc(.7188rem * var(--text-scale)); }
+  .desktop-streak .chn { display: block; }
   .main-list .tkb { margin-top: .125rem; }
   .main-list .tkb em { white-space: nowrap; }
   .row-actions { display: flex; grid-area: 1 / 7; justify-content: flex-end; opacity: 0; }
@@ -1634,3 +1635,18 @@ body { font-size: calc(.9375rem * var(--text-scale)); }
 .ev-edit .inp { width: 4.5rem; height: 1.5rem; min-height: 1.5rem; padding: 0 .375rem; text-align: center; font-variant-numeric: tabular-nums; }
 .tap-drag-ghost.move { border-style: dashed; }
 .toast .ib { margin-left: .25rem; }
+
+/* ---- Chain and break values (Q-A 22.2) ---- */
+.chn { color: var(--chain); font-weight: 700; white-space: nowrap; }
+:root { --chain: #0e8fa8; }
+:root[data-theme="dark"] { --chain: #4fd0e8; }
+.chain-row { gap: .5rem; flex-wrap: wrap; margin-top: .375rem; }
+.chain-own { display: flex; align-items: center; gap: .375rem; font-size: calc(.75rem * var(--text-scale)); color: var(--mu); }
+.chain-own .inp { width: 5rem; min-height: 0; height: 1.875rem; padding: 0 .5rem; }
+.ev-chain, .chain-note { font-size: calc(.6875rem * var(--text-scale)); font-weight: 700; white-space: nowrap; flex: none; }
+.ev-chain.pos, .chain-note.pos { color: var(--pos); }
+.ev-chain.neg, .chain-note.neg { color: var(--neg); }
+.day-event.chain-break { border-style: dashed; background: color-mix(in srgb, var(--neg) 6%, var(--sf)); }
+.tap-detail.chain-break, .log-row.derived { opacity: .92; border-left: 3px dashed var(--chain); }
+.hl-bar { color: var(--mu); }
+.hl-chain { color: var(--chain); font-weight: 700; }

@@ -7,9 +7,11 @@ import type { ViewData } from "./view-state"
 
 export const fullDate = (day: number): string => new Date(day).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short", year: "numeric" })
 export const clockTime = (time: number): string => new Date(time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })
-export const dayText = (day: number, points?: DayPoints): string => `${fullDate(day)}: ${points ? `${signed(points.net)} net points, ${points.taps.length} taps${points.good ? ", good tap" : ""}` : "no taps"}`
+export const dayText = (day: number, points?: DayPoints): string => `${fullDate(day)}: ${points ? `${signed(points.net)} net points, ${points.taps.filter((t) => !t.chainBreak).length} taps${points.good ? ", good tap" : ""}` : "no taps"}`
 
 export function tapName(tap: Tap, v: ViewData, saved: ReadonlyMap<string, string>): string {
+  // A chain break is no tap. It has no saved text, so it shows the task name (Q-A 22.2).
+  if (tap.chainBreak) return v.d.byId.get(tap.taskId)?.name ?? "Missing task"
   const text = saved.get(tap.id)
   const prefix = `${signed(tap.value)} `
   if (text?.startsWith(prefix)) {
@@ -45,21 +47,26 @@ export function savedTexts(log: readonly LogEntry[]): Map<string, string> {
 // The selected date with its effective taps. Calendar adds "Open in Daily". The Daily tab does not.
 export function dayDetail(v: ViewData, log: readonly LogEntry[], openDay: boolean): string {
   const day = dayStart(v.ui.calendarDay)
-  const selected = dailyPoints(v.s.taps).get(day)
+  const selected = dailyPoints(v.d.points).get(day)
   const saved = savedTexts(log)
   // One line for each tap: "Kendo - 20:40:15 - Mac +20" (Q-A 20.7).
   const taps = selected?.taps.map((tap) => {
     const label = tapName(tap, v, saved)
-    return `<div class="tap-detail" data-testid="calendar-tap" data-tap-id="${esc(tap.id)}" title="${esc(`${label} - ${clockTime(tap.time)} - ${tap.device} ${signed(tap.value)}`)}"><b class="nm">${esc(label)}</b><span class="td-meta"> - <time datetime="${new Date(tap.time).toISOString()}">${clockTime(tap.time)}</time> - ${esc(tap.device)}</span><b class="${tap.value < 0 ? "neg" : "pos"}">${signed(tap.value)}</b></div>`
+    // The break is worked out, so it has no tools. A chain bonus shows next to the value (Q-A 22.2).
+    const what = tap.chainBreak ? " - chain broken" : ""
+    const meta = tap.chainBreak ? ` - <time datetime="${new Date(tap.time).toISOString()}">${clockTime(tap.time)}</time>` : ` - <time datetime="${new Date(tap.time).toISOString()}">${clockTime(tap.time)}</time> - ${esc(tap.device)}`
+    const chain = tap.bonus ? `<span class="chain-note ${tap.bonus < 0 ? "neg" : "pos"}" title="Chain bonus">\u{1F517} ${signed(tap.bonus)}</span>` : ""
+    const cls = tap.chainBreak ? " chain-break" : ""
+    return `<div class="tap-detail${cls}" data-testid="${tap.chainBreak ? "calendar-break" : "calendar-tap"}" data-tap-id="${esc(tap.id)}" title="${esc(`${label}${what} - ${clockTime(tap.time)}${tap.chainBreak ? "" : ` - ${tap.device}`} ${signed(tap.value + (tap.bonus ?? 0))}`)}"><b class="nm">${esc(label)}${what}</b><span class="td-meta">${meta}</span>${chain}<b class="${tap.value < 0 ? "neg" : "pos"}">${signed(tap.value)}</b></div>`
   }).join("")
   return `<section class="stat-panel" data-testid="calendar-detail"><div class="panel-head"><h3>${esc(fullDate(day))}</h3>${openDay ? `${ibtn("calendar-open", "open", `Open in Daily: ${fullDate(day)}`, { testid: "calendar-open", tone: "info" })}` : ""}<b class="${(selected?.net ?? 0) < 0 ? "neg" : "pos"}" data-testid="calendar-net">${selected ? signed(selected.net) : "0"}</b></div>
-  <p class="scope-note">${selected?.taps.length ?? 0} effective taps · All tags and rounds · Local time</p>${taps || '<p class="empty">No taps on this day.</p>'}<p class="scope-note">Undone and deleted taps do not count here. See Click log for the full history.</p></section>`
+  <p class="scope-note">${selected?.taps.filter((t) => !t.chainBreak).length ?? 0} effective taps · All tags and rounds · Local time</p>${taps || '<p class="empty">No taps on this day.</p>'}<p class="scope-note">Undone and deleted taps do not count here. See Click log for the full history.</p></section>`
 }
 
 export function calendarTab(v: ViewData, log: readonly LogEntry[]): string {
   const day = dayStart(v.ui.calendarDay)
   const week = v.ui.calendarView === "week"
-  const points = dailyPoints(v.s.taps)
+  const points = dailyPoints(v.d.points)
   const start = weekStart(day)
   const days = week ? Array.from({ length: 7 }, (_, i) => addDays(start, i)) : monthDays(day)
   const label = week ? `${new Date(start).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} – ${new Date(addDays(start, 6)).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`

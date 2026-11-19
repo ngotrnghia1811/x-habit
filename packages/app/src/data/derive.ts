@@ -1,3 +1,4 @@
+import { deriveChains, points, scoreTaps, type ChainBreak, type ChainLive } from "./chain"
 import type { Round, Snapshot, Tap, Task } from "./types"
 
 // The pure rules. Every total, subtotal, streak and bar comes from the taps
@@ -51,7 +52,7 @@ export function roundTaps(rounds: readonly Round[], taps: readonly Tap[], round:
 
 export function sumTaps(taps: readonly Tap[]): number {
   let s = 0
-  for (const t of taps) s += t.value
+  for (const t of taps) s += points(t)
   return s
 }
 
@@ -167,7 +168,7 @@ export function streakOfDays(days: ReadonlySet<number>, now: number): number {
 function goodDays(taps: readonly Tap[], only?: ReadonlySet<string>): Set<number> {
   const days = new Set<number>()
   for (const t of taps) {
-    if (!counts(t) || t.value <= 0) continue
+    if (!counts(t) || t.value <= 0 || t.chainBreak) continue
     if (only && !only.has(t.taskId)) continue
     days.add(dayStart(t.time))
   }
@@ -211,6 +212,10 @@ export interface Derived {
   goal: number
   scale: number
   today: number
+  // Every tap with its chain bonus, and the chain breaks as pseudo taps. All points read this list.
+  points: Tap[]
+  breaks: ChainBreak[]
+  chains: Map<string, ChainLive>
   streak: number
   byId: Map<string, Task>
   kids: Map<string | null, Task[]>
@@ -219,22 +224,24 @@ export interface Derived {
 
 export function derive(s: Snapshot, now: number): Derived {
   const round = currentRound(s.rounds)
-  const inRound = round ? roundTaps(s.rounds, s.taps, round) : []
+  const chains = deriveChains(s.taps, now)
+  const scored = scoreTaps(s.taps, now, chains)
+  const inRound = round ? roundTaps(s.rounds, scored, round) : []
   const total = sumTaps(inRound)
   const goal = round?.goal ?? s.settings.goal
   const today0 = dayStart(now)
-  const live = s.taps.filter(counts)
+  const live = scored.filter(counts)
   const todayTaps = live.filter((t) => dayStart(t.time) === today0)
   const byId = new Map(s.tasks.map((t) => [t.id, t]))
   const kids = childrenOf(s.tasks)
 
   const own = new Map<string, number>()
-  for (const t of inRound) own.set(t.taskId, (own.get(t.taskId) ?? 0) + t.value)
+  for (const t of inRound) own.set(t.taskId, (own.get(t.taskId) ?? 0) + points(t))
   const todayCount = new Map<string, number>()
-  for (const t of todayTaps) todayCount.set(t.taskId, (todayCount.get(t.taskId) ?? 0) + 1)
+  for (const t of todayTaps) if (!t.chainBreak) todayCount.set(t.taskId, (todayCount.get(t.taskId) ?? 0) + 1)
   const goodByTask = new Map<string, Set<number>>()
   for (const t of live) {
-    if (t.value <= 0) continue
+    if (t.value <= 0 || t.chainBreak) continue
     const set = goodByTask.get(t.taskId) ?? new Set<number>()
     set.add(dayStart(t.time))
     goodByTask.set(t.taskId, set)
@@ -257,7 +264,7 @@ export function derive(s: Snapshot, now: number): Derived {
       subtotal: sub,
       todayCount: todayCount.get(task.id) ?? 0,
       streak: bad ? 0 : streakOfDays(days, now),
-      clean: bad ? cleanDays(task, live, now) : null,
+      clean: bad ? cleanDays(task, live.filter((t) => !t.chainBreak), now) : null,
       tags: tagsOf(byId, task),
     })
     return { sub, days }
@@ -273,6 +280,9 @@ export function derive(s: Snapshot, now: number): Derived {
     goal,
     scale: barScale(total, goal, s.settings.barZoom),
     today: sumTaps(todayTaps),
+    points: scored,
+    breaks: chains.breaks,
+    chains: chains.live,
     streak: dailyStreak(live, now),
     byId,
     // Main and Tasks walk this map. A one-off task lives in Pending only (Q-A 21.5).
