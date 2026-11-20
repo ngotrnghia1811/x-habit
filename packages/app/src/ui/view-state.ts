@@ -12,7 +12,8 @@ export interface UiState {
   filter: TaskState // the filter of the Tasks tab
   tasksView: "list" | "text" // the Mac can switch the Tasks tab to the Text view
   editId: string | null // the task of the edit sheet
-  menu: { id: string; x: number; y: number } | null
+  // The open card menu. id is a task id, or a tap id for a Daily block.
+  menu: { kind: "task" | "oneoff" | "tap"; id: string; x: number; y: number } | null
   closed: Set<string> // closed groups, kept in localStorage
   focusName: boolean // select the name field of a new task once
   lastPct: number | null // the last fill of the total bar, for its animation

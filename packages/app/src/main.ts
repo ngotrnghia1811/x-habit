@@ -105,7 +105,7 @@ async function start(): Promise<void> {
       const query = new URL(location.href).searchParams
       if (query.get("check") !== "app" || query.get("hub") !== "off") throw new Error("Fixtures require an isolated app check")
       doc.transact(() => {
-        for (const name of ["tasks", "taps", "rounds", "tags", "log", "plans", "timers", "focus"] as const) map(doc, name).clear()
+        for (const name of ["tasks", "taps", "rounds", "tags", "log", "plans", "timers", "focus", "pending"] as const) map(doc, name).clear()
         for (const name of ["tasks", "taps", "rounds", "log"] as const) {
           for (const row of fixture[name]) map(doc, name).set(row.id, row)
         }

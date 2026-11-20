@@ -191,14 +191,19 @@ describe("the One-off group in Tasks", () => {
     const one = store.addOneOff("Call bank +10")!
     expect(openOneOffs(snapshot(store.doc)).length).toBe(1)
     store.tap(one.id)
-    expect(tasksTab(view(store, clock.t), false)).not.toContain("One-off tasks")
+    // The header stays, with a plus, so the user can add one-offs here (Q-A 30.4).
+    expect(tasksTab(view(store, clock.t), false)).toContain("One-off tasks (0)")
+    expect(tasksTab(view(store, clock.t), false)).not.toContain('data-testid="oneoff-row"')
     store.undo()
     expect(tasksTab(view(store, clock.t), false)).toContain("One-off tasks (1)")
   })
 
-  it("shows no group without an open one-off and never moves a one-off into the tree", () => {
+  it("shows an empty group with a plus, and never moves a one-off into the tree", () => {
     const { store, task, clock } = setup()
-    expect(tasksTab(view(store, clock.t), false)).not.toContain("One-off tasks")
+    const html = tasksTab(view(store, clock.t), false)
+    expect(html).toContain("One-off tasks (0)")
+    expect(html).toContain('data-act="addoneoff"')
+    expect(html).toContain('aria-label="Add a one-off task"')
     const one = store.addOneOff("Call bank +10")!
     expect(store.moveTask(one.id, task.id, "inside")).toBe(false)
     expect(store.moveTask(task.id, one.id, "inside")).toBe(false)

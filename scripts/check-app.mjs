@@ -161,7 +161,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     await typeField(name, "Water")
     await press(sheet.locator('[data-act="close"]'))
     await settle()
-    const depths = await page.locator(".trow").evaluateAll((els) => els.map((e) => `${e.dataset.name}:${e.dataset.depth}`))
+    const depths = await page.locator(".trow:not(.oneoff-head)").evaluateAll((els) => els.map((e) => `${e.dataset.name}:${e.dataset.depth}`))
     expect(
       depths.join(",") === "Exercise:0,Push-ups:1,Junk food:1,Water:0",
       step("Tasks shows the group, its two items and one top task"),
@@ -641,7 +641,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     await query.fill("no such habit")
     expect(await options.count() === 0 && (await text(entry)).includes("Open Tasks") && await page.getByTestId("day-submit").isDisabled(), step("no match explains the Tasks flow and cannot create or submit a task"))
     await press(page.locator('[data-act="day-tasks"]'))
-    expect(await page.locator('.th [data-act="addtask"]').isVisible() && await page.locator(".trow").count() === 4, step("Open Tasks reaches the existing creation flow without adding a task"))
+    expect(await page.locator('.th [data-act="addtask"]').isVisible() && await page.locator(".trow:not(.oneoff-head)").count() === 4, step("Open Tasks reaches the existing creation flow without adding a task"))
     await tab("day")
     await openEntry()
     await query.fill("Read")
@@ -915,7 +915,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       const menuButton = desktopRow.getByRole("button", { name: "Actions for Read", exact: true })
       await menuButton.focus()
       await menuButton.press("Enter")
-      expect(await page.getByTestId("row-menu").isVisible() && await page.getByRole("menuitem").count() === 5 && await page.getByRole("menuitem").first().evaluate((el) => el === document.activeElement), step("keyboard task actions open the existing menu with focus"))
+      expect(await page.getByTestId("row-menu").isVisible() && await page.getByRole("menuitem").count() === 6 && await page.getByRole("menuitem").first().evaluate((el) => el === document.activeElement), step("keyboard task actions open the existing menu with focus"))
       await page.keyboard.press("Escape")
       expect(!await page.getByTestId("row-menu").count() && await menuButton.evaluate((el) => el === document.activeElement), step("Esc returns task-menu focus to its row button"))
       await desktopRow.locator(".nm b").click({ button: "right" })
@@ -1003,6 +1003,11 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await move(p)
       return p
     }
+    // The point just outside Pending. A drag shows Daily when the pointer leaves the panel or the sheet (Q-A 30.2).
+    const leavePoint = async (root, from) => {
+      const b = await root.boundingBox()
+      return b.x > 80 ? { x: b.x - 30, y: from.y } : { x: from.x, y: Math.max(4, b.y - 30) }
+    }
     const dragPending = async (id, where, held, root = pendingRoot()) => {
       await waitToast()
       const grip = root.locator(`.pending-row[data-task-id="${id}"]`).locator(phone ? ".nm" : ".pending-drag")
@@ -1011,7 +1016,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       if (phone) {
         await touch("touchStart", [from])
         await page.waitForTimeout(520)
-        await touch("touchMove", [{ x: from.x + 2, y: from.y + 2 }])
+        const out = await leavePoint(root, from)
+        for (let i = 1; i <= 4; i++) await touch("touchMove", [{ x: from.x + (out.x - from.x) * i / 4, y: from.y + (out.y - from.y) * i / 4 }])
         await page.waitForFunction(() => !document.querySelector("dialog[open]"))
         const to = await where()
         for (let i = 1; i <= 6; i++) await touch("touchMove", [{ x: from.x + (to.x - from.x) * i / 6, y: from.y + (to.y - from.y) * i / 6 }])
@@ -1023,9 +1029,11 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       } else {
         await page.mouse.move(from.x, from.y)
         await page.mouse.down()
-        await page.mouse.move(from.x - 20, from.y + 10, { steps: 4 })
-        // A sheet closes when the drag starts. Wait for it, so the pointer never lands on its backdrop.
+        const out = await leavePoint(root, from)
+        await page.mouse.move(out.x, out.y, { steps: 4 })
+        // A sheet closes when the pointer leaves it. Wait for it, so the pointer never lands on its backdrop.
         await page.waitForFunction(() => !document.querySelector("dialog[open]"))
+        await page.locator(".day-ruler").waitFor()
         const to = await where()
         await page.mouse.move(to.x, to.y, { steps: 8 })
         // Edge autoscroll needs time, so aim again until the pointer is over the ruler.
@@ -1097,7 +1105,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       const grip0 = await pendingRow("pend-read").locator(".pending-drag").boundingBox()
       await page.mouse.move(grip0.x + grip0.width / 2, grip0.y + grip0.height / 2)
       await page.mouse.down()
-      await page.mouse.move(grip0.x + grip0.width / 2 - 20, grip0.y + grip0.height / 2 + 10, { steps: 4 })
+      await page.mouse.move(grip0.x - 40, grip0.y + grip0.height / 2 + 10, { steps: 4 })
       await page.locator(".day-ruler").waitFor()
       const to0 = await hourPoint(12)
       await page.mouse.move(to0.x, to0.y, { steps: 8 })
@@ -1561,7 +1569,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       const p21Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `p21-${label}-${name}.png`) })
       const area = page.getByTestId("text-area")
       const summary = page.getByTestId("text-summary")
-      const names = () => page.locator(".trow").evaluateAll((els) => els.map((e) => e.dataset.name))
+      const names = () => page.locator(".trow:not(.oneoff-head)").evaluateAll((els) => els.map((e) => e.dataset.name))
       const setText = (fn) => area.evaluate((el, body) => { el.value = new Function("v", `return (${body})(v)`)(el.value); el.dispatchEvent(new Event("input", { bubbles: true })) }, fn.toString())
       await tab("tasks")
       const namesBefore = await names()
@@ -2310,6 +2318,287 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         expect(formFit && await page.getByTestId("tap-end").isVisible(), step("P28: at 360px with 150% the time fields fit and both show"))
         await p28Shot("pencil-narrow-dark-150")
         await page.keyboard.press("Escape")
+        await settings()
+        await press(page.locator('[data-act="sizes-reset"]'))
+        await page.setViewportSize({ width: 393, height: 851 })
+      }
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+    }
+    // ---- P29: one card menu, Pending order, one-off plus in Tasks, hold and drag on the phone (Q-A 30.2, Q-A 30.4, Q-A 30.5) ----
+    {
+      const p29Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `p29-${label}-${name}.png`) })
+      const logKinds = () => page.evaluate(() => window.__xhabitCheck.logKinds())
+      await page.clock.setFixedTime(new Date("2026-11-15T14:30:00-05:00"))
+      await settings()
+      await press(page.locator('[data-act="sizes-reset"]'))
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+      await page.evaluate(() => {
+        const start = new Date(2026, 10, 15).getTime()
+        const at = (h, m) => new Date(2026, 10, 15, h, m, 0).getTime()
+        const task = (id, name, value, parentId = null) => ({ id, name, value, parentId, state: "active", created: start, order: 0, icon: "book", color: "#1f4fbf", goal: null, tags: [] })
+        window.__xhabitCheck.seedStats({
+          tasks: [task("p29-grp", "Daily", null), task("p29-read", "Read", 20, "p29-grp"), task("p29-walk", "Walk", 10, "p29-grp"), task("p29-top", "Top", 5)],
+          taps: [{ id: "p29-t", taskId: "p29-read", value: 20, time: at(10, 0), end: at(10, 30), deviceId: "mac", device: "Mac", mark: "none" }],
+          rounds: [{ id: "p29-round", number: 1, start, goal: 10000 }], tags: {}, log: [],
+        })
+      })
+      await settle()
+      const menu = page.getByTestId("row-menu")
+      const labels = async () => (await menu.locator('[role="menuitem"]').allTextContents()).map((t) => t.trim())
+      // Right-click on the Mac. A hold of 520 ms and a lift on the phone (Q-A 30.2).
+      const openMenuOn = async (locator) => {
+        await waitToast()
+        if (phone) {
+          const p = await center(locator)
+          await touch("touchStart", [p])
+          await page.waitForTimeout(520)
+          await touch("touchEnd", [])
+        } else await locator.click({ button: "right" })
+        await menu.waitFor({ timeout: 3000 }).catch(() => {})
+        return menu.isVisible()
+      }
+      const closeSheet = async () => { await press(page.locator('.sheet [data-act="close"]')); await settle() }
+      const closePendingOnPhone = async () => { if (phone && await pendingRoot().isVisible()) await press(pendingRoot().locator('[data-act="pending-close"]')) }
+      const undoFromHeader = async () => { await closePendingOnPhone(); await press(page.getByTestId("undo")); await settle() }
+      const oneIds = () => pendingRoot().locator('[data-group="oneoff"] .pending-row').evaluateAll((els) => els.map((el) => el.dataset.taskId))
+      const sectionTop = (g) => pendingRoot().locator(`[data-group="${g}"]`).evaluate((el) => el.getBoundingClientRect().top)
+      const ITEMS6 = ["Edit", "Add subtask", "Start focus", "Hide from Main", "Archive", "Delete (keeps points)"]
+
+      // -- Main --
+      expect(await openMenuOn(row("Read").locator(".nm b")) && JSON.stringify(await labels()) === JSON.stringify(ITEMS6) && await menu.getAttribute("data-kind") === "task", step("P29: a card menu on Main lists Edit, Add subtask, Start focus, Hide, Archive and Delete in this order"), JSON.stringify(await labels()))
+      expect(await menu.locator('[role="menuitem"] svg').count() === 6 && await menu.locator("button").evaluateAll((els) => els.every((el) => !el.matches(".btn") && el.querySelector("span").textContent.trim().length > 2)), step("P29: menu items are text with a small icon at the left"))
+      await p29Shot("main-menu-light")
+      await press(menu.locator('[data-act="m-edit"]'))
+      expect(await page.getByTestId("sheet-title").textContent() === "Edit: Read", step("P29: Edit in the Main menu opens the Edit panel of that task"))
+      await closeSheet()
+      expect(await openMenuOn(row("Top").locator(".nm b")), step("P29: the menu opens again"))
+      await press(menu.locator('[data-act="m-sub"]'))
+      const subTitle = await page.getByTestId("sheet-title").textContent()
+      await closeSheet()
+      expect(subTitle === "Edit: New item" && await row("New item").count() === 1, step("P29: Add subtask makes a new item inside the task and opens its Edit panel"), subTitle)
+      await undoFromHeader()
+      expect(await row("New item").count() === 0, step("P29: one Undo takes the new subtask away"))
+      if (!phone) {
+        const btn = row("Read").locator('[data-act="row-menu"]')
+        await btn.focus()
+        await btn.press("Shift+F10")
+        const byKey = await menu.isVisible()
+        await page.keyboard.press("Escape")
+        await btn.dispatchEvent("keydown", { key: "ContextMenu", bubbles: true })
+        const byMenuKey = await menu.isVisible()
+        await page.keyboard.press("Escape")
+        expect(byKey && byMenuKey && !await menu.count(), step("P29: Shift+F10 and the menu key open the menu of the focused card, and Esc closes it"))
+      } else {
+        // A quick move is a scroll, and a hold with a move is no menu (Q-A 30.2).
+        const p = await center(row("Read").locator(".nm b"))
+        await touch("touchStart", [p])
+        await touch("touchMove", [{ x: p.x, y: p.y + 30 }])
+        await page.waitForTimeout(520)
+        await touch("touchEnd", [])
+        const quick = await menu.count()
+        await touch("touchStart", [p])
+        await page.waitForTimeout(520)
+        await touch("touchMove", [{ x: p.x, y: p.y + 30 }])
+        await touch("touchEnd", [])
+        expect(quick === 0 && await menu.count() === 0, step("P29: a quick move scrolls and a hold with a move opens no menu"))
+      }
+      // -- Pending --
+      await openPending()
+      expect(await openMenuOn(pendingRow("p29-read").locator(".nm b")) && JSON.stringify(await labels()) === JSON.stringify(ITEMS6), step("P29: a card menu on a Pending row has the same items as Main"), JSON.stringify(await labels()))
+      await p29Shot("pending-menu-light")
+      await press(menu.locator('[data-act="m-edit"]'))
+      expect(await page.getByTestId("sheet-title").textContent() === "Edit: Read" && await page.getByTestId("sheet").locator('[data-f="name"]').isVisible(), step("P29: Edit from Pending opens the same Edit panel as Tasks"))
+      await closeSheet()
+      await openPending()
+      expect(await openMenuOn(pendingRow("p29-walk").locator(".nm b")), step("P29: the Pending menu opens for Walk"))
+      await press(menu.locator('[data-act="m-state"][data-v="deleted"]'))
+      await settle()
+      await openPending()
+      expect(await pendingRow("p29-walk").count() === 0 && await pendingRow("p29-read").count() === 1, step("P29: Delete in the Pending menu takes the task out of Pending"))
+      await undoFromHeader()
+      await openPending()
+      expect(await pendingRow("p29-walk").count() === 1, step("P29: Undo brings the deleted task back to Pending"))
+      // -- one-off cards --
+      for (const text of ["Call bank +10", "Pay rent +15", "Return parcel", "Walk dog", "Mail letter"]) {
+        await pendingRoot().locator('[data-f="oneoff"]').fill(text)
+        await pendingRoot().locator('[data-f="oneoff"]').press("Enter")
+        await oneOffRow(text.replace(/ [+-]\d+$/, "")).waitFor()
+      }
+      const tapsBefore = (await logKinds()).filter((k) => k === "tap").length
+      expect(await openMenuOn(oneOffRow("Return parcel").locator(".nm b")) && JSON.stringify(await labels()) === JSON.stringify(["Edit", "Done", "Delete"]) && await menu.getAttribute("data-kind") === "oneoff", step("P29: a one-off card menu has Edit, Done and Delete only"), JSON.stringify(await labels()))
+      await p29Shot("pending-oneoff-menu-light")
+      await press(menu.locator('[data-act="m-done"]'))
+      await settle()
+      await openPending()
+      expect(await oneOffRow("Return parcel").count() === 0 && (await logKinds()).filter((k) => k === "tap").length === tapsBefore + 1, step("P29: Done in the one-off menu logs one tap and the card leaves Pending"))
+      expect(await openMenuOn(oneOffRow("Pay rent").locator(".nm b")), step("P29: the one-off menu opens for Pay rent"))
+      await press(menu.locator('[data-act="m-state"][data-v="deleted"]'))
+      await settle()
+      await openPending()
+      expect(await oneOffRow("Pay rent").count() === 0 && (await logKinds()).filter((k) => k === "tap").length === tapsBefore + 1, step("P29: Delete in the one-off menu removes the card and logs no tap"))
+      // -- order --
+      await openPending()
+      expect(await sectionTop("oneoff") < await sectionTop("repeated"), step("P29: One-off sits above Repeated in Pending by default"))
+      await pendingShot("pending-oneoff-top-light")
+      const reorderDrag = async (id, targetId, place, held) => {
+        await waitToast()
+        const handle = pendingRoot().locator(`.pending-row[data-task-id="${id}"]`).locator(phone ? ".nm" : ".pending-drag")
+        const from = await center(handle)
+        const tb = await pendingRoot().locator(`.pending-row[data-task-id="${targetId}"]`).boundingBox()
+        const to = { x: tb.x + tb.width / 2, y: tb.y + tb.height * (place === "before" ? 0.2 : 0.8) }
+        if (phone) {
+          await touch("touchStart", [from])
+          await page.waitForTimeout(520)
+          for (let i = 1; i <= 8; i++) await touch("touchMove", [{ x: from.x + (to.x - from.x) * i / 8, y: from.y + (to.y - from.y) * i / 8 }])
+          if (held) await held()
+          await touch("touchEnd", [])
+        } else {
+          await page.mouse.move(from.x, from.y)
+          await page.mouse.down()
+          await page.mouse.move(to.x, to.y, { steps: 8 })
+          if (held) await held()
+          await page.mouse.up()
+        }
+        await settle()
+      }
+      const before = await oneIds()
+      const logBefore = (await logKinds()).length
+      let lineText = ""
+      await reorderDrag(before.at(-1), before[0], "before", async () => {
+        lineText = (await page.locator(".tap-drag-ghost").textContent()) ?? ""
+        expect(await pendingRoot().locator(".pending-row.drop-before").count() === 1 && lineText.includes("above"), step("P29: a drag inside Pending shows a drop line above the row and a label"), lineText)
+        await p29Shot("pending-drag-line-light")
+      })
+      await openPending()
+      const after = await oneIds()
+      expect(JSON.stringify(after) === JSON.stringify([before.at(-1), ...before.slice(0, -1)]) && (await logKinds()).length === logBefore && await page.locator(".tap-drag-ghost").count() === 0, step("P29: the drop moves the row, adds no log row and logs no tap"), `${before} -> ${after}`)
+      expect((await text(toast)).includes("moved above"), step("P29: a reorder says what moved"), await text(toast))
+      // A row never leaves its section: a Repeated row over a one-off row shows no line and changes nothing.
+      const oneBefore = await oneIds()
+      await reorderDrag("p29-top", oneBefore[0], "before", async () => {
+        expect(await pendingRoot().locator(".drop-before, .drop-after").count() === 0, step("P29: a Repeated row over a One-off row shows no drop line"))
+      })
+      await openPending()
+      expect(JSON.stringify(await oneIds()) === JSON.stringify(oneBefore) && await pendingRow("p29-top").count() === 1, step("P29: that drop changes nothing"))
+      // Swap the groups by dragging a group header.
+      const swapDrag = async (from, to, held) => {
+        await waitToast()
+        const head = await center(pendingRoot().locator(`.pending-fold[data-v="${from}"]`))
+        const tb = await pendingRoot().locator(`[data-group="${to}"]`).boundingBox()
+        const target = { x: tb.x + tb.width / 2, y: tb.y + Math.min(tb.height / 2, 40) }
+        if (phone) {
+          await touch("touchStart", [head])
+          await page.waitForTimeout(520)
+          for (let i = 1; i <= 8; i++) await touch("touchMove", [{ x: head.x + (target.x - head.x) * i / 8, y: head.y + (target.y - head.y) * i / 8 }])
+          if (held) await held()
+          await touch("touchEnd", [])
+        } else {
+          await page.mouse.move(head.x, head.y)
+          await page.mouse.down()
+          await page.mouse.move(target.x, target.y, { steps: 8 })
+          if (held) await held()
+          await page.mouse.up()
+        }
+        await settle()
+      }
+      await swapDrag("oneoff", "repeated", async () => {
+        expect(await pendingRoot().locator(".pending-group.drop-after").count() === 1 && (await page.locator(".tap-drag-ghost").textContent()).includes("Repeated"), step("P29: dragging a group header over the other group shows a line"))
+      })
+      await openPending()
+      expect(await sectionTop("repeated") < await sectionTop("oneoff") && (await logKinds()).length === logBefore, step("P29: the drop swaps the two groups and adds no log row"))
+      await pendingShot("pending-swapped-light")
+      await page.reload()
+      await page.getByTestId("tab-main").waitFor()
+      await openPending()
+      expect(await sectionTop("repeated") < await sectionTop("oneoff") && JSON.stringify(await oneIds()) === JSON.stringify(after), step("P29: the group order and the row order stay after a reload"))
+      await swapDrag("repeated", "oneoff")
+      await openPending()
+      expect(await sectionTop("oneoff") < await sectionTop("repeated"), step("P29: the groups swap back"))
+      await closePendingOnPhone()
+      // -- Tasks tab --
+      await tab("tasks")
+      const head = page.getByTestId("oneoff-group")
+      expect(await head.isVisible() && await head.locator('[data-act="addoneoff"]').getAttribute("aria-label") === "Add a one-off task" && (await head.locator(".ib").evaluate((el) => Math.round(el.getBoundingClientRect().width))) === (phone ? 28 : 24), step("P29: the One-off tasks header has a small plus button"))
+      const countBefore = await page.locator(".trow.oneoff").count()
+      await press(head.locator('[data-act="addoneoff"]'))
+      await sheet.waitFor()
+      expect(await page.getByTestId("sheet-title").textContent() === "Edit: New one-off" && await page.locator('[data-f="value"]').inputValue() === "0" && await page.locator('[data-act="sign"][data-v="0"]').count() === 0, step("P29: the plus adds a one-off with 0 points and opens its Edit panel"))
+      await typeField(name, "Pay later")
+      await closeSheet()
+      expect(await page.locator(".trow.oneoff").count() === countBefore + 1 && (await text(head)).includes(`One-off tasks (${countBefore + 1})`), step("P29: the new one-off shows in the One-off group of Tasks"))
+      await p29Shot("tasks-oneoff-plus-light")
+      expect(await openMenuOn(page.locator('.trow.oneoff[data-name="Pay later"] .nm b')) && JSON.stringify(await labels()) === JSON.stringify(["Edit", "Done", "Delete"]), step("P29: a one-off row in Tasks has the one-off menu"))
+      await page.keyboard.press("Escape").catch(() => {})
+      if (await menu.count()) await press(page.locator(".view h2"))
+      expect(await openMenuOn(page.locator('.trow[data-name="Read"] .nm b')) && JSON.stringify(await labels()) === JSON.stringify(ITEMS6), step("P29: a task row in Tasks has the same menu as Main"), JSON.stringify(await labels()))
+      await p29Shot("tasks-menu-light")
+      await press(menu.locator('[data-act="m-edit"]'))
+      expect(await page.getByTestId("sheet-title").textContent() === "Edit: Read", step("P29: Edit in the Tasks menu opens the Edit panel"))
+      await closeSheet()
+      await tab("main")
+      await openPending()
+      expect(await oneOffRow("Pay later").count() === 1, step("P29: a one-off added in Tasks shows in Pending at once"))
+      await closePendingOnPhone()
+      // -- Daily --
+      await tab("day")
+      await press(page.locator('[data-act="day-today"]'))
+      await scrollDayTo(10)
+      const block = page.locator('[data-testid="day-event"][data-tap-id="p29-t"]')
+      expect(await openMenuOn(block.locator(".nm")) && JSON.stringify(await labels()) === JSON.stringify(["Edit time", "Edit task", "Delete tap"]) && await menu.getAttribute("data-kind") === "tap", step("P29: a Daily block menu has Edit time, Edit task and Delete tap"), JSON.stringify(await labels()))
+      await p29Shot("daily-menu-light")
+      await press(menu.locator('[data-act="m-tap-time"]'))
+      expect(await page.getByTestId("tap-time").isVisible() && await page.getByTestId("tap-time").inputValue() === "10:00" && await page.getByTestId("tap-end").inputValue() === "10:30", step("P29: Edit time opens the from and to fields of the block"))
+      await page.keyboard.press("Escape")
+      await settle()
+      await scrollDayTo(10)
+      expect(await openMenuOn(block.locator(".nm")), step("P29: the block menu opens again"))
+      await press(menu.locator('[data-act="m-tap-task"]'))
+      expect(await page.getByTestId("sheet-title").textContent() === "Edit: Read", step("P29: Edit task opens the Edit panel of the tap task"))
+      await closeSheet()
+      await scrollDayTo(10)
+      expect(await openMenuOn(block.locator(".nm")), step("P29: the block menu opens a third time"))
+      await press(menu.locator('[data-act="m-tap-del"]'))
+      await settle()
+      expect(await block.count() === 0, step("P29: Delete tap takes the block off Daily"))
+      await press(page.getByTestId("toast-undo"))
+      await settle()
+      await scrollDayTo(10)
+      expect(await block.count() === 1, step("P29: Undo brings the block back"))
+      // -- dark and narrow --
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="dark"]'))
+      await tab("day")
+      await scrollDayTo(10)
+      await openMenuOn(block.locator(".nm"))
+      await p29Shot("daily-menu-dark")
+      if (phone) await press(page.locator(".view h2, .view .day-scroll").first()); else await page.keyboard.press("Escape")
+      await tab("main")
+      await openMenuOn(row("Read").locator(".nm b"))
+      await p29Shot("main-menu-dark")
+      if (phone) await press(page.locator(".hd .tot")); else await page.keyboard.press("Escape")
+      await openPending()
+      await pendingShot("pending-order-dark")
+      await closePendingOnPhone()
+      if (phone) {
+        await page.setViewportSize({ width: 360, height: 780 })
+        await settings()
+        await setZoom(150)
+        await tab("main")
+        await openMenuOn(row("Read").locator(".nm b"))
+        const rect = await menu.evaluate((el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: innerWidth, h: innerHeight, over: document.body.scrollWidth > innerWidth } })
+        expect(rect.l >= 0 && rect.t >= 0 && rect.r <= rect.w && rect.b <= rect.h && !rect.over, step("P29: at 360px with 150% the menu stays inside the screen"), JSON.stringify(rect))
+        await p29Shot("menu-narrow-dark-150")
+        await press(page.locator(".hd .tot"))
+        await openPending()
+        await openMenuOn(pendingRow("p29-read").locator(".nm b"))
+        const inSheet = await menu.evaluate((el) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && Boolean(el.closest("dialog")) })
+        expect(inSheet, step("P29: at 360px with 150% the menu of a Pending row sits inside the sheet and the screen"))
+        await p29Shot("pending-menu-narrow-dark-150")
+        await page.keyboard.press("Escape")
+        await closePendingOnPhone()
         await settings()
         await press(page.locator('[data-act="sizes-reset"]'))
         await page.setViewportSize({ width: 393, height: 851 })

@@ -151,8 +151,20 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = { goal: 10_000, barZoom: true, focusMin: 25, shortMin: 5, longMin: 15, longEvery: 4, autoBreak: true, sound: true }
 
+// The order of the Pending panel (Q-A 30.5). It is shared, so the Mac and the phone show the same order.
+// It changes only the view: it is no Undo step, writes no log row and never changes the task tree.
+export type PendingGroup = "oneoff" | "repeated"
+export interface PendingOrder {
+  // The two groups, top to bottom. Missing: One-off above Repeated.
+  groups: PendingGroup[]
+  // The task ids of each section, top to bottom. The key is "oneoff" or "p:<parent id>" ("p:root" for top level).
+  rows: Record<string, string[]>
+}
+
 // A plain copy of the whole document, for the pure rules in derive.ts.
 export interface Snapshot {
+  // Optional for old documents. snapshot() always supplies it.
+  pending?: PendingOrder
   tasks: Task[]
   // Optional for old documents. snapshot() always supplies them.
   timers?: Timer[]
@@ -163,4 +175,4 @@ export interface Snapshot {
   settings: Settings
 }
 
-export type MapName = "tasks" | "taps" | "rounds" | "tags" | "log" | "settings" | "plans" | "timers" | "focus"
+export type MapName = "tasks" | "taps" | "rounds" | "tags" | "log" | "settings" | "plans" | "timers" | "focus" | "pending"

@@ -1,5 +1,6 @@
 import * as Y from "yjs"
-import { DEFAULT_SETTINGS, type FocusBlock, type LogEntry, type MapName, type Round, type Settings, type Snapshot, type Tap, type Task, type Timer } from "./types"
+import { cleanGroups, cleanIds } from "./pending-order"
+import { DEFAULT_SETTINGS, type FocusBlock, type LogEntry, type MapName, type PendingOrder, type Round, type Settings, type Snapshot, type Tap, type Task, type Timer } from "./types"
 
 // The one Yjs document of x-habit and its top-level maps (README.md, Data).
 // Each map value is a plain JSON object. A change writes the whole object.
@@ -44,10 +45,19 @@ export function readSettings(doc: Y.Doc): Settings {
   }
 }
 
+// The Pending order (Q-A 30.5). An old document has no "pending" map, so it reads as the default order.
+export function readPendingOrder(doc: Y.Doc): PendingOrder {
+  const m = map<unknown>(doc, "pending")
+  const rows: Record<string, string[]> = {}
+  for (const [key, value] of m) if (key.startsWith("rows:")) rows[key.slice(5)] = cleanIds(value)
+  return { groups: cleanGroups(m.get("groups")), rows }
+}
+
 export function snapshot(doc: Y.Doc): Snapshot {
   const tags: Record<string, string> = {}
   for (const [k, v] of map<string>(doc, "tags")) tags[k] = v
   return {
+    pending: readPendingOrder(doc),
     tasks: [...map<Task>(doc, "tasks").values()],
     taps: [...map<Tap>(doc, "taps").values()],
     timers: [...map<Timer>(doc, "timers").values()],

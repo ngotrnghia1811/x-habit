@@ -38,14 +38,14 @@ function trow(v: ViewData, t: Task, depth: number, withPath: boolean): string {
 
 // The open one-off tasks (Q-A 26.5). The same ones as Pending. A row opens the same Edit panel.
 // There is no grip: a one-off never turns into a repeated task, so it has no place in the tree.
+// The header always shows, with a small plus that adds a one-off task and opens its Edit panel (Q-A 30.4).
 function oneOffGroup(v: ViewData): string {
   const open = openOneOffs(v.s)
-  if (open.length === 0) return ""
   const rows = open.map((t) => {
     const value = t.value !== null ? `<span class="vt${t.value < 0 ? " n" : ""}">${signed(t.value)}</span>` : ""
     return `<div class="trow oneoff" data-act="edit" data-id="${esc(t.id)}" data-name="${esc(t.name)}" data-depth="1" data-testid="oneoff-row" style="--d:1;--c:${esc(t.color)}"><span class="ico">${ic(t.icon, 17)}</span><span class="nm"><b>${esc(t.name)}</b></span>${value}${ibtn("edit", "edit", `Edit ${t.name}`, { tone: "ac", cls: "pen" })}</div>`
   }).join("")
-  return `<div class="trow g oneoff-head" data-testid="oneoff-group" data-depth="0" style="--d:0;--c:var(--ac)"><span class="ico">${ic("spark", 17)}</span><span class="nm"><b>One-off tasks (${open.length})</b><small>Open ones. They are in Pending too.</small></span></div>${rows}`
+  return `<div class="trow g oneoff-head" data-testid="oneoff-group" data-depth="0" style="--d:0;--c:var(--ac)"><span class="ico">${ic("spark", 17)}</span><span class="nm"><b>One-off tasks (${open.length})</b><small>Open ones. They are in Pending too.</small></span>${ibtn("addoneoff", "plus", "Add a one-off task", { tone: "ok", testid: "oneoff-add" })}</div>${rows}`
 }
 
 // canText: the Mac layout shows the List/Text switch (Q-A 17.8). The phone has the List only.

@@ -8,7 +8,7 @@ import { clampHour, endCheck, endClock, endFromText, entryTask, fitHourRem, hour
 import { fmt, signed } from "../data/format"
 import { saveClosedGroups, loadClosedGroups, loadPendingFolds, loadPendingOpen, savePendingFolds, savePendingOpen } from "../data/prefs"
 import { dropCheck, leftCount } from "../data/pending"
-import type { Tap, TaskState, Timer } from "../data/types"
+import type { PendingGroup, Tap, TaskState, Timer } from "../data/types"
 import { focusMinutes, phaseLength, POMODORO_RANGE, type PomodoroNumber } from "../data/focus"
 import { beep, taskPath, updateStrip, wakeAudio } from "./focus-strip"
 import { dateKey } from "../data/stats"
@@ -20,7 +20,7 @@ import { wireDrag } from "./drag"
 import { editSheet } from "./edit-sheet"
 import { ibtn, ic } from "./icons"
 import { mainTab } from "./main-tab"
-import { rowMenu, wireRowMenu } from "./row-menu"
+import { cardMenu, fitMenu, wireCardMenu, type CardRef } from "./row-menu"
 import type { SyncView } from "../sync/room-link"
 import { SettingsWindow, syncRow } from "./settings-window"
 import { tasksTab } from "./tasks-tab"
@@ -127,6 +127,9 @@ export class App {
     // A drag shows Daily, so the hours are on screen. A drag that ends without a tap puts the screen back.
     let before: { tab: TabName; day: number; sheet: boolean } | null = null
     this.tapDrag = wireTapDrag(root, {
+      // The drag of a Pending row keeps the rows of the sheet and the panel until it ends (Q-A 30.2).
+      start: () => { this.dragging = true },
+      // The pointer left Pending. Daily comes into view, so the hours are under the pointer.
       begin: () => {
         before = { tab: this.ui.tab, day: this.ui.calendarDay, sheet: this.pendingDialog.open }
         this.dragging = true
@@ -149,9 +152,12 @@ export class App {
         return check.ok ? null : check.reason
       },
       end: (tapId, end) => this.endTap(tapId, end),
+      reorder: (task, target, place) => this.reorderPending(task, target, place),
+      swap: (from, to) => this.swapGroups(from, to),
+      menu: (card, x, y) => this.openMenu(card, x, y),
       refused: (reason, kind) => this.refresh(`${kind === "drop" ? "Not logged" : kind === "move" ? "Not moved" : "Not changed"}: ${reason}.`),
       finish: (dropped, kind) => {
-        if (kind !== "drop") return
+        if (kind !== "drop" && kind !== "group") return
         this.dragging = false
         const back = before
         before = null
@@ -200,10 +206,8 @@ export class App {
     document.addEventListener("pointerdown", () => (this.pointerDown = true), true)
     document.addEventListener("pointerup", () => (this.pointerDown = false), true)
     document.addEventListener("pointercancel", () => (this.pointerDown = false), true)
-    this.menuWire = wireRowMenu(this.view, (id, x, y) => {
-      this.ui.menu = { id, x, y }
-      this.render()
-    })
+    // One menu for every card (Q-A 30.4). The root sees Main, Pending, the floating panel, the phone sheet, Tasks and Daily.
+    this.menuWire = wireCardMenu(root, (card, x, y) => this.openMenu(card, x, y))
     this.dragWire = wireDrag(this.view, (id, targetId, place) => {
       const name = this.store.task(id)?.name ?? "Task"
       if (this.store.moveTask(id, targetId, place)) {
@@ -244,7 +248,8 @@ export class App {
     const s = snapshot(this.store.doc)
     this.d = derive(s, Date.now())
     if (this.ui.editId && !this.d.byId.has(this.ui.editId)) this.ui.editId = null
-    if (this.ui.menu && !this.d.byId.has(this.ui.menu.id)) this.ui.menu = null
+    const menu = this.ui.menu
+    if (menu && (menu.kind === "tap" ? !s.taps.some((t) => t.id === menu.id) : !this.d.byId.has(menu.id))) this.ui.menu = null
     return { s, d: this.d, ui: this.ui, canUndo: this.store.history.canUndo, canRedo: this.store.history.canRedo }
   }
 
@@ -267,6 +272,9 @@ export class App {
     const typingCaret = typing?.selectionStart ?? 0
     if (this.dayEntry && (this.dayEntry.day !== dayStart(Date.now()) || this.ui.tab !== "day" || dayStart(this.ui.calendarDay) !== this.dayEntry.day)) this.dayEntry = null
     const collapsed = this.panels.collapsed
+    // The phone sheet makes the page inert, so a menu that opens in the sheet draws inside it.
+    const menuHtml = cardMenu(v)
+    const inSheet = this.pendingDialog.open
     this.tabs.innerHTML = `<div class="sidebar-head"><span class="sidebar-brand" aria-hidden="true">${ic("spark", 22)} x-habit</span><button class="ib side-toggle" data-act="side-toggle" data-testid="side-toggle" aria-expanded="${!collapsed}" aria-label="${collapsed ? "Expand sidebar" : "Collapse sidebar"}" title="${collapsed ? "Expand sidebar" : "Collapse sidebar"} (Cmd+\\)">${ic("chev", 18)}</button></div>` + TABS.map(
       ([k, icon, label], index) =>
         `<button class="tab nav-${k}" data-act="tab" data-v="${k}" data-testid="tab-${k}" title="${label} (Cmd+${index + 1})" ${this.ui.tab === k ? 'aria-current="page"' : ""}><span class="nav-icon">${ic(icon, 22)}</span><span>${label}</span><kbd class="nav-key" aria-hidden="true">⌘${index + 1}</kbd></button>`,
@@ -317,7 +325,7 @@ export class App {
     if (floatGroups) floatGroups.scrollTop = floatScroll
     if (!desktop && !this.dragging) {
       const pendingScroll = this.pendingDialog.querySelector(".pending-groups")?.scrollTop ?? 0
-      this.pendingDialog.innerHTML = pendingPanel(v, Date.now(), "sheet", this.folds, this.oneOffDraft, this.oneOffEdit)
+      this.pendingDialog.innerHTML = pendingPanel(v, Date.now(), "sheet", this.folds, this.oneOffDraft, this.oneOffEdit) + (inSheet ? menuHtml : "")
       const groups = this.pendingDialog.querySelector(".pending-groups")
       if (groups) groups.scrollTop = pendingScroll
     }
@@ -351,9 +359,10 @@ export class App {
       this.view.querySelector<HTMLElement>(`.day-entry ${selector}`)?.focus({ preventScroll: true })
     }
     const sheetScroll = this.ovl.querySelector(".sheet")?.scrollTop ?? 0
-    this.ovl.innerHTML = rowMenu(v) + editSheet(v)
+    this.ovl.innerHTML = (inSheet ? "" : menuHtml) + editSheet(v)
     const sheet = this.ovl.querySelector(".sheet")
     if (sheet) sheet.scrollTop = sheetScroll
+    fitMenu(this.ovl.querySelector<HTMLElement>(".menu") ?? this.pendingDialog.querySelector<HTMLElement>(".menu"))
     this.settings.update(v)
     if (pct !== null) {
       this.ui.lastPct = pct
@@ -368,6 +377,48 @@ export class App {
       name?.select()
     }
     this.watchFocus()
+  }
+
+  // ---- the card menu (Q-A 30.4) ----
+
+  // The menu of a card, at the place of the click or the lift. The first item takes the focus, so the keys work.
+  private openMenu(card: CardRef, x: number, y: number): void {
+    this.ui.menu = { ...card, x, y }
+    this.render()
+    const host = this.pendingDialog.open ? this.pendingDialog : this.ovl
+    host.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true })
+  }
+
+  // Edit opens the same Edit panel from every tab. The phone sheet closes first, because it makes the page inert.
+  private openEdit(taskId: string): void {
+    if (this.pendingDialog.open) this.pendingDialog.close()
+    this.ui.editId = taskId
+    this.render()
+  }
+
+  // A move inside Pending (Q-A 30.5). It changes only the view: no Undo step and no log row.
+  private reorderPending(taskId: string, targetId: string, place: "before" | "after"): void {
+    const name = this.store.task(taskId)?.name ?? "Task"
+    if (this.store.reorderPending(taskId, targetId, place)) this.refresh(`${name} moved ${place === "before" ? "above" : "below"} ${this.store.task(targetId)?.name ?? "the row"}`)
+    else this.render()
+  }
+
+  private swapGroups(from: PendingGroup, to: PendingGroup): void {
+    if (this.store.swapPendingGroups(from, to)) this.refresh(`${from === "oneoff" ? "One-off" : "Repeated"} tasks moved ${snapshot(this.store.doc).pending?.groups[0] === from ? "above" : "below"} ${to === "oneoff" ? "One-off" : "Repeated"} tasks`)
+    else this.render()
+  }
+
+  // The pencil of a Daily block: its time field opens, with the start and the end in it (Q-A 26.4, Q-A 29.2).
+  private startTapEdit(id: string): void {
+    const tap = snapshot(this.store.doc).taps.find((x) => x.id === id)
+    if (!tap) return
+    const when = new Date(tap.time)
+    this.tapEdit = { id, value: `${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`, to: endClock(tapEnd(tap), tap.time) }
+    this.selTap = id
+    this.render()
+    const field = this.fieldOf("tap-time")
+    field?.focus({ preventScroll: true })
+    field?.select()
   }
 
   // ---- Pomodoro (Q-A 15.2, Q-A 15.3) ----
@@ -767,18 +818,9 @@ export class App {
         this.oneOffEdit = null
         this.render()
         return
-      case "tap-edit": {
-        const tap = snapshot(this.store.doc).taps.find((x) => x.id === id)
-        if (!tap) return
-        const when = new Date(tap.time)
-        this.tapEdit = { id, value: `${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`, to: endClock(tapEnd(tap), tap.time) }
-        this.selTap = id
-        this.render()
-        const field = this.fieldOf("tap-time")
-        field?.focus({ preventScroll: true })
-        field?.select()
+      case "tap-edit":
+        this.startTapEdit(id)
         return
-      }
       case "tap-edit-cancel":
         this.tapEdit = null
         this.render()
@@ -822,7 +864,7 @@ export class App {
         return
       case "row-menu": {
         const box = a.getBoundingClientRect()
-        this.ui.menu = { id, x: box.right - 190, y: box.bottom }
+        this.ui.menu = { kind: "task", id, x: box.right - 190, y: box.bottom }
         this.render()
         this.ovl.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true })
         return
@@ -918,11 +960,19 @@ export class App {
       case "newround":
         void this.askNewRound()
         return
-      case "m-edit":
-        this.ui.editId = this.ui.menu?.id ?? id
+      case "m-edit": {
+        const mid = this.ui.menu?.id ?? id
         this.ui.menu = null
-        this.render()
+        this.openEdit(mid)
         return
+      }
+      case "m-sub": {
+        const mid = this.ui.menu?.id
+        this.ui.menu = null
+        if (this.pendingDialog.open) this.pendingDialog.close()
+        if (mid) this.addTask(mid)
+        return
+      }
       case "m-focus": {
         const mid = this.ui.menu?.id
         this.ui.menu = null
@@ -934,6 +984,47 @@ export class App {
         const mid = this.ui.menu?.id
         this.ui.menu = null
         if (mid) this.setState(mid, v as TaskState)
+        return
+      }
+      // Done on a one-off card: one tap at the press time, like the tick in Pending.
+      case "m-done": {
+        const mid = this.ui.menu?.id ?? ""
+        this.ui.menu = null
+        const t = this.store.task(mid)
+        const tap = this.store.tap(mid)
+        if (!t || !tap) { this.refresh("This task is no longer open."); return }
+        this.refresh(this.chainText(tap.id, `${signed(tap.value)} ${t.name}`), true)
+        return
+      }
+      case "m-tap-time": {
+        const mid = this.ui.menu?.id ?? ""
+        this.ui.menu = null
+        this.startTapEdit(mid)
+        return
+      }
+      case "m-tap-task": {
+        const tap = snapshot(this.store.doc).taps.find((x) => x.id === this.ui.menu?.id)
+        this.ui.menu = null
+        if (tap) this.openEdit(tap.taskId)
+        else this.render()
+        return
+      }
+      case "m-tap-del": {
+        const mid = this.ui.menu?.id ?? ""
+        this.ui.menu = null
+        this.selTap = null
+        if (this.store.deleteTap(mid)) this.refresh("Tap deleted. Saved log rows stay unchanged.", true)
+        else this.refresh("This tap does not count. Undo or Redo can restore it.")
+        return
+      }
+      // The plus of the One-off group in Tasks: a new one-off task with 0 points, and its Edit panel (Q-A 30.4).
+      case "addoneoff": {
+        const task = this.store.addOneOff("New one-off")
+        if (!task) return
+        this.ui.filter = "active"
+        this.ui.editId = task.id
+        this.ui.focusName = true
+        this.refresh()
         return
       }
       case "edit":
@@ -1192,12 +1283,30 @@ export class App {
       if (!document.querySelector(".ask-dialog[open]")) this.settings.show(this.data())
       return
     }
+    // Esc closes the card menu. In the phone sheet it closes the menu and keeps the sheet.
+    if (e.key === "Escape" && this.ui.menu && document.querySelector("dialog[open].pending-sheet")) {
+      e.preventDefault()
+      this.ui.menu = null
+      this.render()
+      return
+    }
     if (e.key === "Escape" && (this.ui.menu || this.ui.editId) && !document.querySelector("dialog[open]")) {
       const menuId = this.ui.menu?.id
       this.ui.menu = null
       this.ui.editId = null
       this.render()
-      if (menuId) this.view.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(menuId)}"] [data-act="row-menu"]`)?.focus({ preventScroll: true })
+      if (menuId) {
+        const q = CSS.escape(menuId)
+        document.querySelector<HTMLElement>(`.row[data-id="${q}"] [data-act="row-menu"], .pending-row[data-task-id="${q}"] .pending-drag, .day-event[data-tap-id="${q}"] .ev-grip`)?.focus({ preventScroll: true })
+      }
+      return
+    }
+    // The arrow keys move through the items of the open menu.
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && target.closest?.(".menu")) {
+      e.preventDefault()
+      const items = [...target.closest(".menu")!.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      const at = items.indexOf(document.activeElement as HTMLElement)
+      items[(at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus({ preventScroll: true })
       return
     }
     // Cmd+Z and Shift+Cmd+Z, but not while a text field has the focus.

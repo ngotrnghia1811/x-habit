@@ -1,7 +1,8 @@
 import { taskChoices, type TaskChoice } from "./day"
 import { addDays, counts, currentRound, dayStart } from "./derive"
+import { cleanGroups, EMPTY_ORDER, orderRows, sectionOf } from "./pending-order"
 import { dateKey, parseDateKey } from "./stats"
-import type { Snapshot, Task } from "./types"
+import type { PendingGroup, Snapshot, Task } from "./types"
 
 // The Pending panel (Q-A 21.4, Q-A 21.5, Q-A 22.3, Q-A 23.2).
 // Repeated tasks are the normal tasks of the Tasks tree. They always stay in Pending.
@@ -33,6 +34,33 @@ const hasTap = (s: Snapshot, id: string): boolean => s.taps.some((t) => t.taskId
 export function openOneOffs(s: Snapshot): Task[] {
   return s.tasks.filter((t) => t.oneOff === true && t.state === "active" && t.value !== null && !hasTap(s, t.id))
     .sort((a, b) => a.created - b.created || a.id.localeCompare(b.id))
+}
+
+// What the Pending panel shows, in the saved order (Q-A 30.5). One-off sits above Repeated by default.
+// Repeated rows sit in one section for each parent. The sections keep the tree order. The rows of a section follow the saved order.
+export interface RepeatedSection { key: string; title: string; rows: TaskChoice[] }
+export interface PendingView { groups: PendingGroup[]; oneOffs: Task[]; sections: RepeatedSection[] }
+export function pendingView(s: Snapshot): PendingView {
+  const order = s.pending ?? EMPTY_ORDER
+  const sections = new Map<string, RepeatedSection>()
+  for (const choice of repeatedChoices(s)) {
+    const key = sectionOf(choice.task)
+    const title = choice.path.split(" / ").slice(0, -1).join(" / ") || "Tasks"
+    const section = sections.get(key) ?? { key, title, rows: [] }
+    section.rows.push(choice)
+    sections.set(key, section)
+  }
+  return {
+    groups: cleanGroups(order.groups),
+    oneOffs: orderRows(openOneOffs(s), order.rows["oneoff"]),
+    sections: [...sections.values()].map((x) => ({ ...x, rows: orderRows(x.rows.map((r) => ({ ...r, id: r.task.id })), order.rows[x.key]) })),
+  }
+}
+
+// The task ids that one section shows now, top to bottom.
+export function shownIds(s: Snapshot, section: string): string[] {
+  const v = pendingView(s)
+  return section === "oneoff" ? v.oneOffs.map((t) => t.id) : (v.sections.find((x) => x.key === section)?.rows ?? []).map((r) => r.task.id)
 }
 
 // The taps of each task today.

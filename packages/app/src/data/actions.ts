@@ -7,10 +7,11 @@ import { fmt, signed } from "./format"
 import { dateKey } from "./stats"
 import { applySide, History, type Change, type Step } from "./history"
 import { COLORS } from "./palette"
-import { canDrop, dropCheck, minuteText, parseOneOff } from "./pending"
+import { canDrop, dropCheck, minuteText, parseOneOff, pendingView, shownIds } from "./pending"
+import { moveRow, sectionOf, swapGroups } from "./pending-order"
 import type { TreePlan } from "./task-text"
 import { advance, currentTimer, focusMinutes, MINUTE, newTimer, nextPhase, phaseKey, timeLeft } from "./focus"
-import type { FocusBlock, LogKind, MapName, Round, Settings, Tap, Task, TaskState, Timer } from "./types"
+import type { FocusBlock, LogKind, MapName, PendingGroup, Round, Settings, Tap, Task, TaskState, Timer } from "./types"
 
 export type PomodoroKey = keyof Pick<Settings, "focusMin" | "shortMin" | "longMin" | "longEvery" | "autoBreak" | "sound">
 const POMODORO_TEXT: Record<PomodoroKey, string> = { focusMin: "Focus length", shortMin: "Short break", longMin: "Long break", longEvery: "Long break after", autoBreak: "Start break by itself", sound: "Sound at the end" }
@@ -143,6 +144,30 @@ export class Store {
     }
     this.commit("add", `${task.name} (one-off, ${signed(parsed.value)})`, (w) => w.set("tasks", task.id, task))
     return task
+  }
+
+  // The Pending order (Q-A 30.5). It changes only the view, so it is no Undo step and writes no log row.
+  // The saved list is the whole list that the section shows after the move. Old ids drop out with it.
+  // WHY a section: a row moves only among its siblings, so the order never mixes One-off with Repeated.
+  reorderPending(id: string, targetId: string, place: "before" | "after"): boolean {
+    const s = snapshot(this.doc)
+    const task = this.task(id)
+    const target = this.task(targetId)
+    if (!task || !target) return false
+    const section = sectionOf(task)
+    if (section !== sectionOf(target)) return false
+    const next = moveRow(shownIds(s, section), id, targetId, place)
+    if (!next) return false
+    this.doc.transact(() => map<unknown>(this.doc, "pending").set(`rows:${section}`, next), LOCAL)
+    return true
+  }
+
+  // Drag a group header onto the other group: the two groups swap (Q-A 30.5). No Undo step, no log row.
+  swapPendingGroups(from: PendingGroup, to: PendingGroup): boolean {
+    const next = swapGroups(pendingView(snapshot(this.doc)).groups, from, to)
+    if (!next) return false
+    this.doc.transact(() => map<unknown>(this.doc, "pending").set("groups", next), LOCAL)
+    return true
   }
 
   // Plans are gone (Q-A 22.3, Q-A 23.3). Delete the stored records. This is no Undo step and writes no log row.
