@@ -29,6 +29,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 | P26 | Unit E: small colorful icon buttons, Daily tap edit, one-off edit, One-off group in Tasks | checked, committed as dfaf287, installed (Q-A 25.1, Q-A 26.2 to 26.5, Q-A 27.3) |
 | P22 | Unit C: chain and break values, aligned Text columns | checked, committed as 9cbbb7e, installed (Q-A 21.2, Q-A 21.3, Q-A 22.2, Q-A 26.6, Q-A 26.7, Q-A 29.5) |
 | P27 | Small value button | checked, committed as d37757c, installed (Q-A 27.2, Q-A 29.6) |
+| P28 | Daily tap end times and staircase | checked, committed as 1b61a8d, installed (Q-A 29.2, Q-A 29.3, Q-A 32.2) |
 
 - The plans of P17 and P20 are removed (Q-A 22.3).
 
@@ -113,6 +114,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 ### Undo and Redo
 
 - Undo and Redo work on taps, deleted taps, Hide, Archive, Delete, Restore, edits, moves and New round (Q-A 3.7).
+- A change of the end of a Daily tap is one Undo step (Q-A 29.2).
   - One Text Save is one Undo step and one log row (Q-A 17.8, Q-A 20.4).
   - A Daily drop, a tap move, a tap delete, a one-off add and a one-off edit are Undo steps with log rows (Q-A 23.2, Q-A 25.1, Q-A 26.4).
 - Each device has its own history of the last 100 steps. It clears when the app restarts.
@@ -184,6 +186,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - The app saves each tap and each change with the time to the second and the device (Q-A 2.1, Q-A 3.6).
 - Changes: Undo, Redo, delete of a tap, Hide, Archive, Delete, Restore, edits, Text saves, moves, New round, goal change, focus blocks.
 - A move of a tap adds a row of kind Move tap, for example "Moved +20 Read 09:15 → 10:30". The original tap row stays. The log filter has a Move tap entry (Q-A 7.2, Q-A 26.4).
+- A change of the end of a tap adds a row of kind Change end, for example "End +20 Read 12:50 → 13:00". The log filter has a Change end entry (Q-A 7.2, Q-A 29.2).
 - A focus block adds one row, for example "Focus 25 min, Write report". Undo and Redo do not change focus blocks (Q-A 15.3).
 - A Daily drop adds a tap row with its time, for example "+20 Read at 09:15" (Q-A 23.2, Q-A 25.1).
 - Chain bonuses and breaks come from the taps. They add no saved rows (Q-A 7.2).
@@ -221,12 +224,16 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - Fit day shows 00:00 to 24:00 with no inner scroll. It is off at first. Minus and plus set the hour height from 2 to 10 rem, default 6 rem (Q-A 25.2).
   - Each device keeps Fit day and the hour height in localStorage.
   - A tap shows on one line, on the timeline and in the list, for example "Night reading - 01:45 - Mac +20". A tooltip shows the full text (Q-A 20.7).
-  - Dots mark exact tap times. Nearby nodes stack so that every tap stays readable.
+  - Dots mark exact tap times. A tap is a block from its start to its end. The default end is 20 minutes after the start (Q-A 29.2).
+  - Overlapping blocks sit side by side, one column to the right each, like a staircase (Q-A 27.1, Q-A 29.3).
+    - A block is at least one line high. A tall block also shows "12:30 → 13:00". Blocks that only touch do not overlap.
+    - A block that overlaps nothing uses the full width. A free column is used again. At most 6 blocks sit side by side. A seventh steps down below the first free column (Q-A 32.2).
   - Only Today has the Now entry. Other days are read-only.
 - A drop from Pending on an hour of today logs one normal tap at the drop time (Q-A 23.2).
   - The drop snaps to 15 minutes. A mouse drags the grip. A finger holds the row for 400 ms, then drags.
   - Moving more than 8 px before the hold ends scrolls instead.
-  - A drag start puts Now near the bottom, so earlier hours are in view. The timeline scrolls near its edges.
+  - A drag keeps Daily where you scrolled it. It does not jump to Now. A normal tab switch still shows Now near the top third (Q-A 29.1, Q-A 32.2).
+  - The timeline scrolls near its edges.
   - Show a drop highlight and the time label. A drop outside changes nothing. Escape cancels on the Mac.
   - Refuse a drop after Now, on another date, or before the round start. Show "Not logged: After now (HH:MM)", "Today only" or "Before this round started" (Q-A 25.1).
   - The tap counts like any tap. Undo and Redo work on it.
@@ -237,8 +244,14 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - The trash deletes the tap. Undo brings it back.
   - Refuse a move after Now, to another date, before the round start, or to the same time. Show a red label and "Not moved: <reason>".
   - A move is one Undo step. It adds a log row, for example "Moved +20 Read 09:15 → 10:30". The original row stays.
-  - On the phone, tap a node to see the tools over its end. Hold it for 400 ms to move it.
+  - On the phone, tap a block to open it to full width over its neighbours, with the pencil and the trash. The phone has no move grip. Hold the block for 400 ms to move it (Q-A 32.2).
   - Taps of other days are read-only.
+- Set the end of a tap of today (Q-A 29.2):
+  - On the Mac, drag the bottom edge of a block. It snaps to 15 minutes. Escape cancels. The label reads, for example, "Read 12:30 → 13:15".
+  - The pencil has a "to" field beside the start. It keeps the exact minute that you type. 24:00 is allowed.
+  - The end must be after the start and not after 24:00. An end after Now is allowed. Refuse a bad end with a red label and "Not changed: <reason>".
+  - A move keeps the length of the tap. If only the start changes in the pencil, the end moves with it in one Undo step. If both change, that is two Undo steps (Q-A 32.2).
+  - An end change is one Undo step. It adds a log row, for example "End +20 Read 13:00 → 13:30". The original row stays.
 - At Now, autocomplete selects an existing tappable task. Show its parent path and signed value (Q-A 9.2).
   - Do not create a task or guess a value. A task without a match links to Tasks.
 - Submit one normal tap at submission time with the configured value of the selected task (Q-A 9.1).
@@ -313,6 +326,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - Top-level maps of the document:
   - `tasks`: id to task. A task has id, parentId, order, name, value (number or null), icon, color, tags, goal (number or null), state (active, hidden, archived, deleted), created time.
   - `taps`: id to tap. A tap has id, taskId, value, time, deviceId, and a mark (none, undone, deleted).
+    - A tap can have an optional `end` in milliseconds. It is saved only when the user sets an end. The 20-minute default is worked out, not saved (Q-A 29.2, Q-A 32.2).
   - `rounds`: id to round. A round has id, number, start time, goal.
   - `tags`: name to color.
   - `log`: id to log entry. An entry has id, time, deviceId, kind and a short text.
@@ -445,11 +459,13 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - Check Fit day, the hour height, the folded sidebar, the Pending square and one-line nodes (Q-A 25.2).
   - Check Text editing, errors, Save summary, archive, Undo and Redo (Q-A 20.5).
   - Check that no text-label button is left, the icon sizes, Daily tap move, typed time, delete, the refusals, one-off edit and the One-off group (Q-A 26.2 to 26.5).
+  - Check blocks with an end, the staircase, the bottom-edge drag, the "to" field, the refusals, and a Pending drag that keeps the Daily scroll (Q-A 29.1 to 29.3).
 - `pnpm check:sync`: builds the app and starts the real hub on the test ports 17067 and 17068 with a temp data folder.
   - The phone is a Chromium with the Pixel 7 profile. The Mac is a WebKit of 1280 x 800. Both load the app from the hub.
   - Steps: both show Synced. A task, taps, a dropped tap and a one-off task on one device show on the other. The second device makes no second round.
   - Check a phone long-press drop, cleared plans on both devices, and a Mac Text Save on the other device (Q-A 23.2, Q-A 23.3).
   - Check that a tap moved on the Mac and a one-off edited on the Mac show on the phone, and that Undo puts the tap back (Q-A 26.4, Q-A 26.5).
+  - Check that an end set on one device shows on the other (Q-A 29.2).
   - It stops the hub. Both show Offline and keep their taps. It starts the hub again, and both show the same total.
   - It restarts the hub, and a new device gets the total from `rooms/x-habit.ybin`.
   - It checks the refusal of a wrong room and of a foreign page, the setup page, the certificate or the `pnpm cert` hint, the manifest icons, and the service worker in Chromium.
@@ -467,6 +483,7 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - Check a drag from the floating panel and the fixed Settings size.
   - Check Text Cmd+S, summary, errors, sync notice, archive and one Undo step per Save (Q-A 20.5).
   - Check icon buttons, Daily hover tools with a real drag move, one-off edit and the One-off group (Q-A 26.2 to 26.5).
+  - Check blocks, the staircase, the bottom-edge drag, a refused end and a Pending drag that keeps the scroll in Electron (Q-A 29.1 to 29.3).
   - It checks Synced, a second Chromium client, and an offline restart with the saved total.
   - It fails on page errors or unexpected console errors. Failed sockets after the hub stops are expected.
   - It watches focus with `lsappinfo`. The Electron window stays inactive and Chromium runs headless.
@@ -498,8 +515,8 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
     - `main-tab.ts`: the phone and Mac layouts of Main (Q-A 12.2).
     - `settings-window.ts`: the Settings sections, search, focus and keys (Q-A 5.5).
     - `focus-strip.ts`: the focus strip, its 1-second update and the end beep (Q-A 15.1).
-    - `day-tab.ts`: the Daily tab, Fit day and date controls (Q-A 17.5, Q-A 25.2).
-    - `pending-panel.ts`: pending groups, quick-add, Float and Dock. `tap-drag.ts`: mouse and long-press drops that log a tap (Q-A 23.2).
+    - `day-tab.ts`: the Daily tab, Fit day and date controls (Q-A 17.5, Q-A 25.2). `data/day.ts` has the end of a tap, the block columns and the staircase (Q-A 29.2, Q-A 29.3).
+    - `pending-panel.ts`: pending groups, quick-add, Float and Dock. `tap-drag.ts`: mouse and long-press drops that log a tap (Q-A 23.2). It also drags the bottom edge of a block to set its end (Q-A 29.2).
     - `panels.ts`: panel edges, floating movement, the Pending square and keyboard controls (Q-A 17.6, Q-A 25.2).
     - `text-editor.ts`: Text editing, the color layer, errors and Save summary (Q-A 17.8, Q-A 25.2).
     - `icons.ts`: the icons and the `ibtn` helper for small icon buttons with a tip and an aria-label (Q-A 26.3).

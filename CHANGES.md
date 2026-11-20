@@ -2,6 +2,18 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-19 Unit P28 Daily tap end times and staircase (1b61a8d)
+
+- Show a tap as a block from its start to its end. The default end is 20 minutes after the start and is not saved (Q-A 29.2).
+- Put overlapping blocks side by side as a staircase, at most 6 columns (Q-A 27.1, Q-A 29.3).
+- Set an end by a bottom-edge drag on the Mac or by the "to" field of the pencil. An end change is one Undo step and adds a "Change end" log row (Q-A 7.2).
+- Keep the Daily scroll during a Pending drag (Q-A 29.1).
+- Keep all builder details (Q-A 32.2). Update README.md (Q-A 32.3).
+- Main verification: unit_check P28.1 passed five scripted checks. The builder reported 249 app tests.
+  - Inspect the Mac and Electron staircase in light and the phone at 360 px and 150% in dark.
+- Install with `--restart` (Q-A 14.3).
+- Not verified: the real phone, a real finger tap on a narrow block, a daylight-saving day.
+
 ## 2026-11-18 Unit P27 Small value button (d37757c)
 
 - Give the value button the icon button height: Mac 24, 20 and 28 px, phone 28 px. Its width follows the number (Q-A 27.2).
