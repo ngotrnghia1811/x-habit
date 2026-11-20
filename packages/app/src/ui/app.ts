@@ -24,7 +24,7 @@ import { cardMenu, fitMenu, wireCardMenu, type CardRef } from "./row-menu"
 import type { SyncView } from "../sync/room-link"
 import { SettingsWindow, syncRow } from "./settings-window"
 import { tasksTab } from "./tasks-tab"
-import { TextEditor } from "./text-editor"
+import { TaskTable } from "./task-table"
 import { statsTab } from "./stats-tab"
 import { calendarTab } from "./calendar-tab"
 import { dayTab } from "./day-tab"
@@ -76,7 +76,7 @@ export class App {
   private readonly pendingDialog = document.createElement("dialog")
   private pendingOpen = loadPendingOpen()
   private readonly panels: Panels
-  private readonly text: TextEditor
+  private readonly table: TaskTable
   // While a finger drags, the sheet keeps its old rows so the touched row stays in the page.
   private dragging = false
   private readonly tapDrag: { takeSuppress: () => boolean }
@@ -123,7 +123,7 @@ export class App {
     root.append(this.pendingDialog)
     this.pendingDialog.addEventListener("cancel", (e) => { e.preventDefault(); this.closePending() })
     this.panels = new Panels(root, this.tabs, () => matchMedia(DESKTOP_LAYOUT).matches)
-    this.text = new TextEditor(store, (message) => this.refresh(message, true))
+    this.table = new TaskTable(store, () => this.refresh())
     // A drag shows Daily, so the hours are on screen. A drag that ends without a tap puts the screen back.
     let before: { tab: TabName; day: number; sheet: boolean } | null = null
     this.tapDrag = wireTapDrag(root, {
@@ -287,10 +287,10 @@ export class App {
       pct = m.pct
     } else if (this.ui.tab === "tasks") {
       const desktopLayout = matchMedia(DESKTOP_LAYOUT).matches
-      if (desktopLayout && this.ui.tasksView === "text") {
-        // The editor element stays in place, so a redraw keeps the caret and the unsaved text.
-        this.text.sync(v)
-        if (this.view.firstElementChild !== this.text.root || this.view.childElementCount !== 1) this.view.replaceChildren(this.text.root)
+      if (desktopLayout && this.ui.tasksView === "table") {
+        // The table element stays in place, so a redraw keeps the focus and the cell that you type in (Q-A 30.6).
+        this.table.sync(v)
+        if (this.view.firstElementChild !== this.table.root || this.view.childElementCount !== 1) this.view.replaceChildren(this.table.root)
       } else this.view.innerHTML = tasksTab(v, desktopLayout)
     }
     else if (this.ui.tab === "stats") this.view.innerHTML = statsTab(v, logEntries(this.store.doc), Date.now())
@@ -782,9 +782,9 @@ export class App {
     const edit = this.ui.editId ? this.store.task(this.ui.editId) : undefined
     switch (act) {
       case "tasks-view":
-        this.ui.tasksView = v === "text" ? "text" : "list"
+        this.ui.tasksView = v === "table" ? "table" : "list"
         this.render()
-        if (this.ui.tasksView === "text") this.text.focus()
+        if (this.ui.tasksView === "table") this.table.focus()
         return
       case "side-toggle":
         this.panels.setCollapsed(!this.panels.collapsed)
@@ -1278,12 +1278,6 @@ export class App {
 
   private onKey(e: KeyboardEvent): void {
     const target = e.target as Element
-    // Cmd+S saves the Text view, also while its textarea has the focus (Q-A 17.8).
-    if (e.metaKey && !e.altKey && !e.shiftKey && !e.ctrlKey && e.key.toLowerCase() === "s" && this.ui.tab === "tasks" && this.ui.tasksView === "text" && matchMedia(DESKTOP_LAYOUT).matches && !document.querySelector("dialog[open]")) {
-      e.preventDefault()
-      this.text.requestSave()
-      return
-    }
     const editing = Boolean(target.closest?.("input,select,textarea,[contenteditable]"))
     if (e.metaKey && !e.altKey && !e.shiftKey && !e.ctrlKey && /^[1-5]$/.test(e.key) && !editing && !document.querySelector('dialog[open],.sheet') && matchMedia(DESKTOP_LAYOUT).matches) {
       e.preventDefault()
@@ -1335,7 +1329,9 @@ export class App {
     // Cmd+Z and Shift+Cmd+Z, but not while a text field has the focus.
     if (!e.metaKey || e.key.toLowerCase() !== "z") return
     const t = e.target as Element
-    if (t.matches?.("input,select,textarea,[contenteditable]") || document.querySelector("dialog[open]")) return
+    // A cell of the Tasks table with no typed text lets Cmd+Z undo the last save (Q-A 30.6).
+    const plainCell = this.table.inTable(t) && !this.table.dirty(t)
+    if ((t.matches?.("input,select,textarea,[contenteditable]") && !plainCell) || document.querySelector("dialog[open]")) return
     e.preventDefault()
     if (e.shiftKey) this.redo()
     else this.undo()

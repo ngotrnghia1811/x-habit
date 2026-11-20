@@ -5,7 +5,7 @@ import { addDays, dayStart, derive } from "./derive"
 import { logEntries, map, newDoc, snapshot } from "./doc"
 import { taskChoices, timelineItems } from "./day"
 import { canDrop, doneToday, dropCheck, leftCount, minuteText, openOneOffs, parseOneOff, repeatedChoices, snapMinute } from "./pending"
-import { printTree } from "./task-text"
+import { tableRows } from "./task-table"
 import { dailyStreak } from "./derive"
 import { dateKey } from "./stats"
 import type { Task } from "./types"
@@ -87,7 +87,7 @@ describe("Pending: one-off tasks", () => {
     expect(taskChoices(s.tasks, "").some((c) => c.task.id === one.id)).toBe(false)
     expect(repeatedChoices(s).some((c) => c.task.id === one.id)).toBe(false)
     expect(derive(s, clock.t).kids.get(null)?.some((t) => t.id === one.id)).toBe(false)
-    expect(printTree(s.tasks).ids).not.toContain(one.id)
+    expect(tableRows(s.tasks).map((r) => r.task.id)).not.toContain(one.id)
     expect(store.addOneOff("   ")).toBeNull()
     expect(store.addOneOff("Read")?.value).toBe(0)
   })

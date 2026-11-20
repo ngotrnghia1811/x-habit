@@ -15,6 +15,9 @@ const FILTERS: [TaskState, string][] = [
   ["deleted", "Deleted"],
 ]
 
+// The List/Table switch of the Mac. The Table (ui/task-table.ts) draws the same one.
+export const viewSwitch = (now: "list" | "table"): string => `<span class="ibg" role="group" aria-label="Tasks view" data-testid="tasks-view">${ibtn("tasks-view", "list", "List", { v: "list", pressed: now === "list", testid: "tasks-view-list", tone: "ac" })}${ibtn("tasks-view", "table", "Table", { v: "table", pressed: now === "table", testid: "tasks-view-table", tone: "ac" })}</span>`
+
 function pathOf(v: ViewData, t: Task): string {
   const names: string[] = []
   let at = t.parentId ? v.d.byId.get(t.parentId) : undefined
@@ -48,8 +51,8 @@ function oneOffGroup(v: ViewData): string {
   return `<div class="trow g oneoff-head" data-testid="oneoff-group" data-depth="0" style="--d:0;--c:var(--ac)"><span class="ico">${ic("spark", 17)}</span><span class="nm"><b>One-off tasks (${open.length})</b><small>Open ones. They are in Pending too.</small></span>${ibtn("addoneoff", "plus", "Add a one-off task", { tone: "ok", testid: "oneoff-add" })}</div>${rows}`
 }
 
-// canText: the Mac layout shows the List/Text switch (Q-A 17.8). The phone has the List only.
-export function tasksTab(v: ViewData, canText = false): string {
+// canTable: the Mac layout shows the List/Table switch (Q-A 30.6). The phone has the List only.
+export function tasksTab(v: ViewData, canTable = false): string {
   const { ui, s, d } = v
   const count = (st: TaskState): number => s.tasks.filter((t) => t.state === st && !t.oneOff).length
   const seg = FILTERS.map(
@@ -70,7 +73,7 @@ export function tasksTab(v: ViewData, canText = false): string {
   } else {
     for (const t of s.tasks) if (t.state === ui.filter && !t.oneOff && matchesTag(d, t, ui.tag)) rows += trow(v, t, 0, true)
   }
-  const view = canText ? `<span class="ibg" role="group" aria-label="Tasks view" data-testid="tasks-view">${ibtn("tasks-view", "list", "List", { v: "list", pressed: true, testid: "tasks-view-list", tone: "ac" })}${ibtn("tasks-view", "para", "Text", { v: "text", pressed: false, testid: "tasks-view-text", tone: "ac" })}</span>` : ""
+  const view = canTable ? viewSwitch("list") : ""
   return `<div class="th"><h2>Tasks</h2>${view}${ibtn("addtask", "plus", "New task", { tone: "ok" })}</div>
 <div class="seg full" role="group" aria-label="Show tasks" data-testid="filter">${seg}</div>${tagChips(s.tags, ui.tag)}
 <div class="list" data-testid="task-list">${rows || '<p class="empty">Nothing here.</p>'}</div>

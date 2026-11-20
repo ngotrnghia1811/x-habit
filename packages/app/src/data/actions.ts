@@ -9,7 +9,6 @@ import { applySide, History, type Change, type Step } from "./history"
 import { COLORS } from "./palette"
 import { canDrop, dropCheck, minuteText, parseOneOff, pendingView, shownIds } from "./pending"
 import { moveRow, sectionOf, swapGroups } from "./pending-order"
-import type { TreePlan } from "./task-text"
 import { advance, currentTimer, focusMinutes, MINUTE, newTimer, nextPhase, phaseKey, timeLeft } from "./focus"
 import type { FocusBlock, LogKind, MapName, PendingGroup, Round, Settings, Tap, Task, TaskState, Timer } from "./types"
 
@@ -273,11 +272,15 @@ export class Store {
   }
 
   // A new task at the end of its group. An item inside a group takes the color of the group.
-  addTask(parentId: string | null): Task {
+  // afterId (the plus of a table row): the new task sits right below that task, in the same group (Q-A 30.6).
+  addTask(parentId: string | null, afterId?: string): Task {
     const s = snapshot(this.doc)
+    const after = afterId ? this.task(afterId) : undefined
+    if (after) parentId = after.parentId
     const parent = parentId ? this.task(parentId) : undefined
-    const siblings = s.tasks.filter((t) => t.parentId === parentId)
-    const order = siblings.reduce((m, t) => Math.max(m, t.order + 1), 0)
+    const siblings = s.tasks.filter((t) => t.parentId === parentId).sort((a, b) => a.order - b.order || a.created - b.created)
+    const next = after ? siblings[siblings.findIndex((t) => t.id === after.id) + 1] : undefined
+    const order = after ? (next ? (after.order + next.order) / 2 : after.order + 1) : siblings.reduce((m, t) => Math.max(m, t.order + 1), 0)
     const top = s.tasks.filter((t) => t.parentId === null).length
     const task: Task = {
       id: randomId(),
@@ -320,13 +323,16 @@ export class Store {
     return true
   }
 
-  // The Save of the Text view (Q-A 17.8): every added, changed, moved and archived task is one Undo step
-  // and one log row. Points stay, because an archived task keeps its taps (Q-A 2.4).
-  applyTree(plan: TreePlan): boolean {
-    if (plan.empty) return false
-    this.commit("edit", `Text edit: ${plan.label || "tags"}`, (w) => {
-      for (const [tag, color] of Object.entries(plan.tagColors)) w.set("tags", tag, color)
-      for (const task of plan.writes) w.set("tasks", task.id, task)
+  // The Tags cell of the Tasks table (Q-A 30.6): the whole list in one Undo step and one log row.
+  // A new tag gets the next tag color, like addTag.
+  setTags(taskId: string, tags: readonly string[]): boolean {
+    const task = this.task(taskId)
+    if (!task || JSON.stringify(task.tags) === JSON.stringify(tags)) return false
+    const store = map<string>(this.doc, "tags")
+    const known = Object.fromEntries(store.entries())
+    this.commit("edit", `${task.name}: tags`, (w) => {
+      for (const tag of tags) if (!(tag in known)) { known[tag] = nextTagColor(known, COLORS); w.set("tags", tag, known[tag]!) }
+      w.set("tasks", taskId, { ...task, tags: [...tags] })
     })
     return true
   }

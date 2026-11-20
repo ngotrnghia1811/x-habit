@@ -95,7 +95,8 @@ export function cardOf(from: Element | null): CardRef | null {
   if (block) return block.classList.contains("editable") && !block.classList.contains("chain-break") && !block.classList.contains("editing") ? { kind: "tap", id: block.dataset["tapId"] ?? "" } : null
   const pending = from.closest<HTMLElement>(".pending-row[data-task-id]")
   if (pending) return pending.classList.contains("editing") ? null : { kind: pending.dataset["oneOff"] === "true" ? "oneoff" : "task", id: pending.dataset["taskId"] ?? "" }
-  const trow = from.closest<HTMLElement>(".trow[data-id]")
+  // A row of the Tasks table is a card too (Q-A 30.6). Its cells keep the native menu.
+  const trow = from.closest<HTMLElement>(".trow[data-id], .tt-row[data-id]")
   if (trow) return trow.classList.contains("oneoff-head") ? null : { kind: trow.classList.contains("oneoff") ? "oneoff" : "task", id: trow.dataset["id"] ?? "" }
   const row = from.closest<HTMLElement>(".row[data-id]")
   return row ? { kind: "task", id: row.dataset["id"] ?? "" } : null
@@ -113,7 +114,8 @@ export function wireCardMenu(root: HTMLElement, open: (card: CardRef, x: number,
   document.addEventListener("pointerdown", (e) => { suppress = false; lastPointer = e.pointerType }, true)
   root.addEventListener("contextmenu", (e) => {
     const target = e.target as Element
-    if (target.closest(NATIVE)) return
+    // A cell of the Tasks table is an input, but a right-click on it opens the card menu of its row (Q-A 30.6).
+    if (target.closest(NATIVE) && !target.closest(".tt-row")) return
     const card = cardOf(target)
     if (!card) return
     e.preventDefault()
