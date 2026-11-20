@@ -1,4 +1,4 @@
-import { taskChoices, type TaskChoice } from "./day"
+import { EDIT_DAYS_TEXT, editableDay, taskChoices, type TaskChoice } from "./day"
 import { addDays, counts, currentRound, dayStart } from "./derive"
 import { cleanGroups, EMPTY_ORDER, orderRows, sectionOf } from "./pending-order"
 import { dateKey, parseDateKey } from "./stats"
@@ -84,10 +84,10 @@ export function canDrop(s: Snapshot, taskId: string): boolean {
 
 export type DropCheck = { ok: true; time: number } | { ok: false; reason: string }
 
-// A drop on a Daily hour logs a tap at that time (Q-A 23.2). Today only, never after Now.
+// A drop on a Daily hour logs a tap at that time (Q-A 23.2). Yesterday and today, never after Now (Q-A 30.7).
 // WHY not before the round: such a tap would silently count in an old round.
 export function dropCheck(s: Snapshot, date: string, minute: number, now: number): DropCheck {
-  if (date !== dateKey(now)) return { ok: false, reason: "Today only" }
+  if (!editableDay(parseDateKey(date), now)) return { ok: false, reason: EDIT_DAYS_TEXT }
   const day = new Date(parseDateKey(date))
   day.setHours(0, minute, 0, 0)
   const time = day.getTime()

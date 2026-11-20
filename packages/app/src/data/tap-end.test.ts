@@ -80,11 +80,12 @@ describe("the end of a tap", () => {
 })
 
 describe("set the end in the store", () => {
-  it("stores the end only when it is set, keeps the value and adds one log row and one Undo step", () => {
+  it("saves the end of a new tap, keeps the value and adds one log row and one Undo step", () => {
     const { store, task, clock } = setup()
     clock.t = at(12, 30)
     const tap = store.tap(task.id)!
-    expect(tapOf(store, tap.id).end).toBeUndefined()
+    // A new tap saves its end at tap time with the default length (Q-A 32.4).
+    expect(tapOf(store, tap.id).end).toBe(at(12, 50))
     const rows = logEntries(store.doc).length
     const result = store.setTapEnd(tap.id, at(13, 0))
     expect(typeof result).toBe("object")
@@ -128,8 +129,9 @@ describe("set the end in the store", () => {
     const undone = store.tap(task.id)!
     store.undo()
     expect(store.setTapEnd(undone.id, at(13, 30))).toBe("Not a counted tap")
-    clock.t = addDays(at(12, 30), 1)
-    expect(store.setTapEnd(tap.id, at(13, 0))).toBe("Today only")
+    // Yesterday is still inside the window. Two days back is not (Q-A 30.7).
+    clock.t = addDays(at(12, 30), 2)
+    expect(store.setTapEnd(tap.id, at(13, 0))).toBe("Yesterday and today only")
   })
   it("Undo takes the end back, Redo sets it again, and each appends a row", () => {
     const { store, task, clock } = setup()
@@ -137,7 +139,7 @@ describe("set the end in the store", () => {
     const tap = store.tap(task.id)!
     store.setTapEnd(tap.id, at(13, 0))
     store.undo()
-    expect(tapOf(store, tap.id).end).toBeUndefined()
+    expect(tapOf(store, tap.id).end).toBe(at(12, 50))
     expect(tapEnd(tapOf(store, tap.id))).toBe(at(12, 50))
     store.redo()
     expect(tapOf(store, tap.id).end).toBe(at(13, 0))
@@ -146,7 +148,7 @@ describe("set the end in the store", () => {
     expect(kinds.filter((k) => k === "undo")).toHaveLength(1)
     expect(kinds.filter((k) => k === "redo")).toHaveLength(1)
   })
-  it("a move keeps the length of a stored end, and a default end follows the start", () => {
+  it("a move keeps the length of a stored end, and an old tap with no end follows the start", () => {
     const { store, task, clock, date } = setup()
     clock.t = at(12, 30)
     const a = store.tap(task.id)!
@@ -157,8 +159,14 @@ describe("set the end in the store", () => {
     clock.t = at(12, 35)
     const b = store.tap(task.id)!
     store.moveTap(b.id, date, 10 * 60)
-    expect(tapOf(store, b.id).end).toBeUndefined()
+    expect(tapOf(store, b.id).end).toBe(at(10, 20))
     expect(tapEnd(tapOf(store, b.id))).toBe(at(10, 20))
+    // An old tap has no stored end. It keeps no end and shows 20 minutes after its start (Q-A 32.4).
+    const old = rawTap("old", at(8, 0))
+    map<Tap>(store.doc, "taps").set(old.id, old)
+    store.moveTap(old.id, date, 9 * 60)
+    expect(tapOf(store, old.id).end).toBeUndefined()
+    expect(tapEnd(tapOf(store, old.id))).toBe(at(9, 20))
   })
   it("a move late in the day caps a stored end at 24:00", () => {
     const { store, task, clock, date } = setup(23, 50)

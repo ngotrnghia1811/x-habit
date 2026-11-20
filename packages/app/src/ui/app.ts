@@ -4,7 +4,7 @@ import { derive, type Derived } from "../data/derive"
 import { logEntries, snapshot } from "../data/doc"
 import { addDays, dayStart } from "../data/derive"
 import { moveMonth, type ChartRange } from "../data/stats"
-import { clampHour, endCheck, endClock, endFromText, entryTask, fitHourRem, hourRemFor, loadDayView, RULER_PAD_REM, saveDayView, tapEnd, taskChoices, timelinePosition, type DayEntry } from "../data/day"
+import { clampHour, editableDay, EDIT_DAYS_TEXT, endCheck, endClock, endFromText, entryTask, fitHourRem, HEAD_REM, hourRemFor, loadDayView, RULER_PAD_REM, saveDayView, tapEnd, TAP_LEN_RANGE, taskChoices, type DayEntry } from "../data/day"
 import { fmt, signed } from "../data/format"
 import { saveClosedGroups, loadClosedGroups, loadPendingFolds, loadPendingOpen, savePendingFolds, savePendingOpen } from "../data/prefs"
 import { dropCheck, leftCount } from "../data/pending"
@@ -147,7 +147,7 @@ export class App {
       checkEnd: (tapId, end) => {
         const tap = snapshot(this.store.doc).taps.find((x) => x.id === tapId)
         if (!tap || tap.mark !== "none") return "Not a counted tap"
-        if (dateKey(tap.time) !== dateKey(Date.now())) return "Today only"
+        if (!editableDay(tap.time, Date.now())) return EDIT_DAYS_TEXT
         const check = endCheck(tap, tap.time, end)
         return check.ok ? null : check.reason
       },
@@ -346,7 +346,7 @@ export class App {
       // A drag from Pending keeps the place where the user left Daily. It does not jump to Now (Q-A 29.1).
       const saved = this.daySaved
       const kept = this.dragging && saved && saved.day === timeline.dataset["day"] ? saved.top : undefined
-      timeline.scrollTop = oldDay === timeline.dataset["day"] && dayScroll !== undefined ? dayScroll : kept ?? (now ? parseFloat(now.style.top) * rem - timeline.clientHeight * 0.35 : 0)
+      timeline.scrollTop = oldDay === timeline.dataset["day"] && dayScroll !== undefined ? dayScroll : kept ?? this.startScroll(timeline, now, rem)
     }
     if (editingDay && this.dayEntry) {
       const next = this.view.querySelector<HTMLInputElement>("#day-query")
@@ -524,10 +524,12 @@ export class App {
     const top = box.getBoundingClientRect().top - this.view.getBoundingClientRect().top + this.view.scrollTop
     const free = this.view.clientHeight - top - below(this.view, "paddingBottom") - below(box, "marginBottom") - below(box.parentElement, "paddingBottom")
     // Fit day never needs an inner scroll: if the view is too short, the page scrolls instead.
-    const least = this.dayView.fit ? (24 + RULER_PAD_REM) * rem + 2 : 14 * rem
+    // Today has a day header above its ruler when yesterday shows too (Q-A 30.7). Fit day fits today only.
+    const head = box.querySelector(".day-sec-head") ? HEAD_REM * rem : 0
+    const least = this.dayView.fit ? (24 + RULER_PAD_REM) * rem + 2 + head : 14 * rem
     box.style.height = `${Math.ceil(Math.max(least, free))}px`
     if (!this.dayView.fit) return false
-    const next = fitHourRem(box.clientHeight, rem)
+    const next = fitHourRem(box.clientHeight - head, rem)
     if (next <= 0 || Math.abs(next - this.fitRem) < 0.005) return false
     this.fitRem = next
     this.render()
@@ -538,7 +540,20 @@ export class App {
     const timeline = this.view.querySelector<HTMLElement>(".day-scroll")
     if (!timeline || dayStart(this.ui.calendarDay) !== dayStart(Date.now())) return
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
-    timeline.scrollTop = timelinePosition(this.ui.calendarDay, Date.now(), hourRemFor(this.dayView, this.fitRem)) * rem - timeline.clientHeight * 0.35
+    timeline.scrollTop = this.startScroll(timeline, timeline.querySelector<HTMLElement>(".day-now"), rem)
+  }
+
+  // The distance of an element from the top of the scrolled content of the timeline, in px.
+  private offsetIn(timeline: HTMLElement, el: HTMLElement): number {
+    return el.getBoundingClientRect().top - timeline.getBoundingClientRect().top + timeline.scrollTop
+  }
+
+  // Where the timeline starts (Q-A 30.7). Fit day starts at today, so yesterday is one scroll up. Otherwise Now sits 35% from the top.
+  // The rects count the day header and yesterday above today, so this holds with one day or two.
+  private startScroll(timeline: HTMLElement, now: HTMLElement | null, rem: number): number {
+    const today = timeline.querySelector<HTMLElement>(".day-sec-head.today")
+    if (this.dayView.fit) return today ? this.offsetIn(timeline, today.parentElement!) : 0
+    return now ? this.offsetIn(timeline, now) - timeline.clientHeight * 0.35 : today ? this.offsetIn(timeline, today.parentElement!) : 0
   }
 
   private onDayInput(e: Event): void {
@@ -679,7 +694,7 @@ export class App {
     }
     let result: Tap = tap
     if (startChanged) {
-      const moved = this.store.moveTap(edit.id, dateKey(Date.now()), minute)
+      const moved = this.store.moveTap(edit.id, dateKey(tap.time), minute)
       if (typeof moved === "string") { this.refresh(`Not moved: ${moved}.`); return }
       result = moved
     }
@@ -1083,6 +1098,14 @@ export class App {
         if (!range) return
         const [min, max] = range
         this.store.setPomodoro(key, Math.min(max, Math.max(min, snapshot(this.store.doc).settings[key] + Number(by))))
+        this.refresh()
+        return
+      }
+      // The stepper of Settings, Daily: the default length of a new tap (Q-A 30.3, Q-A 32.4). A change counts for new taps only.
+      case "tap-len-step": {
+        const [min, max, step] = TAP_LEN_RANGE
+        const now = snapshot(this.store.doc).settings.tapMin
+        this.store.setTapMin(Math.min(max, Math.max(min, now + Number(v) * step)))
         this.refresh()
         return
       }

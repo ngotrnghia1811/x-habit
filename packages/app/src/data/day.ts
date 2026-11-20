@@ -73,8 +73,16 @@ export function dayHours(day: number): number[] {
 
 // A tap has an end (Q-A 29.2). It is stored only when the user sets it. Without it the end is the start plus 20 minutes.
 // WHY computed: old taps and old app versions need no migration. The end never passes 24:00 of the tap's local day.
+// WHY a constant: a tap made before P31 has no saved end. It keeps this length for good (Q-A 32.4).
 export const DEFAULT_TAP_MIN = 20
+// The Settings field "Default tap length": min, max and step in minutes (Q-A 30.3). A new tap saves its end with it.
+export const TAP_LEN_RANGE = [5, 240, 5] as const
 export const dayEndOf = (time: number): number => addDays(dayStart(time), 1)
+// Drops, moves, end edits and deletes work on yesterday and today (Q-A 30.7). Any other day is read-only.
+export const EDIT_DAYS_TEXT = "Yesterday and today only"
+export const editableDay = (time: number, now: number): boolean => dayStart(time) === dayStart(now) || dayStart(time) === addDays(dayStart(now), -1)
+// The height of a day header in the Daily scroll, in rem. Fit day makes room for it (Q-A 30.7).
+export const HEAD_REM = 1.75
 export function tapEnd(tap: Tap): number {
   const end = typeof tap.end === "number" && Number.isFinite(tap.end) && tap.end > tap.time ? tap.end : tap.time + DEFAULT_TAP_MIN * 60_000
   return Math.min(end, dayEndOf(tap.time))

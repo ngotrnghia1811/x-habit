@@ -1,7 +1,7 @@
 import type * as Y from "yjs"
 import { scoreTaps, specOf } from "./chain"
 import { canMoveInto, currentRound, nextTagColor, placeTask, roundTaps, sumTaps, type DropPlace } from "./derive"
-import { dayEndOf, endCheck, endClock, tapEnd } from "./day"
+import { dayEndOf, EDIT_DAYS_TEXT, editableDay, endCheck, endClock, TAP_LEN_RANGE, tapEnd } from "./day"
 import { map, randomId, readSettings, snapshot } from "./doc"
 import { fmt, signed } from "./format"
 import { dateKey } from "./stats"
@@ -100,11 +100,13 @@ export class Store {
       device: this.device.name,
       mark: "none",
     }
+    // WHY a saved end: a later change of the default length must not change this tap (Q-A 32.4). It stays on its day.
+    tap.end = Math.min(time + readSettings(this.doc).tapMin * 60_000, dayEndOf(time))
     // WHY: the tap keeps the chain settings of this moment. A later change counts for new taps only (Q-A 2.5).
     const chain = specOf(task)
     if (chain) tap.chain = chain
     const when = new Date(time)
-    this.commit("tap", `${signed(tap.value)} ${task.name}${at ? ` at ${minuteText(when.getHours() * 60 + when.getMinutes())}` : ""}`, (w) => {
+    this.commit("tap", `${signed(tap.value)} ${task.name}${at ? ` at ${minuteText(when.getHours() * 60 + when.getMinutes())}${dateKey(time) === dateKey(this.now()) ? "" : " yesterday"}` : ""}`, (w) => {
       w.set("taps", tap.id, tap, { ...tap, mark: "undone" })
     }, {
       tapId: tap.id,
@@ -185,14 +187,15 @@ export class Store {
   moveTap(tapId: string, date: string, minute: number): Tap | string {
     const tap = map<Tap>(this.doc, "taps").get(tapId)
     if (!tap || tap.mark !== "none") return "Not a counted tap"
-    if (dateKey(tap.time) !== dateKey(this.now())) return "Today only"
+    if (!editableDay(tap.time, this.now())) return EDIT_DAYS_TEXT
     const check = dropCheck(snapshot(this.doc), date, minute, this.now())
     if (!check.ok) return check.reason
     if (dateKey(check.time) === dateKey(tap.time) && new Date(check.time).getHours() * 60 + new Date(check.time).getMinutes() === new Date(tap.time).getHours() * 60 + new Date(tap.time).getMinutes()) return "Same time"
     const moved: Tap = { ...tap, time: check.time }
     // The end moves with the start, so the length stays (Q-A 29.2). A stored end never passes 24:00.
     if (typeof tap.end === "number") moved.end = Math.min(tap.end + (check.time - tap.time), dayEndOf(check.time))
-    const clock = (time: number): string => minuteText(new Date(time).getHours() * 60 + new Date(time).getMinutes())
+    // A move between days names the day that is not today, so the row reads clearly (Q-A 30.7).
+    const clock = (time: number): string => `${minuteText(new Date(time).getHours() * 60 + new Date(time).getMinutes())}${dateKey(time) === dateKey(this.now()) ? "" : " yesterday"}`
     this.commit("tap-move", `Moved ${signed(tap.value)} ${this.task(tap.taskId)?.name ?? "task"} ${clock(tap.time)} \u2192 ${clock(check.time)}`, (w) => w.set("taps", tapId, moved), { tapId })
     return moved
   }
@@ -202,7 +205,7 @@ export class Store {
   setTapEnd(tapId: string, end: number): Tap | string {
     const tap = map<Tap>(this.doc, "taps").get(tapId)
     if (!tap || tap.mark !== "none") return "Not a counted tap"
-    if (dateKey(tap.time) !== dateKey(this.now())) return "Today only"
+    if (!editableDay(tap.time, this.now())) return EDIT_DAYS_TEXT
     const check = endCheck(tap, tap.time, end)
     if (!check.ok) return check.reason
     const next: Tap = { ...tap, end }
@@ -356,6 +359,15 @@ export class Store {
   setBarZoom(on: boolean): void {
     if (readSettings(this.doc).barZoom === on) return
     this.commit("setting", `Bar zoom ${on ? "on" : "off"}`, (w) => w.set("settings", "barZoom", on), { undo: false })
+  }
+
+  // The default tap length of Settings (Q-A 30.3). Shared, with a log entry, no Undo step, like the Pomodoro lengths.
+  // It changes only new taps: each tap has its own saved end (Q-A 32.4).
+  setTapMin(value: number): boolean {
+    const [min, max] = TAP_LEN_RANGE
+    if (!Number.isInteger(value) || value < min || value > max || readSettings(this.doc).tapMin === value) return false
+    this.commit("setting", `Default tap length ${value} min`, (w) => w.set("settings", "tapMin", value), { undo: false })
+    return true
   }
 
   // Pomodoro lengths and switches of Settings (Q-A 15.1). Shared, with a log entry, no Undo step.

@@ -47,7 +47,9 @@ describe("move a tap of today", () => {
     const { store, task, date, clock } = setup()
     const tap = store.tap(task.id)!
     expect(store.moveTap(tap.id, date, 15 * 60)).toMatch(/^After now/)
-    expect(store.moveTap(tap.id, dateKey(addDays(dayStart(clock.t), -1)), 9 * 60)).toBe("Today only")
+    // Yesterday is in the window but before this round. Two days back is outside the window (Q-A 30.7).
+    expect(store.moveTap(tap.id, dateKey(addDays(dayStart(clock.t), -1)), 9 * 60)).toBe("Before this round started")
+    expect(store.moveTap(tap.id, dateKey(addDays(dayStart(clock.t), -2)), 9 * 60)).toBe("Yesterday and today only")
     expect(store.moveTap(tap.id, date, 5 * 60 + 45)).toBe("Before this round started")
     expect(store.moveTap(tap.id, date, minuteOf(tap.time))).toBe("Same time")
     expect(minuteOf(tapOf(store, tap.id).time)).toBe(minuteOf(tap.time))
@@ -55,11 +57,11 @@ describe("move a tap of today", () => {
 
   it("refuses an old tap, an undone tap and a deleted tap", () => {
     const { store, task, date, clock } = setup()
-    const yesterday = clock.t - 24 * 3600_000
-    clock.t = yesterday
+    const now = clock.t
+    clock.t = now - 48 * 3600_000
     const old = store.tap(task.id)!
-    clock.t = yesterday + 24 * 3600_000
-    expect(store.moveTap(old.id, date, 9 * 60)).toBe("Today only")
+    clock.t = now
+    expect(store.moveTap(old.id, date, 9 * 60)).toBe("Yesterday and today only")
     const gone = store.tap(task.id)!
     expect(store.deleteTap(gone.id)).toBe(true)
     expect(store.moveTap(gone.id, date, 9 * 60)).toBe("Not a counted tap")
@@ -122,7 +124,7 @@ describe("Daily tap tools", () => {
     expect(today).toContain("data-move-tap")
     expect(today).toContain('data-act="tap-edit"')
     expect(today).toContain('data-act="tap-del"')
-    const past = dayTimeline(view(store, clock.t, { tab: "day", calendarDay: addDays(dayStart(clock.t), -1) }), taps, () => "Read", null, clock.t)
+    const past = dayTimeline(view(store, clock.t, { tab: "day", calendarDay: addDays(dayStart(clock.t), -2) }), taps, () => "Read", null, clock.t)
     expect(past).not.toContain("data-move-tap")
     expect(past).not.toContain('data-act="tap-del"')
   })

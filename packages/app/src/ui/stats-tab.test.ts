@@ -108,7 +108,9 @@ describe("Stats and Calendar rendering", () => {
     const html = dayTab(v, LOG, null, NOW)
     expect(html).toContain('data-testid="day-event"')
     expect(html).toContain('data-testid="day-now"')
-    expect(html.match(/class="day-hour"/g)).toHaveLength(25)
+    // Today shows yesterday above it, so there are two rulers of 25 hour lines (Q-A 30.7).
+    expect(html.match(/class="day-hour"/g)).toHaveLength(50)
+    expect(html.match(/data-testid="day-head"/g)).toHaveLength(2)
     expect(html).toContain("14:00:00")
     expect(html).toContain("&lt;img")
     expect(html).not.toContain("<img")

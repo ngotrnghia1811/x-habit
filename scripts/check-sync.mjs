@@ -278,11 +278,11 @@ try {
   // Daily opens when the finger leaves the sheet (Q-A 30.2). Move above the sheet first.
   const sheetBox = await dropSheet.boundingBox()
   for (let i = 1; i <= 4; i++) await touch("touchMove", [{ x: start.x, y: start.y + (Math.max(4, sheetBox.y - 30) - start.y) * i / 4 }])
-  await phone.page.locator(".day-ruler").waitFor()
+  await phone.page.locator(".day-ruler.main").waitFor()
   // Daily is open now. Point at a visible quarter that is at least 15 minutes before now.
   const target = await phone.page.evaluate(() => {
     const box = document.querySelector(".day-scroll").getBoundingClientRect()
-    const ruler = document.querySelector(".day-ruler").getBoundingClientRect()
+    const ruler = document.querySelector(".day-ruler.main").getBoundingClientRect()
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
     const d = new Date()
     const nowQuarter = Math.floor((d.getHours() * 60 + d.getMinutes()) / 15) * 15
@@ -496,6 +496,60 @@ try {
   await mac.page.mouse.down()
   await mac.page.mouse.move(one2.x + one2.width / 2, one2.y + Math.min(one2.height / 2, 40), { steps: 8 })
   await mac.page.mouse.up()
+  await phone.tab("main")
+  await mac.tab("main")
+
+  // ---- P31: a drop on yesterday and the default tap length on one device show on the other (Q-A 30.3, Q-A 30.7, Q-A 32.4) ----
+  // The round starts 60 hours back, so that yesterday is inside it at any time of the day.
+  expect(await mac.page.evaluate(() => window.__xhabitCheck.ageRound(24 * 3_600_000)), mac.step("P31: the check moves the round start back again"))
+  await mac.page.locator('[data-act="settings"]:visible').click()
+  await mac.page.locator('[data-act="settings-section"][data-v="daily"]').click()
+  for (let i = 0; i < 2; i++) await mac.page.locator('[data-act="tap-len-step"][data-v="1"]').click()
+  const macLen = ((await mac.page.getByTestId("tap-len").textContent()) ?? "").trim()
+  await mac.page.locator('[data-act="settings-close"]').click()
+  expect(macLen === "30 min", mac.step("P31: the Mac sets the default tap length to 30 min in Settings, Daily"), macLen)
+  await mac.tab("day")
+  if (!await macPanel.isVisible()) await mac.press(mac.page.locator('[data-act="pending-toggle"]'))
+  const dropRowMac = macPanel.locator('.pending-row[data-task-id]').filter({ hasText: "Daily drop" })
+  const gripMac = await dropRowMac.locator(".pending-drag").boundingBox()
+  await mac.page.mouse.move(gripMac.x + gripMac.width / 2, gripMac.y + gripMac.height / 2)
+  await mac.page.mouse.down()
+  const panelBox = await macPanel.boundingBox()
+  await mac.page.mouse.move(panelBox.x - 30, gripMac.y + 10, { steps: 4 })
+  await mac.page.locator(".day-ruler.main").waitFor()
+  // Bring 12:00 of yesterday into the box, then aim 7 minutes into the quarter.
+  const yPointSync = await mac.page.evaluate(() => {
+    const box = document.querySelector(".day-scroll")
+    const r = document.querySelector(".day-ruler:not(.main)")
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+    const hr = parseFloat(r.dataset.hourRem)
+    box.scrollTop = r.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop + 12 * hr * rem - box.clientHeight * 0.4
+    const b = r.getBoundingClientRect()
+    return { x: b.left + 12, y: b.top + (12.25 + 7 / 60) * hr * rem }
+  })
+  await mac.page.mouse.move(yPointSync.x, yPointSync.y, { steps: 8 })
+  await mac.page.mouse.up()
+  const yBlock = (page) => page.locator('.day-sec:first-child [data-testid="day-event"]').filter({ hasText: "Daily drop" })
+  await yBlock(mac.page).waitFor({ timeout: 8000 })
+  const shape = (page) => yBlock(page).first().evaluate((el) => { const x = new Date(Number(el.dataset.time)); return { m: x.getHours() * 60 + x.getMinutes(), len: (Number(el.dataset.end) - Number(el.dataset.time)) / 60000 } })
+  const macShape = await shape(mac.page)
+  expect(macShape.m === 12 * 60 + 15 && macShape.len === 30, mac.step("P31: a drop on yesterday logs a tap at 12:15 with a saved 30 minute end"), JSON.stringify(macShape))
+  await mac.shot("p31-drop-yesterday")
+  await phone.tab("day")
+  const seen = await yBlock(phone.page).first().waitFor({ timeout: 10_000 }).then(() => true, () => false)
+  const phoneShape = seen ? await shape(phone.page) : null
+  expect(seen && phoneShape.m === 12 * 60 + 15 && phoneShape.len === 30, phone.step("P31: the tap of yesterday shows on the phone in the yesterday section with the same saved end"), JSON.stringify(phoneShape))
+  await yBlock(phone.page).first().scrollIntoViewIfNeeded().catch(() => {})
+  await phone.shot("p31-drop-yesterday-synced")
+  // Undo the drop and put the length back, so later steps see the old totals.
+  await mac.tab("main")
+  await mac.press(mac.page.getByTestId("undo"))
+  await mac.page.locator('[data-act="settings"]:visible').click()
+  await mac.page.locator('[data-act="settings-section"][data-v="daily"]').click()
+  for (let i = 0; i < 2; i++) await mac.page.locator('[data-act="tap-len-step"][data-v="-1"]').click()
+  await mac.page.locator('[data-act="settings-close"]').click()
+  const phoneGone = await phone.page.waitForFunction(() => ![...document.querySelectorAll('.day-sec:first-child [data-testid="day-event"]')].some((el) => el.textContent.includes("Daily drop")), null, { timeout: 10_000 }).then(() => true, () => false)
+  expect(phoneGone, phone.step("P31: Undo of the drop on the Mac takes the tap of yesterday off the phone"))
   await phone.tab("main")
   await mac.tab("main")
 

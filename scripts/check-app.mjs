@@ -600,7 +600,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     const entry = page.getByTestId("day-entry")
     const options = page.getByRole("option")
     const openEntry = async () => { await press(nowButton); await query.waitFor() }
-    expect(await page.locator(".day-hour").count() === 25 && await page.getByTestId("day-event").count() === 6 && (await text(page.getByTestId("day-label"))).includes("Sunday, 15 Nov 2026"), step("Day shows the selected date, 24 hourly intervals and six effective taps"))
+    expect(await page.locator(".day-ruler.main .day-hour").count() === 25 && await page.getByTestId("day-event").count() === 6 && (await text(page.getByTestId("day-label"))).includes("Sunday, 15 Nov 2026"), step("Day shows the selected date, 24 hourly intervals and six effective taps"))
     const placement = await page.getByTestId("day-event").evaluateAll((els) => els.map((el) => {
       const date = new Date(Number(el.dataset.time))
       return { expected: (date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600) * 6, anchor: Number(el.dataset.anchor), top: parseFloat(el.style.top), height: el.getBoundingClientRect().height / parseFloat(getComputedStyle(document.documentElement).fontSize) }
@@ -741,7 +741,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     const sections = page.locator('[data-act="settings-section"]')
     await press(page.locator('[data-act="sizes-reset"]'))
     await press(page.locator('[data-act="theme"][data-v="light"]'))
-    expect(await window.isVisible() && await sections.count() === 6 && (await sections.allTextContents()).join().includes("Goal and rounds") && (await sections.allTextContents()).join().includes("Pomodoro"), step("cog opens six approved Settings sections with Pomodoro"))
+    expect(await window.isVisible() && await sections.count() === 7 && (await sections.allTextContents()).join().includes("Goal and rounds") && (await sections.allTextContents()).join().includes("Daily") && (await sections.allTextContents()).join().includes("Pomodoro"), step("cog opens seven approved Settings sections with Daily and Pomodoro"))
     const dimensions = await window.boundingBox()
     expect(phone ? Math.abs(dimensions.width - 393) < 1 && Math.abs(dimensions.height - 851) < 1 : Math.abs(dimensions.width - 760) < 1 && Math.abs(dimensions.height - 520) < 1, step("phone uses a full-screen sheet and Mac uses a 760 by 520 dialog"), JSON.stringify(dimensions))
     const preview = page.getByTestId("size-preview")
@@ -985,9 +985,9 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     const net = () => page.getByTestId("calendar-net").textContent()
     // The planning drag is by grip with a mouse and by a press and hold with a finger. A drop logs a tap (Q-A 23.2).
     // Scroll so that the hour sits at 30% of the box. The box takes the free height of the view, so its size differs for each screen.
-    const scrollDayTo = (hour) => page.locator(".day-scroll").evaluate((el, h) => { const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); el.scrollTop = (0.75 + h * parseFloat(el.querySelector(".day-ruler").dataset.hourRem)) * rem - el.clientHeight * 0.3 }, hour)
+    const scrollDayTo = (hour) => page.locator(".day-scroll").evaluate((el, h) => { const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); const ruler = el.querySelector(".day-ruler.main"); el.scrollTop = ruler.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop + h * parseFloat(ruler.dataset.hourRem) * rem - el.clientHeight * 0.3 }, hour)
     // Aim 7 minutes into the quarter. A point on the exact edge can snap to the quarter before.
-    const hourPoint = (hour) => page.locator(".day-ruler").evaluate((el, h) => { const b = el.getBoundingClientRect(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize); return { x: b.left + 12, y: b.top + (h + 7 / 60) * parseFloat(el.dataset.hourRem) * rem } }, hour)
+    const hourPoint = (hour) => page.locator(".day-ruler.main").evaluate((el, h) => { const b = el.getBoundingClientRect(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize); return { x: b.left + 12, y: b.top + (h + 7 / 60) * parseFloat(el.dataset.hourRem) * rem } }, hour)
     const waitToast = () => page.waitForFunction(() => { const el = document.querySelector('[data-testid="toast"]'); return !el || (!el.classList.contains("on") && getComputedStyle(el).opacity === "0") })
     // A target above or below the box is out of reach. Hold the pointer inside the edge zone until the box scrolls, then aim at the target.
     const aimAt = async (where, move) => {
@@ -1033,7 +1033,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         await page.mouse.move(out.x, out.y, { steps: 4 })
         // A sheet closes when the pointer leaves it. Wait for it, so the pointer never lands on its backdrop.
         await page.waitForFunction(() => !document.querySelector("dialog[open]"))
-        await page.locator(".day-ruler").waitFor()
+        await page.locator(".day-ruler.main").waitFor()
         const to = await where()
         await page.mouse.move(to.x, to.y, { steps: 8 })
         // Edge autoscroll needs time, so aim again until the pointer is over the ruler.
@@ -1106,7 +1106,9 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await page.mouse.move(grip0.x + grip0.width / 2, grip0.y + grip0.height / 2)
       await page.mouse.down()
       await page.mouse.move(grip0.x - 40, grip0.y + grip0.height / 2 + 10, { steps: 4 })
-      await page.locator(".day-ruler").waitFor()
+      await page.locator(".day-ruler.main").waitFor()
+      // Daily keeps its last scroll place during a drag. Bring 12:00 into the box first (Q-A 29.1).
+      await scrollDayTo(12)
       const to0 = await hourPoint(12)
       await page.mouse.move(to0.x, to0.y, { steps: 8 })
       await page.mouse.up()
@@ -1190,12 +1192,12 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     const square = page.getByTestId("pending-square")
     const dayGeo = () => page.evaluate(() => {
       const box = document.querySelector(".day-scroll"), b = box.getBoundingClientRect()
-      const hours = [...document.querySelectorAll(".day-hour")].map((el) => el.getBoundingClientRect())
+      const hours = [...document.querySelectorAll(".day-ruler.main .day-hour")].map((el) => el.getBoundingClientRect())
       const view = document.querySelector(".view").getBoundingClientRect()
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
-      return { hour: parseFloat(document.querySelector(".day-ruler").dataset.hourRem), noScroll: box.scrollHeight <= box.clientHeight + 1, first: hours[0].top >= b.top && hours[0].top <= b.bottom, last: hours.at(-1).top <= b.bottom && hours.at(-1).top >= b.top, h: Math.round(b.height), minH: Math.round(14 * rem), bottom: Math.round(b.bottom), view: Math.round(view.bottom) }
+      return { hour: parseFloat(document.querySelector(".day-ruler.main").dataset.hourRem), noScroll: box.querySelector(".day-ruler.main").parentElement.getBoundingClientRect().height <= box.clientHeight + 1, first: hours[0].top >= b.top && hours[0].top <= b.bottom, last: hours.at(-1).top <= b.bottom && hours.at(-1).top >= b.top, h: Math.round(b.height), minH: Math.round(14 * rem), bottom: Math.round(b.bottom), view: Math.round(view.bottom) }
     })
-    const nodeShape = () => page.locator('[data-testid="day-event"]').first().evaluate((el) => { const mid = (r) => r.top + r.height / 2; const b = el.getBoundingClientRect(); const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); const shown = [".ev-ico", ".nm", ".ev-meta", ".ev-val"].map((q) => el.querySelector(q).getBoundingClientRect()).filter((r) => r.height > 0); const first = mid(shown[0]); return { h: Math.round(b.height), rem: Math.round(rem), hour: parseFloat(document.querySelector(".day-ruler").dataset.hourRem), line: shown.length >= 1 && shown.every((r) => Math.abs(mid(r) - first) < 3), mids: [".ev-ico", ".nm", ".ev-meta", ".ev-val"].map((q) => Math.round(mid(el.querySelector(q).getBoundingClientRect()))), w: Math.round(b.width), meta: el.querySelector(".ev-meta").textContent, title: el.title } })
+    const nodeShape = () => page.locator('[data-testid="day-event"]').first().evaluate((el) => { const mid = (r) => r.top + r.height / 2; const b = el.getBoundingClientRect(); const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); const shown = [".ev-ico", ".nm", ".ev-meta", ".ev-val"].map((q) => el.querySelector(q).getBoundingClientRect()).filter((r) => r.height > 0); const first = mid(shown[0]); return { h: Math.round(b.height), rem: Math.round(rem), hour: parseFloat(document.querySelector(".day-ruler.main").dataset.hourRem), line: shown.length >= 1 && shown.every((r) => Math.abs(mid(r) - first) < 3), mids: [".ev-ico", ".nm", ".ev-meta", ".ev-val"].map((q) => Math.round(mid(el.querySelector(q).getBoundingClientRect()))), w: Math.round(b.width), meta: el.querySelector(".ev-meta").textContent, title: el.title } })
     const g0 = await dayGeo()
     expect(g0.hour === 6 && !g0.noScroll && (g0.bottom >= g0.view - 40 || g0.h === g0.minH), step("P24: the Daily box takes the free height of the view"), JSON.stringify(g0))
     const node0 = await nodeShape()
@@ -1753,7 +1755,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         const grip = phone ? node().locator(".nm") : node().locator("[data-move-tap]")
         if (!phone) await node().hover()
         const from = await center(grip)
-        const aim = () => page.locator(".day-ruler").evaluate((el, m) => { const b = el.getBoundingClientRect(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize); return { x: b.left + 12, y: b.top + m / 60 * parseFloat(el.dataset.hourRem) * rem } }, minuteWanted)
+        const aim = () => page.locator(".day-ruler.main").evaluate((el, m) => { const b = el.getBoundingClientRect(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize); return { x: b.left + 12, y: b.top + m / 60 * parseFloat(el.dataset.hourRem) * rem } }, minuteWanted)
         if (phone) {
           await touch("touchStart", [from])
           await page.waitForTimeout(520)
@@ -1951,7 +1953,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       expect(await total() === "45", step("P22: Undo takes the second tap and its bonus away"), await total())
       await tab("day")
       await press(page.locator('[data-act="day-today"]'))
-      const chips = await page.locator(".day-event .ev-chain").allTextContents()
+      const chips = await page.locator(".day-ruler.main .day-event .ev-chain").allTextContents()
       expect(chips.length === 0, step("P22: no chain chip on the first tap"), chips.join(","))
       await tab("main")
       await press(page.getByTestId("undo"))
@@ -2170,7 +2172,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       const node = (id) => page.locator(`[data-testid="day-event"][data-tap-id="${id}"]`)
       const info = (id) => node(id).evaluate((el) => {
         const r = el.getBoundingClientRect()
-        const ruler = document.querySelector(".day-ruler")
+        const ruler = document.querySelector(".day-ruler.main")
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
         const mins = (ms) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes() }
         const endD = new Date(Number(el.dataset.end)), startD = new Date(Number(el.dataset.time))
@@ -2599,6 +2601,208 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         await p29Shot("pending-menu-narrow-dark-150")
         await page.keyboard.press("Escape")
         await closePendingOnPhone()
+        await settings()
+        await press(page.locator('[data-act="sizes-reset"]'))
+        await page.setViewportSize({ width: 393, height: 851 })
+      }
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+    }
+    // ---- P31: Daily scrolls into yesterday, drops and edits work there, the default tap length (Q-A 30.3, Q-A 30.7, Q-A 32.4) ----
+    {
+      const p31Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `p31-${label}-${name}.png`) })
+      const logKinds = () => page.evaluate(() => window.__xhabitCheck.logKinds())
+      await page.clock.setFixedTime(new Date("2026-11-15T14:30:00-05:00"))
+      await settings()
+      await press(page.locator('[data-act="sizes-reset"]'))
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+      await page.evaluate(() => {
+        const start = new Date(2026, 10, 13).getTime()
+        const at = (back, h, m) => new Date(2026, 10, 15 - back, h, m, 0).getTime()
+        const task = (id, name, value) => ({ id, name, value, parentId: null, state: "active", created: start, order: 0, icon: "book", color: "#1f4fbf", goal: null, tags: [] })
+        const tap = (id, taskId, time, end) => ({ id, taskId, value: 20, time, ...(end ? { end } : {}), deviceId: "mac", device: "Mac", mark: "none" })
+        window.__xhabitCheck.seedStats({
+          tasks: [task("p31-read", "Read", 20), task("p31-walk", "Walk", 10)],
+          taps: [tap("p31-y", "p31-read", at(1, 22, 20), at(1, 22, 40)), tap("p31-t", "p31-read", at(0, 0, 30), at(0, 1, 0)), tap("p31-old", "p31-read", at(2, 9, 0))],
+          rounds: [{ id: "p31-round", number: 1, start, goal: 10000 }], tags: {}, log: [],
+        })
+      })
+      await settle()
+      const YDAY = "2026-11-14", TODAY = "2026-11-15"
+      const sec = (d) => page.locator(`.day-sec[data-day="${d}"]`)
+      const blockIn = (d, id) => sec(d).locator(`[data-testid="day-event"][data-tap-id="${id}"]`)
+      const scroller = page.locator(".day-scroll")
+      const info = (d, id) => blockIn(d, id).evaluate((el) => { const m = (ms) => { const x = new Date(Number(ms)); return x.getHours() * 60 + x.getMinutes() }; return { start: m(el.dataset.time), end: m(el.dataset.end), len: (Number(el.dataset.end) - Number(el.dataset.time)) / 60000 } })
+      // Scroll so that an hour of the yesterday ruler (or the today ruler) sits at a fraction of the box.
+      const scrollTo = (which, hour, frac = 0.3) => scroller.evaluate((el, a) => { const r = el.querySelector(a.which === "y" ? ".day-ruler:not(.main)" : ".day-ruler.main"); const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); el.scrollTop = r.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop + a.hour * parseFloat(r.dataset.hourRem) * rem - el.clientHeight * a.frac }, { which, hour, frac })
+      // Aim 7 minutes into the quarter. A point on the exact edge can snap to the quarter before.
+      const yPoint = (hour) => page.locator(".day-ruler:not(.main)").evaluate((el, h) => { const b = el.getBoundingClientRect(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize); return { x: b.left + 12, y: b.top + (h + 7 / 60) * parseFloat(el.dataset.hourRem) * rem } }, hour)
+      const headRect = () => page.evaluate(() => { const box = document.querySelector(".day-scroll").getBoundingClientRect(); return [...document.querySelectorAll(".day-sec-head")].map((h) => { const r = h.getBoundingClientRect(); return { text: h.textContent.trim(), top: Math.round(r.top - box.top), inside: r.left >= box.left - 1 && r.right <= box.right + 1 } }) })
+
+      // -- the scroll and the header --
+      await tab("day")
+      await settle()
+      await page.locator('[data-act="day-today"]').first().click().catch(() => {})
+      const heads = await page.getByTestId("day-head").allTextContents()
+      expect(heads.length === 2 && heads[0] === "Yesterday, Sat 14 Nov" && heads[1] === "Today, Sun 15 Nov" && await page.locator(".day-ruler").count() === 2, step("P31: Daily shows a header for yesterday above a header for today in one scroll"), heads.join(" | "))
+      await scroller.evaluate((el) => { el.scrollTop = 0 })
+      await settle()
+      let hr = await headRect()
+      expect(hr[0].top <= 2 && hr[0].inside && await scroller.evaluate((el) => el.scrollTop === 0), step("P31: scrolling up past 00:00 reaches yesterday with its header at the top"), JSON.stringify(hr))
+      await scrollTo("y", 22, 0.4)
+      await settle()
+      expect(await blockIn(YDAY, "p31-y").isVisible() && (await blockIn(YDAY, "p31-y").locator("time").textContent()).trim() === "22:20", step("P31: the tap of yesterday shows at 22:20 in the yesterday section"))
+      await p31Shot("daily-yesterday-light")
+      await scroller.evaluate((el) => { el.scrollTop = el.querySelector(".day-sec:last-child").offsetTop + 40 })
+      await settle()
+      hr = await headRect()
+      expect(hr.find((h) => h.text.startsWith("Today")).top <= 2, step("P31: the header of the day in view sticks to the top while you scroll"), JSON.stringify(hr))
+
+      // -- a drop on yesterday --
+      await openPending()
+      await scrollTo("y", 9.25)
+      await settle()
+      await dragPending("p31-walk", () => yPoint(9.25), async () => {
+        const ghost = (await page.locator(".tap-drag-ghost").textContent()) ?? ""
+        expect(/→ 09:15$/.test(ghost) && await page.locator(".tap-drag-ghost.refuse").count() === 0 && await page.locator(".tap-drop").count() === 1, step("P31: a drag over yesterday shows a drop highlight and the time 09:15"), ghost)
+      })
+      const dropped = sec(YDAY).locator('[data-testid="day-event"]').filter({ hasText: /^Walk/ })
+      await dropped.first().waitFor()
+      const dTimes = await dropped.first().evaluate((el) => { const x = new Date(Number(el.dataset.time)); return { m: x.getHours() * 60 + x.getMinutes(), len: (Number(el.dataset.end) - Number(el.dataset.time)) / 60000 } })
+      expect(dTimes.m === 9 * 60 + 15 && dTimes.len === 20 && await sec(TODAY).locator('[data-testid="day-event"]').filter({ hasText: /^Walk/ }).count() === 0, step("P31: a drop on yesterday logs a normal tap on that day at 09:15 with a saved 20 minute end"), JSON.stringify(dTimes))
+      await p31Shot("drop-yesterday-light")
+      // A drop after Now on today is still refused.
+      await openPending()
+      await scrollTo("t", 15.5)
+      await settle()
+      const before = await page.locator('[data-testid="day-event"]').count()
+      await dragPending("p31-walk", () => page.locator(".day-ruler.main").evaluate((el) => { const b = el.getBoundingClientRect(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize); return { x: b.left + 12, y: b.top + (15.5 + 7 / 60) * parseFloat(el.dataset.hourRem) * rem } }), async () => {
+        expect(await page.locator(".tap-drag-ghost.refuse").count() === 1 && /After now/.test((await page.locator(".tap-drag-ghost").textContent()) ?? ""), step("P31: a drag after Now shows a red label that says After now"))
+      })
+      await page.getByTestId("toast").filter({ hasText: "Not logged" }).waitFor()
+      expect((await text(toast)).includes("Not logged: After now") && await page.locator('[data-testid="day-event"]').count() === before, step("P31: a drop after Now records nothing and says why"), await text(toast))
+
+      // -- edit a tap of yesterday: end by pencil, delete, Undo --
+      await waitToast()
+      // A refused drag puts the phone sheet back. Close it so that the timeline is reachable.
+      if (phone && await pendingRoot().isVisible()) await press(pendingRoot().locator('[data-act="pending-close"]'))
+      await scrollTo("y", 22.3, 0.4)
+      await settle()
+      const reveal = async (locator) => { if (phone) { if (!await locator.locator(".ev-tools").isVisible()) await press(locator.locator(".nm")) } else await locator.hover() }
+      await reveal(blockIn(YDAY, "p31-y"))
+      await press(blockIn(YDAY, "p31-y").locator('[data-act="tap-edit"]'))
+      const toField = page.getByTestId("tap-end")
+      await toField.waitFor()
+      await toField.fill("22:50")
+      await toField.press("Enter")
+      await settle()
+      const ended = await info(YDAY, "p31-y")
+      expect(ended.start === 22 * 60 + 20 && ended.end === 22 * 60 + 50 && (await logKinds()).includes("tap-end"), step("P31: the pencil sets the end of a tap of yesterday to 22:50 and adds a log row"), JSON.stringify(ended))
+      await press(page.getByTestId("toast-undo"))
+      expect((await info(YDAY, "p31-y")).end === 22 * 60 + 40, step("P31: one Undo takes the end of yesterday back"))
+      await waitToast()
+      await reveal(blockIn(YDAY, "p31-y"))
+      await press(blockIn(YDAY, "p31-y").locator('[data-act="tap-del"]'))
+      expect(await blockIn(YDAY, "p31-y").count() === 0, step("P31: the trash deletes a tap of yesterday"))
+      await press(page.getByTestId("toast-undo"))
+      expect(await blockIn(YDAY, "p31-y").count() === 1, step("P31: Undo brings the deleted tap of yesterday back"))
+
+      // -- a move from today into yesterday, across midnight --
+      await waitToast()
+      await scroller.evaluate((el) => { const r = el.querySelector(".day-ruler.main"); const rem = parseFloat(getComputedStyle(document.documentElement).fontSize); el.scrollTop = r.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - el.clientHeight * 0.6 + 0.5 * parseFloat(r.dataset.hourRem) * rem })
+      await settle()
+      const mover = blockIn(TODAY, "p31-t")
+      const from = await (async () => { if (!phone) await mover.hover(); return center(phone ? mover.locator(".nm") : mover.locator("[data-move-tap]")) })()
+      const to = await yPoint(23.25)
+      let moveGhost = ""
+      if (phone) {
+        await touch("touchStart", [from])
+        await page.waitForTimeout(520)
+        await touch("touchMove", [{ x: from.x + 2, y: from.y + 2 }])
+        for (let i = 1; i <= 6; i++) await touch("touchMove", [{ x: from.x + (to.x - from.x) * i / 6, y: from.y + (to.y - from.y) * i / 6 }])
+        moveGhost = (await page.locator(".tap-drag-ghost").textContent()) ?? ""
+        await touch("touchEnd", [])
+      } else {
+        await page.mouse.move(from.x, from.y)
+        await page.mouse.down()
+        await page.mouse.move(from.x - 20, from.y - 10, { steps: 4 })
+        await page.mouse.move(to.x, to.y, { steps: 8 })
+        moveGhost = (await page.locator(".tap-drag-ghost").textContent()) ?? ""
+        await page.mouse.up()
+      }
+      await page.getByTestId("toast").filter({ hasText: "Moved" }).waitFor()
+      const crossed = await info(YDAY, "p31-t")
+      expect(/→ 23:15$/.test(moveGhost) && crossed.start === 23 * 60 + 15 && crossed.end === 23 * 60 + 45 && await blockIn(TODAY, "p31-t").count() === 0, step("P31: a drag moves a block from today to yesterday at 23:15 and keeps its 30 minute length"), `${moveGhost} ${JSON.stringify(crossed)}`)
+      expect((await logKinds()).includes("tap-move"), step("P31: the move adds a tap-move log row"))
+      await p31Shot("moved-yesterday-light")
+      await press(page.getByTestId("toast-undo"))
+      const back = await info(TODAY, "p31-t")
+      expect(back.start === 30 && back.end === 60, step("P31: one Undo puts the block back in today at 00:30"), JSON.stringify(back))
+
+      // -- other dates stay read-only --
+      await press(page.locator('[data-act="day-move"][data-v="-1"]'))
+      await settle()
+      expect(await page.getByTestId("day-head").count() === 0 && await page.locator('.day-sec[data-day="2026-11-14"] [data-move-tap]').count() >= 1, step("P31: the arrow to yesterday shows that day alone and its taps still take edits"))
+      await press(page.locator('[data-act="day-move"][data-v="-1"]'))
+      await settle()
+      expect(await page.getByTestId("day-head").count() === 0 && await blockIn("2026-11-13", "p31-old").count() === 1 && await page.locator("[data-move-tap]").count() === 0 && await page.locator('[data-act="tap-del"]').count() === 0, step("P31: two days back is read-only, with no move grip and no trash"))
+      await press(page.locator('[data-act="day-today"]'))
+      await settle()
+
+      // -- Fit day fits today, yesterday is one scroll up --
+      const fit = page.getByTestId("day-fit")
+      if (await fit.getAttribute("aria-pressed") !== "true") await press(fit)
+      await settle()
+      const fitGeo = await page.evaluate(() => { const box = document.querySelector(".day-scroll"), b = box.getBoundingClientRect(); const today = box.querySelector(".day-ruler.main").parentElement.getBoundingClientRect(); const head = box.querySelector(".day-sec-head.today").getBoundingClientRect(); return { fits: today.height <= box.clientHeight + 1, headTop: Math.round(head.top - b.top), scrolls: box.scrollHeight > box.clientHeight + 1 } })
+      expect(fitGeo.fits && fitGeo.headTop <= 4 && fitGeo.scrolls, step("P31: Fit day fits today in the box, and yesterday is one scroll up"), JSON.stringify(fitGeo))
+      await press(fit)
+      await settle()
+
+      // -- the default tap length --
+      await settings("daily")
+      const len = page.getByTestId("tap-len")
+      expect((await text(len)) === "20 min" && await page.locator('[data-setting="tapMin"]').count() === 1, step("P31: Settings has a Daily section with Default tap length at 20 min"), await text(len))
+      await p31Shot("settings-daily-light")
+      for (let i = 0; i < 5; i++) await press(page.locator('[data-act="tap-len-step"][data-v="1"]'))
+      expect((await text(len)) === "45 min" && (await logKinds()).includes("setting"), step("P31: the stepper raises the length in steps of 5 and logs a Settings row"), await text(len))
+      await page.locator('[data-f="settings-search"]').fill("tap length")
+      expect(await page.locator('[data-setting="tapMin"]').count() === 1, step("P31: the Settings search finds Default tap length"))
+      await page.locator('[data-f="settings-search"]').fill("")
+      await tab("main")
+      await press(row("Read").locator(".vb"))
+      await tab("day")
+      await settle()
+      const lens = await page.locator('[data-testid="day-event"]').evaluateAll((els) => els.map((el) => ({ id: el.dataset.tapId, len: (Number(el.dataset.end) - Number(el.dataset.time)) / 60000 })))
+      const fresh = lens.filter((l) => !["p31-y", "p31-t", "p31-old"].includes(l.id) && l.len === 45)
+      expect(fresh.length === 1 && lens.find((l) => l.id === "p31-t").len === 30 && lens.find((l) => l.id === "p31-y").len === 20 && lens.filter((l) => l.len === 20).length >= 2, step("P31: a new tap gets the new length and old taps keep theirs"), JSON.stringify(lens))
+      await settings("daily")
+      for (let i = 0; i < 5; i++) await press(page.locator('[data-act="tap-len-step"][data-v="-1"]'))
+      expect((await text(len)) === "20 min", step("P31: the stepper lowers the length back to 20 min"))
+      await tab("day")
+
+      // -- dark --
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="dark"]'))
+      await tab("day")
+      await scrollTo("y", 21.5, 0.35)
+      await settle()
+      await p31Shot("daily-yesterday-dark")
+      await settings("daily")
+      await p31Shot("settings-daily-dark")
+      if (phone) {
+        await page.setViewportSize({ width: 360, height: 780 })
+        await settings()
+        await setZoom(150)
+        await tab("day")
+        await scrollTo("y", 22, 0.4)
+        await settle()
+        const narrow = await page.evaluate(() => { const box = document.querySelector(".day-scroll").getBoundingClientRect(); const heads = [...document.querySelectorAll(".day-sec-head")].map((h) => { const r = h.getBoundingClientRect(); return r.left >= box.left - 1 && r.right <= box.right + 1 && r.height > 20 }); return { over: document.body.scrollWidth > innerWidth, heads } })
+        expect(!narrow.over && narrow.heads.every(Boolean) && await page.getByTestId("day-head").count() === 2, step("P31: at 360px with 150% the day headers fit and the page does not overflow"), JSON.stringify(narrow))
+        await p31Shot("daily-narrow-dark-150")
+        await settings("daily")
+        await p31Shot("settings-daily-narrow-dark-150")
         await settings()
         await press(page.locator('[data-act="sizes-reset"]'))
         await page.setViewportSize({ width: 393, height: 851 })

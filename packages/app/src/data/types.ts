@@ -147,9 +147,11 @@ export interface Settings {
   longEvery: number
   autoBreak: boolean
   sound: boolean
+  // The default length of a new tap in minutes. A new tap saves its end with it (Q-A 30.3, Q-A 32.4).
+  tapMin: number
 }
 
-export const DEFAULT_SETTINGS: Settings = { goal: 10_000, barZoom: true, focusMin: 25, shortMin: 5, longMin: 15, longEvery: 4, autoBreak: true, sound: true }
+export const DEFAULT_SETTINGS: Settings = { goal: 10_000, barZoom: true, focusMin: 25, shortMin: 5, longMin: 15, longEvery: 4, autoBreak: true, sound: true, tapMin: 20 }
 
 // The order of the Pending panel (Q-A 30.5). It is shared, so the Mac and the phone show the same order.
 // It changes only the view: it is no Undo step, writes no log row and never changes the task tree.

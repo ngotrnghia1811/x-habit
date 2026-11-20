@@ -1712,3 +1712,9 @@ body { font-size: calc(.9375rem * var(--text-scale)); }
 .pending-fold:not(.sub) { cursor: grab; }
 .pending-row { -webkit-touch-callout: none; }
 .trow.oneoff-head .ib { margin-left: auto; }
+
+/* Unit P31 (Q-A 30.7): yesterday above today in one scroll. The day header sticks to the top while its day is in view. */
+.day-sec { position: relative; }
+.day-sec-head { position: sticky; top: 0; z-index: 8; display: flex; align-items: center; height: 1.75rem; padding: 0 .75rem; color: #fff; font-weight: 800; font-size: calc(.8125rem * var(--text-scale)); letter-spacing: .01em; }
+.day-sec-head.yesterday { background: #3d4455; }
+.day-sec-head.today { background: #0a7f95; }

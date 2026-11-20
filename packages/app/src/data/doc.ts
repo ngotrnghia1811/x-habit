@@ -25,7 +25,7 @@ export function readSettings(doc: Y.Doc): Settings {
   const m = map<unknown>(doc, "settings")
   const goal = m.get("goal")
   const zoom = m.get("barZoom")
-  const minutes = (key: "focusMin" | "shortMin" | "longMin" | "longEvery"): number => {
+  const minutes = (key: "focusMin" | "shortMin" | "longMin" | "longEvery" | "tapMin"): number => {
     const value = m.get(key)
     return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : DEFAULT_SETTINGS[key]
   }
@@ -40,6 +40,7 @@ export function readSettings(doc: Y.Doc): Settings {
     shortMin: minutes("shortMin"),
     longMin: minutes("longMin"),
     longEvery: minutes("longEvery"),
+    tapMin: minutes("tapMin"),
     autoBreak: on("autoBreak"),
     sound: on("sound"),
   }

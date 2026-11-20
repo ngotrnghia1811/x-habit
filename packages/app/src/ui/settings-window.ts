@@ -1,3 +1,4 @@
+import { TAP_LEN_RANGE } from "../data/day"
 import { POMODORO_RANGE, type PomodoroNumber } from "../data/focus"
 import { fmt, shortDate } from "../data/format"
 import { SYNC_WORDS, syncLine } from "../sync/hub-url"
@@ -9,6 +10,7 @@ import type { ViewData } from "./view-state"
 const SECTIONS = [
   ["display", "Display", "sun", "#8b4fe0"],
   ["goal", "Goal and rounds", "trophy", "#c26c00"],
+  ["daily", "Daily", "clock", "#0a7f95"],
   ["pomodoro", "Pomodoro", "timer", "#b4489a"],
   ["sync", "Sync", "sync", "#16824b"],
   ["shortcuts", "Shortcuts", "tasks", "#1f4fbf"],
@@ -35,6 +37,12 @@ export function settingsContent(v: ViewData, look: Pick<Look, "theme" | "display
     const value = s.settings[key]
     return `<span class="stepper" role="group" aria-label="${label}"><button class="ib" data-act="pomo-step" data-v="${key}:-${by}" aria-label="${label}: less" ${value <= min ? "disabled" : ""}>${ic("minus", 18)}</button><b data-testid="pomo-${key}">${value} ${unit}</b><button class="ib" data-act="pomo-step" data-v="${key}:${by}" aria-label="${label}: more" ${value >= max ? "disabled" : ""}>${ic("plus", 18)}</button></span>`
   }
+  // The stepper of the default tap length (Q-A 30.3). It looks like the Pomodoro steppers.
+  const tapLength = (): string => {
+    const [min, max, by] = TAP_LEN_RANGE
+    const value = s.settings.tapMin
+    return `<span class="stepper" role="group" aria-label="Default tap length"><button class="ib" data-act="tap-len-step" data-v="-1" aria-label="Default tap length: less" ${value <= min ? "disabled" : ""}>${ic("minus", 18)}</button><b data-testid="tap-len">${value} min</b><button class="ib" data-act="tap-len-step" data-v="1" aria-label="Default tap length: more" ${value >= max ? "disabled" : ""}>${ic("plus", 18)}</button></span>`
+  }
   const switchControl = (key: "autoBreak" | "sound", label: string): string => `<button class="sw2" data-act="pomo-switch" data-v="${key}" data-testid="pomo-${key}" aria-pressed="${s.settings[key]}" aria-label="${label}"><i></i></button>`
   const seg = (label: string, act: string, choices: readonly string[], value: string): string => `<span class="seg" role="group" aria-label="${label}">${choices.map((key) => `<button data-act="${act}" data-v="${key}" aria-pressed="${value === key}">${key[0]!.toUpperCase() + key.slice(1)}</button>`).join("")}</span>`
   const rows: Record<SettingsSection, Row[]> = {
@@ -49,6 +57,9 @@ export function settingsContent(v: ViewData, look: Pick<Look, "theme" | "display
       { key: "goal", label: "Goal per round", hint: "Applies to the current round", words: "points target total", control: `<input class="inp num wide" data-f="goal-round" inputmode="numeric" aria-label="Goal per round" value="${fmt(d.goal)}">` },
       { key: "bar", label: "Bar zoom", hint: `0 to ${fmt(d.goal / 100)}, then ${fmt(d.goal / 10)}, then ${fmt(d.goal)}`, words: "scale progress switch", control: `<button class="sw2" data-act="zoom" aria-pressed="${s.settings.barZoom}" aria-label="Bar zoom"><i></i></button>` },
       { key: "round", label: `Round ${d.round?.number ?? 1}`, hint: `Started ${d.round ? shortDate(d.round.start) : "today"}. Only you start a new round.`, words: "new round reset start history", control: `${ibtn("newround", "round", "New round", { tone: "warn" })}` },
+    ],
+    daily: [
+      { key: "tapMin", label: "Default tap length", hint: "Default 20 min. A new tap gets this length. Old taps keep theirs.", words: "daily tap block length end minutes duration default timeline", control: tapLength() },
     ],
     pomodoro: [
       { key: "focusMin", label: "Focus length", hint: "Default 25 min. A task can have its own length in its edit sheet.", words: "pomodoro timer focus block work minutes length", control: step("focusMin", "Focus length", "min") },

@@ -159,12 +159,14 @@ describe("Drop on a Daily hour", () => {
     // The log row has the moment of the drop. The tap has the dropped time.
     expect(row.time).toBe(now.t)
   })
-  it("refuses a time after Now, another date and a time before the round, and records nothing", () => {
+  it("refuses a time after Now, two days back and a time before the round, and records nothing", () => {
     const { store, now, task, date } = day()
     const state = () => ({ taps: snapshot(store.doc).taps.length, logs: logEntries(store.doc).length, undo: store.history.canUndo })
     const before = state()
     expect(store.dropTap(task.id, date, 15 * 60)).toBe("After now (14:37)")
-    expect(store.dropTap(task.id, "2026-11-14", 9 * 60)).toBe("Today only")
+    // Yesterday is inside the window (Q-A 30.7). It is before this round, so it is refused for that reason. Two days back is outside.
+    expect(store.dropTap(task.id, "2026-11-14", 9 * 60)).toBe("Before this round started")
+    expect(store.dropTap(task.id, "2026-11-13", 9 * 60)).toBe("Yesterday and today only")
     expect(store.dropTap(task.id, date, 5 * 60)).toBe("Before this round started")
     expect(store.dropTap("missing", date, 9 * 60)).toBe("Not in Pending")
     expect(state()).toEqual(before)
