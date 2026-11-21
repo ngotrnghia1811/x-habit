@@ -2,6 +2,42 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-20 Unit P30 Tasks Table editor (f614690)
+
+- Replace the Mac Text view with a Table: Name, Value, Chain, Chain value, Break value, Max gap, Goal, Tags (Q-A 29.1, Q-A 30.6).
+- Save each cell when you leave it, as one Undo step and one log row. Remove Save, Revert and the summary.
+- Add Tab, Shift+Tab, Enter and Esc keys, red bad cells, hover outdent, indent and plus, and the card menu on right-click.
+- Remove `task-text.ts`, `task-highlight.ts` and `text-editor.ts`. Add `data/task-table.ts` and `ui/task-table.ts`.
+- Keep all builder details (Q-A 36.5). Update README.md (Q-A 36.6).
+- The builder stopped once on a card rate limit and went on after the 5-hour reset.
+- Main verification: unit_check P30.1 passed five scripted checks. The builder reported 279 app tests.
+  - Inspect the Electron Table in Light and a bad cell in Mac WebKit in Dark.
+- Install with `--restart` (Q-A 14.3).
+- Not verified: the real Mac by hand, IME in cells, a large tree. One WebKit row about narrow Pending icon sizes failed once and passed twice.
+
+## 2026-11-20 Unit P31 Daily yesterday and default tap length (9c12054)
+
+- Show yesterday above 00:00 on Daily, with sticky day headers. Allow drops and edits on yesterday and today (Q-A 30.7).
+- Add Settings, Daily, Default tap length: 20 min, from 5 to 240 (Q-A 30.3).
+- Save the end of each new tap at tap time. Old taps keep 20 minutes (Q-A 32.4).
+- Keep all builder details (Q-A 36.4). Update README.md (Q-A 36.6).
+- Main verification: unit_check P31.1 passed five scripted checks. The builder reported 297 app tests.
+  - Inspect Mac WebKit Daily with yesterday in Light and the Electron Settings Daily section.
+- Install with `--restart` (Q-A 14.3).
+- Not verified: a real midnight, the real phone, the live hub with old data.
+
+## 2026-11-20 Unit P29 Card menus and Pending order (4ef4905)
+
+- Add one card menu for Main, Pending, Tasks and Daily: right-click on the Mac, a hold on the phone (Q-A 30.2, Q-A 30.4).
+- Put One-off above Repeated in Pending. Keep a shared Pending order with row reorder and group swap (Q-A 30.5).
+- Add a plus to the Tasks One-off group (Q-A 29.1, Q-A 30.4).
+- Keep all builder details (Q-A 36.3). Update README.md (Q-A 36.6).
+- The builder stopped once on a sign-in failure of its card and went on after the user wrote "Continue".
+- Main verification: unit_check P29.1 passed five scripted checks. The builder reported 281 app tests.
+  - Inspect the Electron Pending menu in Light and the phone menu at 360 px and 150% in Dark.
+- Install with `--restart` (Q-A 14.3).
+- Not verified: a real Android hold, a real context-menu key, the live hub with old data.
+
 ## 2026-11-19 Unit P28 Daily tap end times and staircase (1b61a8d)
 
 - Show a tap as a block from its start to its end. The default end is 20 minutes after the start and is not saved (Q-A 29.2).
