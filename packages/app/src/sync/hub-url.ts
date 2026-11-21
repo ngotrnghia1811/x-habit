@@ -13,7 +13,7 @@ interface PageLocation {
 
 declare global {
   interface Window {
-    readonly xHabitDesktop?: { readonly hubHost: string }
+    readonly xHabitDesktop?: { readonly hubHost: string; readonly notify?: (item: { title: string; body: string; tag: string }) => void; readonly canNotify?: () => Promise<boolean> }
   }
 }
 

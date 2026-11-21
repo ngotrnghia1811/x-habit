@@ -1,4 +1,5 @@
 import * as Y from "yjs"
+import { cleanAlerts } from "./alerts"
 import { cleanGroups, cleanIds } from "./pending-order"
 import { DEFAULT_SETTINGS, type FocusBlock, type LogEntry, type MapName, type PendingOrder, type Place, type Round, type Settings, type Snapshot, type Tap, type Task, type Timer } from "./types"
 
@@ -48,6 +49,7 @@ export function readSettings(doc: Y.Doc): Settings {
     weatherOn: m.get("weatherOn") === true,
     place: cleanPlace(m.get("place")),
     tempUnit: unit === "f" ? "f" : "c",
+    alerts: cleanAlerts(m.get("alerts")),
     goal: typeof goal === "number" && goal > 0 ? goal : DEFAULT_SETTINGS.goal,
     barZoom: typeof zoom === "boolean" ? zoom : DEFAULT_SETTINGS.barZoom,
     focusMin: minutes("focusMin"),

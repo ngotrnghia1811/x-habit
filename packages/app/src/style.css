@@ -1777,3 +1777,23 @@ body { font-size: calc(.9375rem * var(--text-scale)); }
   .hr-t { font-size: .6875rem; }
   .hr-temp { font-size: .8125rem; }
 }
+
+/* Unit P10.1 (Q-A 5.3): the Notifications section of Settings. */
+.sicon.sm { width: 1.5rem; height: 1.5rem; border-radius: .4rem; }
+.settings-row > .lab:has(> .lab-text) { display: flex; align-items: center; gap: .625rem; }
+.lab-text { min-width: 0; }
+.alert-note { color: var(--mu); }
+.alert-note.bad { color: var(--neg); font-weight: 650; }
+.alert-note.bad:empty { display: none; }
+.settings-row .alert-note { display: block; margin-top: .25rem; }
+.alert-foot { margin: .625rem 0 0; color: var(--mu); font-size: calc(.75rem * var(--text-scale)); line-height: 1.45; border-top: 1px solid var(--ln); padding-top: .625rem; }
+.reminder-form { display: block; background: color-mix(in srgb, var(--ac) 6%, var(--sf)); border-radius: .5rem; padding: .625rem; }
+.rem-grid { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.rem-grid select { flex: 1 1 10rem; min-width: 0; width: auto; }
+.rem-grid input[type="time"] { width: 7rem; }
+.days { display: flex; flex-wrap: wrap; gap: .25rem; max-width: 100%; }
+.day-chip { flex: none; width: 1.75rem; height: 1.75rem; border-radius: 50%; border: 1px solid var(--ln); background: var(--sf); color: var(--mu); font: inherit; font-size: calc(.75rem * var(--text-scale)); font-weight: 700; cursor: pointer; padding: 0; }
+.day-chip[aria-pressed="true"] { background: var(--ac); border-color: var(--ac); color: #fff; }
+.rem-skip { display: inline-flex; align-items: center; gap: .5rem; font-size: calc(.8125rem * var(--text-scale)); font-weight: 650; }
+.rem-actions { display: inline-flex; gap: .25rem; margin-left: auto; }
+[data-setting^="alert-"] .settings-control, [data-setting="alerts-device"] .settings-control { flex-wrap: nowrap; }

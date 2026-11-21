@@ -153,13 +153,27 @@ export interface Settings {
   weatherOn: boolean
   place: Place | null
   tempUnit: TempUnit
+  // The alert rules of Settings, Notifications (Q-A 5.3). Shared, so the Mac and the phone use the same rules.
+  // Only the switch "Alerts on this device" is per device. The alerts themselves are never saved here.
+  alerts: AlertRules
 }
+
+// One reminder for one task. time is "HH:MM" in the local time of the device that alerts. days are JS weekdays: 0 is Sunday.
+export interface TaskReminder { id: string; taskId: string; time: string; days: number[]; skip: boolean }
+export interface AlertRules {
+  streak: { on: boolean; time: string }
+  focus: boolean
+  goal: boolean
+  record: boolean
+  tasks: TaskReminder[]
+}
+export const DEFAULT_ALERTS: AlertRules = { streak: { on: true, time: "20:00" }, focus: true, goal: true, record: false, tasks: [] }
 
 // A place that the geocoding service found. The coordinates and the time zone go to the forecast request.
 export interface Place { name: string; lat: number; lon: number; tz: string }
 export type TempUnit = "c" | "f"
 
-export const DEFAULT_SETTINGS: Settings = { goal: 10_000, barZoom: true, focusMin: 25, shortMin: 5, longMin: 15, longEvery: 4, autoBreak: true, sound: true, tapMin: 20, weatherOn: false, place: null, tempUnit: "c" }
+export const DEFAULT_SETTINGS: Settings = { goal: 10_000, barZoom: true, focusMin: 25, shortMin: 5, longMin: 15, longEvery: 4, autoBreak: true, sound: true, tapMin: 20, weatherOn: false, place: null, tempUnit: "c", alerts: DEFAULT_ALERTS }
 
 // The order of the Pending panel (Q-A 30.5). It is shared, so the Mac and the phone show the same order.
 // It changes only the view: it is no Undo step, writes no log row and never changes the task tree.

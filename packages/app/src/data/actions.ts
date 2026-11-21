@@ -2,6 +2,7 @@ import type * as Y from "yjs"
 import { scoreTaps, specOf } from "./chain"
 import { canMoveInto, currentRound, nextTagColor, placeTask, roundTaps, sumTaps, type DropPlace } from "./derive"
 import { dayEndOf, EDIT_DAYS_TEXT, editableDay, endCheck, endClock, TAP_LEN_RANGE, tapEnd } from "./day"
+import { cleanAlerts, daysText, MAX_REMINDERS, validTime } from "./alerts"
 import { cleanPlace, map, randomId, readSettings, snapshot } from "./doc"
 import { fmt, signed } from "./format"
 import { dateKey } from "./stats"
@@ -10,7 +11,7 @@ import { COLORS } from "./palette"
 import { canDrop, dropCheck, minuteText, parseOneOff, pendingView, shownIds } from "./pending"
 import { moveRow, sectionOf, swapGroups } from "./pending-order"
 import { advance, currentTimer, focusMinutes, MINUTE, newTimer, nextPhase, phaseKey, timeLeft } from "./focus"
-import type { FocusBlock, LogKind, MapName, PendingGroup, Place, Round, Settings, Tap, Task, TaskState, TempUnit, Timer } from "./types"
+import type { AlertRules, FocusBlock, LogKind, MapName, PendingGroup, Place, Round, Settings, Tap, Task, TaskReminder, TaskState, TempUnit, Timer } from "./types"
 
 export type PomodoroKey = keyof Pick<Settings, "focusMin" | "shortMin" | "longMin" | "longEvery" | "autoBreak" | "sound">
 const POMODORO_TEXT: Record<PomodoroKey, string> = { focusMin: "Focus length", shortMin: "Short break", longMin: "Long break", longEvery: "Long break after", autoBreak: "Start break by itself", sound: "Sound at the end" }
@@ -403,6 +404,57 @@ export class Store {
     if (readSettings(this.doc).tempUnit === unit) return false
     this.commit("setting", `Temperature in ${unit === "c" ? "°C" : "°F"}`, (w) => w.set("settings", "tempUnit", unit), { undo: false })
     return true
+  }
+
+  // The alert rules of Settings, Notifications (Q-A 5.3). All are shared settings with one log entry and no Undo step.
+  // They add no points. The alerts themselves leave no trace here. WHY one object: like the place, the last write wins.
+  private writeAlerts(text: string, change: (rules: AlertRules) => AlertRules): boolean {
+    const now = readSettings(this.doc).alerts
+    const next = cleanAlerts(change(structuredClone(now)))
+    if (JSON.stringify(next) === JSON.stringify(now)) return false
+    this.commit("setting", text, (w) => w.set("settings", "alerts", next), { undo: false })
+    return true
+  }
+
+  setAlertSwitch(key: "streak" | "focus" | "goal" | "record", on: boolean): boolean {
+    const text = { streak: "Streak reminder", focus: "Pomodoro alerts", goal: "Round goal alert", record: "New record alert" }[key]
+    return this.writeAlerts(`${text} ${on ? "on" : "off"}`, (r) => {
+      if (key === "streak") r.streak.on = on
+      else r[key] = on
+      return r
+    })
+  }
+
+  setStreakTime(time: string): boolean {
+    if (!validTime(time)) return false
+    return this.writeAlerts(`Streak reminder time ${time}`, (r) => { r.streak.time = time; return r })
+  }
+
+  // A new reminder when id is missing, else a change. Returns the reminder, or the reason it was refused.
+  saveTaskReminder(input: { id?: string; taskId: string; time: string; days: number[]; skip: boolean }): TaskReminder | string {
+    const task = this.task(input.taskId)
+    if (!task || task.state !== "active") return "Pick a task"
+    if (!validTime(input.time)) return "Type a time like 21:00"
+    if (!input.days.length) return "Pick at least one day"
+    const rules = readSettings(this.doc).alerts
+    const old = input.id ? rules.tasks.find((r) => r.id === input.id) : undefined
+    if (input.id && !old) return "This reminder is gone"
+    if (!old && rules.tasks.length >= MAX_REMINDERS) return `At most ${MAX_REMINDERS} reminders`
+    const next: TaskReminder = { id: old?.id ?? randomId(), taskId: task.id, time: input.time, days: [...input.days], skip: input.skip }
+    const [saved] = cleanAlerts({ ...rules, tasks: [next] }).tasks
+    if (!saved) return "Could not save the reminder"
+    const what = `${task.name} ${saved.time} ${daysText(saved.days)}${saved.skip ? ", skip if done" : ""}`
+    this.writeAlerts(`Task reminder ${old ? "changed" : "added"}: ${what}`, (r) => {
+      r.tasks = old ? r.tasks.map((x) => x.id === old.id ? saved : x) : [...r.tasks, saved]
+      return r
+    })
+    return saved
+  }
+
+  removeTaskReminder(id: string): boolean {
+    const old = readSettings(this.doc).alerts.tasks.find((r) => r.id === id)
+    if (!old) return false
+    return this.writeAlerts(`Task reminder removed: ${this.task(old.taskId)?.name ?? "Deleted task"} ${old.time}`, (r) => { r.tasks = r.tasks.filter((x) => x.id !== id); return r })
   }
 
   // Pomodoro lengths and switches of Settings (Q-A 15.1). Shared, with a log entry, no Undo step.

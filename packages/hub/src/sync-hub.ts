@@ -44,6 +44,8 @@ export interface Hub {
   attach(server: HttpServer | HttpsServer): void
   // The path of the room file.
   roomFile: string
+  // The room, for the push scheduler. It reads the document and never writes it.
+  readonly doc: Y.Doc
   close(): Promise<void>
 }
 
@@ -187,6 +189,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
 
   return {
     roomFile: store.filePath(ROOM_NAME),
+    doc,
     attach(server) {
       const wss = new WebSocketServer({ noServer: true })
       servers.push(wss)

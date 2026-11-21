@@ -83,7 +83,7 @@ async function startDesktop() {
     executablePath: require("electron"),
     args: [DESKTOP],
     cwd: ROOT,
-    env: { ...process.env, X_HABIT_USER_DATA_DIR: path.join(tmp, "app-data"), X_HABIT_HTTP_PORT: String(HTTP_PORT), X_HABIT_BACKGROUND: "1" },
+    env: { ...process.env, X_HABIT_USER_DATA_DIR: path.join(tmp, "app-data"), X_HABIT_HTTP_PORT: String(HTTP_PORT), X_HABIT_BACKGROUND: "1", X_HABIT_TEST_NOTIFY: "1" },
     timeout: 60_000,
   })
   appPids.add(desktop.process().pid)
@@ -1502,6 +1502,52 @@ try {
   await page.getByTestId("weather-switch").click()
   await tab(page, "calendar")
   expect(await page.getByTestId("cal-weather").count() === 0 && await page.locator(".hour-strip").count() === 0 && wx32.forecast === 1 && wx32.other.length === 0, "P32: with the switch off the weather and the hour strip are gone, and no request left the two Open-Meteo hosts", JSON.stringify({ f: wx32.forecast, o: wx32.other }))
+  // ---- P10: alerts of the Mac app (Q-A 5.3, Q-A 37.5). The main process records each alert instead of showing it (X_HABIT_TEST_NOTIFY=1). ----
+  const p10Shot = (step) => page.screenshot({ path: path.join(LOG_DIR, `desktop-p10-${step}.png`) })
+  const notes10 = () => desktop.evaluate(() => globalThis.__xhabitNotes ?? [])
+  const pressed10 = async (id) => (await page.getByTestId(id).getAttribute("aria-pressed")) === "true"
+  const rows10 = () => page.locator('.settings-row[data-setting^="reminder-"]:not(.reminder-form)')
+  await settings(page, "notifications")
+  const sections10 = (await page.locator('[data-act="settings-section"]').allTextContents()).map((x) => x.trim())
+  expect(sections10.length === 9 && sections10.indexOf("Notifications") === sections10.indexOf("Pomodoro") + 1, "P10: Electron Settings has Notifications right after Pomodoro", sections10.join(", "))
+  expect((await page.locator('[data-setting="alerts-device"] .lab').textContent()).trim().startsWith("Alerts on this Mac") && !await pressed10("alerts-device") && (await notes10()).length === 0, "P10: the Mac switch is off at first and no alert is recorded")
+  // The streak rule is off here, so the time of day cannot add an alert. One reminder is due one minute ago.
+  await page.getByTestId("alert-streak").click()
+  const d10 = new Date()
+  const m10 = Math.max(0, d10.getHours() * 60 + d10.getMinutes() - 1)
+  const due10 = `${String(Math.floor(m10 / 60)).padStart(2, "0")}:${String(m10 % 60).padStart(2, "0")}`
+  await page.getByTestId("reminder-add").click()
+  await page.getByTestId("reminder-form").waitFor()
+  await page.getByTestId("rem-task").selectOption({ label: "Push-ups" })
+  await page.getByTestId("rem-time").fill(due10)
+  await page.getByTestId("rem-skip").click()
+  await page.getByTestId("rem-save").click()
+  await page.waitForTimeout(1200)
+  expect(await rows10().count() === 1 && (await rows10().first().textContent()).includes(due10) && (await notes10()).length === 0, "P10: a reminder is saved, and with the switch off it makes no alert")
+  await p10Shot("notifications-dark")
+  await page.getByTestId("alerts-device").click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="alerts-device"]')?.getAttribute("aria-pressed") === "true")
+  const got10 = await desktop.evaluate(() => new Promise((resolve) => { const end = Date.now() + 8000; const look = () => { const n = globalThis.__xhabitNotes ?? []; if (n.length || Date.now() > end) resolve(n); else setTimeout(look, 100) }; look() }))
+  expect(got10.length === 1 && got10[0].title === "Push-ups" && got10[0].body === "Time for this task." && /^task:.+:\d{4}-\d{2}-\d{2}$/.test(got10[0].tag), "P10: switching the Mac on makes one alert for the due reminder, through the main process", JSON.stringify(got10))
+  await tab(page, "calendar")
+  await tab(page, "main")
+  await page.waitForTimeout(1200)
+  expect((await notes10()).length === 1, "P10: the same reminder does not alert twice")
+  const front10 = await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isFocused()))
+  expect(!front10, "P10: the alert does not make the window take the focus")
+  await settings(page, "notifications")
+  await page.locator(".settings-content").evaluate((el) => { el.scrollTop = el.scrollHeight })
+  await p10Shot("notifications-reminders-dark")
+  await settings(page)
+  await page.locator('[data-act="theme"][data-v="light"]').click()
+  await settings(page, "notifications")
+  await p10Shot("notifications-light")
+  // Put the rules back.
+  await page.getByTestId("alerts-device").click()
+  await page.getByTestId("reminder-del").first().click()
+  await page.getByTestId("alert-streak").click()
+  expect(!await pressed10("alerts-device") && await rows10().count() === 0 && await pressed10("alert-streak"), "P10: the switch, the reminder and the streak rule are back to the defaults")
+  await tab(page, "main")
   await tab(page, "main")
   await page.unroute(/open-meteo\.com/)
   await browser.close()

@@ -6,10 +6,11 @@ import { addDays, dayStart } from "../data/derive"
 import { moveMonth, type ChartRange } from "../data/stats"
 import { clampHour, editableDay, EDIT_DAYS_TEXT, endCheck, endClock, endFromText, entryTask, fitHourRem, HEAD_REM, hourRemFor, loadDayView, RULER_PAD_REM, saveDayView, tapEnd, TAP_LEN_RANGE, taskChoices, type DayEntry } from "../data/day"
 import { fmt, signed } from "../data/format"
-import { saveClosedGroups, loadClosedGroups, loadPendingFolds, loadPendingOpen, savePendingFolds, savePendingOpen } from "../data/prefs"
+import { deviceId, saveClosedGroups, loadClosedGroups, loadPendingFolds, loadPendingOpen, savePendingFolds, savePendingOpen } from "../data/prefs"
 import { dropCheck, leftCount } from "../data/pending"
 import type { PendingGroup, Tap, TaskState, Timer } from "../data/types"
 import { focusMinutes, phaseLength, POMODORO_RANGE, type PomodoroNumber } from "../data/focus"
+import { AlertRunner, makeNotifier, makePush } from "./alert-runner"
 import { beep, taskPath, updateStrip, wakeAudio } from "./focus-strip"
 import { dateKey } from "../data/stats"
 import { pendingPanel, type OneOffEdit, type PanelMode } from "./pending-panel"
@@ -91,6 +92,8 @@ export class App {
   private daySaved: { day: string; top: number } | null = null
   private selTap: string | null = null
   private readonly weather: WeatherFeed
+  // The alerts of this device (Q-A 5.3).
+  private readonly alerts: AlertRunner
   // Daily: Fit day and the hour spacing are per device (Q-A 20.7). fitRem is the last hour height that Fit day measured.
   private dayView = loadDayView()
   private fitRem = 0
@@ -120,6 +123,9 @@ export class App {
     this.toast = new Toast(() => this.undo())
     this.settings = new SettingsWindow(root, look, sync)
     this.weather = new WeatherFeed(defaultFetcher, () => this.render())
+    // The hub is the page that served the app. A page with ?hub=off, the dev server and the Mac app (x-habit://app) have none to ask for push.
+    const hubBase = !import.meta.env.DEV && /^https?:$/.test(location.protocol) && new URLSearchParams(location.search).get("hub") !== "off" ? location.origin : null
+    this.alerts = new AlertRunner(store, makeNotifier(window.xHabitDesktop, () => matchMedia(DESKTOP_LAYOUT).matches), makePush(hubBase, deviceId()))
     this.pendingDialog.className = "pending-sheet"
     this.pendingDialog.dataset["testid"] = "pending-sheet"
     this.pendingDialog.setAttribute("aria-label", "Pending tasks")
@@ -197,6 +203,7 @@ export class App {
       else if (el.dataset["f"] === "oo-value" && this.oneOffEdit) this.oneOffEdit.value = el.value
       else if (el.dataset["f"] === "tap-time" && this.tapEdit) this.tapEdit.value = el.value
       else if (el.dataset["f"] === "tap-end" && this.tapEdit) this.tapEdit.to = el.value
+      else if (el.dataset["f"] === "rem-time" && this.settings.alertUi.edit) this.settings.alertUi.edit.time = el.value
       else this.onDayInput(e)
     })
     root.addEventListener("submit", (e) => {
@@ -246,11 +253,12 @@ export class App {
       this.resizeTimer = setTimeout(() => { if (this.ui.tab === "day") this.render() }, 120)
     })
     // A clock refresh preserves the timeline position and the input caret.
-    window.setInterval(() => this.tickDay(), 15_000)
+    window.setInterval(() => { this.tickDay(); this.alerts.check() }, 15_000)
     // The Pomodoro tick changes only the strip, unless a phase ends.
     window.setInterval(() => this.tickFocus(), 1000)
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) { this.tickDay(); this.tickFocus() }
+      this.alerts.check()
     })
     // Back online after a failed forecast request: ask again now.
     addEventListener("online", () => this.weather.retry())
@@ -384,7 +392,10 @@ export class App {
     const sheet = this.ovl.querySelector(".sheet")
     if (sheet) sheet.scrollTop = sheetScroll
     fitMenu(this.ovl.querySelector<HTMLElement>(".menu") ?? this.pendingDialog.querySelector<HTMLElement>(".menu"))
+    this.settings.alertUi.on = this.alerts.on
+    this.settings.alertUi.device = this.alerts.notifier.device
     this.settings.update(v)
+    this.alerts.check()
     if (pct !== null) {
       this.ui.lastPct = pct
       const fill = this.view.querySelector<HTMLElement>(".fill")
@@ -465,6 +476,8 @@ export class App {
       : "Break done. Start focus when you are ready."
     if (s.sound) beep()
     this.toast.show(text, false)
+    // The system alert shows only when the window is not in front (Q-A 5.3).
+    this.alerts.focusEnded(prev, task?.name)
   }
 
   // ⏱ on a row. On the task of the timer it pauses or resumes. On another
@@ -1152,6 +1165,64 @@ export class App {
         if (v === "c" || v === "f") this.store.setTempUnit(v)
         this.refresh()
         return
+      // Settings, Notifications (Q-A 5.3).
+      case "alerts-device":
+        void this.toggleAlerts()
+        return
+      case "alert-switch":
+        if (v === "streak" || v === "focus" || v === "goal" || v === "record") {
+          const rules = snapshot(this.store.doc).settings.alerts
+          this.store.setAlertSwitch(v, !(v === "streak" ? rules.streak.on : rules[v]))
+        }
+        this.refresh()
+        return
+      case "reminder-add": {
+        const first = snapshot(this.store.doc).tasks.find((t) => t.state === "active" && !t.oneOff)
+        this.settings.alertUi.edit = { id: null, taskId: first?.id ?? "", time: "09:00", days: [0, 1, 2, 3, 4, 5, 6], skip: true, note: "" }
+        this.settings.update()
+        return
+      }
+      case "reminder-edit": {
+        const r = snapshot(this.store.doc).settings.alerts.tasks.find((x) => x.id === a?.dataset["id"])
+        if (r) this.settings.alertUi.edit = { id: r.id, taskId: r.taskId, time: r.time, days: [...r.days], skip: r.skip, note: "" }
+        this.settings.update()
+        return
+      }
+      case "reminder-del":
+        if (a?.dataset["id"]) this.store.removeTaskReminder(a.dataset["id"])
+        this.settings.alertUi.edit = null
+        this.refresh()
+        return
+      case "reminder-cancel":
+        this.settings.alertUi.edit = null
+        this.settings.update()
+        return
+      case "rem-day": {
+        const edit = this.settings.alertUi.edit
+        const day = Number(v)
+        if (edit) edit.days = edit.days.includes(day) ? edit.days.filter((x) => x !== day) : [...edit.days, day].sort((x, y) => x - y)
+        this.settings.update()
+        return
+      }
+      case "rem-skip": {
+        const edit = this.settings.alertUi.edit
+        if (edit) edit.skip = !edit.skip
+        this.settings.update()
+        return
+      }
+      case "reminder-save": {
+        const edit = this.settings.alertUi.edit
+        if (!edit) return
+        const saved = this.store.saveTaskReminder({ ...(edit.id ? { id: edit.id } : {}), taskId: edit.taskId, time: edit.time, days: edit.days, skip: edit.skip })
+        if (typeof saved === "string") {
+          edit.note = saved
+          this.settings.update()
+          return
+        }
+        this.settings.alertUi.edit = null
+        this.refresh()
+        return
+      }
       case "pomo-switch":
         if (v === "autoBreak" || v === "sound") this.store.setPomodoro(v, !snapshot(this.store.doc).settings[v])
         this.refresh()
@@ -1192,6 +1263,17 @@ export class App {
         return
     }
     this.refresh()
+  }
+
+  // "Alerts on this device" (Q-A 5.3). The first switch-on asks the system. A refusal keeps the switch off and shows one line.
+  private async toggleAlerts(): Promise<void> {
+    if (this.alerts.on) {
+      this.alerts.disable()
+      this.settings.alertUi.note = ""
+    } else {
+      this.settings.alertUi.note = await this.alerts.enable()
+    }
+    this.render()
   }
 
   // The Place field of Settings (Q-A 36.8). The geocoding service finds the city. A found place is a shared setting.
@@ -1239,6 +1321,15 @@ export class App {
     }
     const edit = this.ui.editId ? this.store.task(this.ui.editId) : undefined
     const whole = (text: string): number => parseInt(text.replace(/[^\d]/g, ""), 10)
+    if (f === "alert-streak-time") {
+      if (!this.store.setStreakTime(el.value)) el.value = snapshot(this.store.doc).settings.alerts.streak.time
+      this.refresh()
+      return
+    }
+    if (f === "rem-task" && this.settings.alertUi.edit) {
+      this.settings.alertUi.edit.taskId = el.value
+      return
+    }
     if (f === "weather-place") {
       void this.findPlace(el.value)
       return

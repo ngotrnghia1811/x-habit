@@ -25,7 +25,10 @@ async function main(): Promise<void> {
   if (!existsSync(path.join(APP_DIST_DIR, "index.html"))) throw new Error("No build in packages/app/dist. Run: pnpm build")
 
   const dataDir = hubDataDir()
-  const server = await startHubServer({ httpPort: ports.http, httpsPort: ports.https, dataDir, staticDir: APP_DIST_DIR, tls })
+  // WHY these two variables: check:sync runs a test hub with a short tick and a local push address. The real hub uses neither.
+  const tickMs = Number(process.env["X_HABIT_PUSH_TICK_MS"])
+  const push = { ...(Number.isFinite(tickMs) && tickMs >= 100 ? { tickMs } : {}), ...(process.env["X_HABIT_PUSH_ALLOW_HTTP"] === "1" ? { allowHttp: true } : {}) }
+  const server = await startHubServer({ httpPort: ports.http, httpsPort: ports.https, dataDir, staticDir: APP_DIST_DIR, tls, push })
 
   console.log("x-habit hub is running.")
   if (server.httpsUrls.length > 0) {

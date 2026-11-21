@@ -742,7 +742,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     const sections = page.locator('[data-act="settings-section"]')
     await press(page.locator('[data-act="sizes-reset"]'))
     await press(page.locator('[data-act="theme"][data-v="light"]'))
-    expect(await window.isVisible() && await sections.count() === 8 && (await sections.allTextContents()).join().includes("Goal and rounds") && (await sections.allTextContents()).join().includes("Daily") && (await sections.allTextContents()).join().includes("Calendar") && (await sections.allTextContents()).join().includes("Pomodoro"), step("cog opens eight approved Settings sections with Daily, Calendar and Pomodoro"))
+    expect(await window.isVisible() && await sections.count() === 9 && (await sections.allTextContents()).join().includes("Goal and rounds") && (await sections.allTextContents()).join().includes("Daily") && (await sections.allTextContents()).join().includes("Calendar") && (await sections.allTextContents()).join().includes("Pomodoro"), step("cog opens nine approved Settings sections with Daily, Calendar, Pomodoro and Notifications"))
     const dimensions = await window.boundingBox()
     expect(phone ? Math.abs(dimensions.width - 393) < 1 && Math.abs(dimensions.height - 851) < 1 : Math.abs(dimensions.width - 760) < 1 && Math.abs(dimensions.height - 520) < 1, step("phone uses a full-screen sheet and Mac uses a 760 by 520 dialog"), JSON.stringify(dimensions))
     const preview = page.getByTestId("size-preview")
@@ -3210,6 +3210,225 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         await press(page.locator('[data-act="sizes-reset"]'))
         await page.setViewportSize({ width: 393, height: 851 })
       }
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+    }
+    // ---- P10: notifications. Settings section, the rules, the alerts of an open app. Notification and the service worker are mocked. ----
+    {
+      const p10Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `p10-${label}-${name}.png`) })
+      const logKinds = () => page.evaluate(() => window.__xhabitCheck.logKinds())
+      await page.setViewportSize(phone ? { width: 393, height: 851 } : { width: 1280, height: 800 })
+      await page.clock.setFixedTime(new Date("2026-11-15T14:30:00-05:00"))
+      await settings()
+      await press(page.locator('[data-act="sizes-reset"]'))
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+      await page.evaluate(() => {
+        const start = new Date(2026, 10, 13).getTime()
+        const at = (back, h) => new Date(2026, 10, 15 - back, h, 0, 0).getTime()
+        const task = (id, name, value) => ({ id, name, value, parentId: null, state: "active", created: start, order: 0, icon: "book", color: id === "p10-read" ? "#1f4fbf" : "#16824b", goal: null, tags: [] })
+        const tap = (id, time) => ({ id, taskId: "p10-read", value: 20, time, end: time + 20 * 60_000, deviceId: "mac", device: "Mac", mark: "none" })
+        window.__xhabitCheck.seedStats({
+          tasks: [task("p10-read", "Read", 20), task("p10-walk", "Walk", 10)],
+          taps: [tap("p10-t1", at(1, 9)), tap("p10-t2", at(2, 9))],
+          rounds: [{ id: "p10-round", number: 1, start, goal: 10000 }], tags: {}, log: [],
+        })
+      })
+      await settle()
+      // Notification and the service worker of the page are replaced. __notes records each alert. No real alert is made.
+      const mockFn = () => {
+        const w = window
+        w.__notes = []
+        w.__perm = { state: "default", next: "granted", asked: 0 }
+        function N(title, o) { w.__notes.push({ title, ...(o || {}), via: "ctor" }) }
+        Object.defineProperty(N, "permission", { get: () => w.__perm.state })
+        N.requestPermission = async () => { w.__perm.asked++; w.__perm.state = w.__perm.next; return w.__perm.next }
+        w.Notification = N
+        const reg = { showNotification: async (title, o) => { w.__notes.push({ title, ...(o || {}), via: "sw" }) } }
+        Object.defineProperty(navigator, "serviceWorker", { value: { getRegistration: async () => reg }, configurable: true })
+      }
+      await page.evaluate(`(${mockFn.toString()})()`)
+      const notes = () => page.evaluate(() => window.__notes)
+      const perm = () => page.evaluate(() => window.__perm)
+      const poke = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      const clockTo = async (iso) => { await page.clock.setFixedTime(new Date(iso)); await poke(); await settle() }
+      const dev = page.getByTestId("alerts-device")
+      const noteLine = page.getByTestId("alerts-note")
+      const remRows = () => page.locator('.settings-row[data-setting^="reminder-"]:not(.reminder-form)')
+      const form = page.getByTestId("reminder-form")
+      const pressed = async (id) => (await page.getByTestId(id).getAttribute("aria-pressed")) === "true"
+      const addReminder = async (taskName, time, off = []) => {
+        await press(page.getByTestId("reminder-add"))
+        await form.waitFor()
+        await page.getByTestId("rem-task").selectOption({ label: taskName })
+        await page.getByTestId("rem-time").fill(time)
+        for (const day of off) await press(form.locator(`[data-act="rem-day"][data-v="${day}"]`))
+        await press(page.getByTestId("rem-save"))
+        await settle()
+      }
+
+      // -- the section --
+      await settings("notifications")
+      const names = (await page.locator('[data-act="settings-section"]').allTextContents()).map((x) => x.trim())
+      expect(names.length === 9 && names.indexOf("Notifications") === names.indexOf("Pomodoro") + 1, step("P10: Notifications is the ninth section, right after Pomodoro"), names.join(", "))
+      expect((await text(page.locator('[data-setting="alerts-device"] .lab'))).startsWith(phone ? "Alerts on this phone" : "Alerts on this Mac") && !await pressed("alerts-device"), step("P10: the first row names this device and its switch is off"))
+      expect(await page.getByTestId("alert-streak-time").inputValue() === "20:00" && await pressed("alert-streak") && await pressed("alert-focus") && await pressed("alert-goal") && !await pressed("alert-record") && await remRows().count() === 0, step("P10: the defaults are streak 20:00 on, Pomodoro on, goal on, record off and no reminders"))
+      expect((await text(page.locator(".alert-foot"))).includes("the Mac must be awake and online"), step("P10: the footnote says that the hub on the Mac sends alerts for a closed phone app"))
+      const bare = await page.locator('[data-setting="reminders"] button, [data-setting^="alert"] button.ib').evaluateAll((els) => els.every((el) => (el.textContent ?? "").trim() === ""))
+      expect(bare, step("P10: the buttons of the section are icons with no text"))
+      await p10Shot("notifications-defaults-light")
+
+      // -- search --
+      const search = page.locator('[data-f="settings-search"]')
+      await search.fill("reminder")
+      expect(await page.locator('[data-setting="reminders"]').count() === 1 && await page.locator('[data-setting="alert-streak"]').count() === 1, step("P10: the Settings search finds the reminder rows"))
+      await search.fill("pomodoro alerts")
+      expect(await page.locator('[data-setting="alert-focus"]').count() === 1, step("P10: the Settings search finds the Pomodoro alert row"))
+      await search.fill("")
+      await settings("notifications")
+
+      // -- the permission --
+      await page.evaluate(() => { window.__perm.next = "denied" })
+      await press(dev)
+      expect(!await pressed("alerts-device") && await noteLine.count() === 1 && (await text(noteLine)).startsWith("Alerts are blocked") && (await perm()).asked === 1 && (await notes()).length === 0, step("P10: a refused permission keeps the switch off and shows one plain line"), await text(noteLine).catch(() => ""))
+      await p10Shot("denied-light")
+      await page.evaluate(() => { window.__perm.state = "default"; window.__perm.next = "granted" })
+      await press(dev)
+      expect(await pressed("alerts-device") && await noteLine.count() === 0 && (await perm()).asked === 2 && (await notes()).length === 0, step("P10: a granted permission turns the switch on and shows no alert before the time"))
+
+      // -- the streak reminder at its time --
+      await clockTo("2026-11-15T19:59:00-05:00")
+      expect((await notes()).length === 0, step("P10: at 19:59 the streak reminder does not show"))
+      await clockTo("2026-11-15T20:05:00-05:00")
+      const first = await notes()
+      expect(first.length === 1 && first[0].title === "Keep your streak" && first[0].body === "No good tap yet today. Your streak is 2 days." && first[0].tag === "streak:2026-11-15" && first[0].via === "sw", step("P10: at 20:05 the open app shows Keep your streak with the streak length"), JSON.stringify(first))
+      await poke()
+      await clockTo("2026-11-15T20:20:00-05:00")
+      expect((await notes()).length === 1, step("P10: the same alert never shows twice"))
+
+      // -- task reminders: add, refuse, edit, delete --
+      await press(page.getByTestId("reminder-add"))
+      await form.waitFor()
+      for (let day = 0; day < 7; day++) await press(form.locator(`[data-act="rem-day"][data-v="${day}"]`))
+      await press(page.getByTestId("rem-save"))
+      expect((await text(page.getByTestId("rem-note"))) === "Pick at least one day" && await remRows().count() === 0, step("P10: a reminder with no day is refused with one line"))
+      await press(page.getByTestId("rem-cancel"))
+      expect(await form.count() === 0, step("P10: the cross closes the form"))
+      await addReminder("Read", "21:00", [1])
+      expect(await remRows().count() === 1 && (await text(remRows().first())).includes("21:00 · Tue to Sun · skip if done today") && (await logKinds()).includes("setting"), step("P10: a saved reminder shows task, time, days and skip, and adds a Settings log row"), await text(remRows().first()))
+      await p10Shot("reminder-added-light")
+      await press(remRows().first().locator('[data-testid="reminder-edit"]'))
+      await page.getByTestId("rem-time").fill("21:30")
+      await press(page.getByTestId("rem-save"))
+      await settle()
+      expect(await remRows().count() === 1 && (await text(remRows().first())).includes("21:30"), step("P10: the pencil edits the time of a reminder"))
+      await addReminder("Walk", "08:00")
+      expect(await remRows().count() === 2, step("P10: a second reminder is added"))
+      await press(remRows().nth(1).locator('[data-testid="reminder-del"]'))
+      await settle()
+      expect(await remRows().count() === 1 && !(await text(page.locator(".settings-content"))).includes("Walk"), step("P10: the trash deletes a reminder"))
+
+      // -- a task reminder at its time --
+      await clockTo("2026-11-15T21:25:00-05:00")
+      expect((await notes()).length === 1, step("P10: at 21:25 the 21:30 reminder does not show"))
+      await clockTo("2026-11-15T21:35:00-05:00")
+      const second = await notes()
+      expect(second.length === 2 && second[1].title === "Read" && /^task:.+:2026-11-15$/.test(second[1].tag), step("P10: at 21:35 the open app shows the task reminder"), JSON.stringify(second[1]))
+
+      // -- skip if done today --
+      await tab("main")
+      await press(row("Walk").locator(".vb"))
+      await settle()
+      await settings("notifications")
+      await addReminder("Walk", "21:00")
+      expect((await notes()).length === 2, step("P10: a reminder with skip on stays silent when the task is done today"))
+      await press(remRows().last().locator('[data-testid="reminder-edit"]'))
+      await press(page.getByTestId("rem-skip"))
+      await press(page.getByTestId("rem-save"))
+      await settle()
+      const third = await notes()
+      expect(third.length === 3 && third[2].title === "Walk", step("P10: with skip off the same reminder shows"), JSON.stringify(third[2]))
+
+      // -- the other rules --
+      await press(page.getByTestId("alert-record"))
+      await press(page.getByTestId("alert-streak"))
+      expect(await pressed("alert-record") && !await pressed("alert-streak"), step("P10: the rule switches change at once"))
+      // Today has a good tap and the streak is 3 days, which beats the best streak before today (2 days).
+      await page.waitForFunction(() => window.__notes.length >= 4)
+      const recordNote = (await notes())[3]
+      expect(recordNote.title === "New record" && recordNote.body === "Best streak: 3 days." && recordNote.tag === "record:2026-11-15:streak", step("P10: the record alert shows once when the switch is on and today beats the best streak"), JSON.stringify(recordNote))
+      await page.getByTestId("alert-streak-time").fill("20:30")
+      await page.getByTestId("alert-streak-time").blur()
+      await settle()
+      expect(await page.getByTestId("alert-streak-time").inputValue() === "20:30", step("P10: the streak time field keeps its new value"))
+      await press(page.getByTestId("alert-streak"))
+      await press(page.getByTestId("alert-record"))
+
+      // -- Pomodoro: an alert only when the window is not in front --
+      await page.evaluate(() => { document.hasFocus = () => false })
+      await tab("main")
+      await clockTo("2026-11-15T21:36:00-05:00")
+      await press(row("Read").getByTestId("timer-button"))
+      await page.getByTestId("focus-strip").waitFor()
+      await page.clock.setFixedTime(new Date("2026-11-15T22:02:00-05:00"))
+      await page.waitForFunction(() => document.querySelector('[data-testid="focus-strip"]')?.dataset.phase === "short")
+      await page.waitForFunction(() => window.__notes.length >= 5)
+      const focusNote = (await notes())[4]
+      expect(focusNote.title === "Focus done" && focusNote.body === "25 min, Read. Time for a break." && /^focus:/.test(focusNote.tag), step("P10: a focus block that ends while the window is not in front shows a system alert"), JSON.stringify(focusNote))
+      await page.evaluate(() => { document.hasFocus = () => true })
+      await page.clock.setFixedTime(new Date("2026-11-15T22:07:00-05:00"))
+      await page.waitForFunction(() => document.querySelector('[data-testid="focus-strip"]')?.dataset.phase === "focus")
+      await settle()
+      expect((await notes()).length === 5, step("P10: a break that ends in the front window only beeps and shows the toast, with no system alert"))
+
+      // -- looks --
+      await settings("notifications")
+      await page.locator(".settings-content").evaluate((el) => { el.scrollTop = 0 })
+      await p10Shot("notifications-light")
+      await page.locator(".settings-content").evaluate((el) => { el.scrollTop = el.scrollHeight })
+      await p10Shot("notifications-reminders-light")
+      await press(page.getByTestId("reminder-add"))
+      await form.waitFor()
+      await page.locator(".settings-content").evaluate((el) => { el.scrollTop = el.scrollHeight })
+      await p10Shot("reminder-form-light")
+      await press(page.getByTestId("rem-cancel"))
+      await press(page.locator('[data-act="settings-section"][data-v="display"]'))
+      await press(page.locator('[data-act="theme"][data-v="dark"]'))
+      await press(page.locator('[data-act="settings-section"][data-v="notifications"]'))
+      await page.locator(".settings-content").evaluate((el) => { el.scrollTop = 0 })
+      await p10Shot("notifications-dark")
+      await page.locator(".settings-content").evaluate((el) => { el.scrollTop = el.scrollHeight })
+      await p10Shot("notifications-reminders-dark")
+      if (phone) {
+        await page.setViewportSize({ width: 360, height: 780 })
+        await press(page.locator('[data-act="settings-section"][data-v="display"]'))
+        await setZoom(150)
+        await press(page.locator('[data-act="settings-section"][data-v="notifications"]'))
+        await press(page.getByTestId("reminder-add"))
+        await form.waitFor()
+        const narrow = await page.evaluate(() => { const pane = document.querySelector(".settings-content"); const box = pane.getBoundingClientRect(); const bad = [...pane.querySelectorAll(".settings-row, .rem-grid > *, .settings-control > *")].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && (r.left < box.left - 1 || r.right > box.right + 1) }).length; return { bad, over: pane.scrollWidth > pane.clientWidth + 1 } })
+        expect(narrow.bad === 0 && !narrow.over, step("P10: at 360px with 150% nothing in Notifications is cut off sideways"), JSON.stringify(narrow))
+        await page.locator(".settings-content").evaluate((el) => { el.scrollTop = 0 })
+        await p10Shot("notifications-narrow-dark-150")
+        await page.locator(".settings-content").evaluate((el) => { el.scrollTop = el.scrollHeight })
+        await p10Shot("reminder-form-narrow-dark-150")
+        await press(page.getByTestId("rem-cancel"))
+        await press(page.locator('[data-act="settings-section"][data-v="display"]'))
+        await press(page.locator('[data-act="sizes-reset"]'))
+        await page.setViewportSize({ width: 393, height: 851 })
+        await press(page.locator('[data-act="settings-section"][data-v="notifications"]')).catch(() => {})
+      }
+
+      // -- off --
+      await settings("notifications")
+      await press(dev)
+      expect(!await pressed("alerts-device") && await page.evaluate(() => JSON.parse(localStorage.getItem("x-habit.alerts") ?? "{}").on === false), step("P10: the switch off turns the alerts of this device off"))
+      const count = (await notes()).length
+      await addReminder("Walk", "22:00")
+      await clockTo("2026-11-15T22:20:00-05:00")
+      expect((await notes()).length === count, step("P10: with the switch off a due reminder shows no alert"))
+      await page.evaluate(() => { delete document.hasFocus })
       await settings()
       await press(page.locator('[data-act="theme"][data-v="light"]'))
       await tab("main")

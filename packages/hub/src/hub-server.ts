@@ -11,10 +11,12 @@
 
 import http from "node:http"
 import https from "node:https"
+import { snapshot } from "../../app/src/data/doc"
 import { isAllowedOrigin } from "./origin-policy"
 import { HUB_HOST, hubHosts, lanIpv4 } from "./paths"
 import { CA_CONTENT_TYPE, CA_DER_PATH, CA_FILE_NAME, CA_PEM_PATH, setupPageHtml } from "./setup-page"
 import { sendText, serveStatic } from "./static-files"
+import { createPush, type Push, type PushOptions } from "./push-service"
 import { createHub, type Hub } from "./sync-hub"
 import { caDer, caSummary, type TlsFiles } from "./tls"
 
@@ -27,10 +29,13 @@ export interface HubServerOptions {
   // null: the hub runs on plain HTTP only.
   tls: TlsFiles | null
   log?: (line: string) => void
+  // The push scheduler (Q-A 5.3). The test hub of check:sync sets a short tick and lets a subscription point at a local http address.
+  push?: Partial<Pick<PushOptions, "tickMs" | "allowHttp" | "now" | "send">>
 }
 
 export interface HubServer {
   hub: Hub
+  push: Push
   httpsUrls: string[]
   setupUrls: string[]
   close(): Promise<void>
@@ -66,7 +71,9 @@ export async function startHubServer(options: HubServerOptions): Promise<HubServ
   const allow = (origin: string | undefined): boolean => isAllowedOrigin(origin, { hosts: hubHosts, httpPort: options.httpPort, httpsPort: options.httpsPort })
   const hub = await createHub({ dataDir: options.dataDir, allowOrigin: allow, ...(options.log ? { log: options.log } : {}) })
 
-  const httpsServer = tls ? https.createServer({ cert: tls.cert, key: tls.key }, (req, res) => serveStatic(options.staticDir, req, res)) : null
+  const push = await createPush({ dataDir: options.dataDir, snapshot: () => snapshot(hub.doc), allowOrigin: allow, ...(options.log ? { log: options.log } : {}), ...options.push })
+
+  const httpsServer = tls ? https.createServer({ cert: tls.cert, key: tls.key }, (req, res) => { if (!push.handle(req, res)) serveStatic(options.staticDir, req, res) }) : null
   if (httpsServer) hub.attach(httpsServer)
 
   const httpServer = http.createServer((req, res) => {
@@ -84,6 +91,7 @@ export async function startHubServer(options: HubServerOptions): Promise<HubServ
       res.writeHead(200, { "content-type": CA_CONTENT_TYPE, "content-disposition": `attachment; filename="${CA_FILE_NAME}"`, "cache-control": "no-store" })
       return void res.end(caDer(tls.ca))
     }
+    if (push.handle(req, res)) return
     serveStatic(options.staticDir, req, res)
   })
   hub.attach(httpServer)
@@ -93,17 +101,21 @@ export async function startHubServer(options: HubServerOptions): Promise<HubServ
     await listen(httpServer, options.httpPort)
   } catch (error) {
     await Promise.all([httpsServer ? closeServer(httpsServer) : undefined, closeServer(httpServer)])
+    await push.close()
     await hub.close()
     throw error
   }
+  push.start()
 
   let closing: Promise<void> | null = null
   return {
     hub,
+    push,
     httpsUrls: tls ? urls("https", options.httpsPort) : [],
     setupUrls: urls("http", options.httpPort),
     close() {
       closing ??= (async () => {
+        await push.close()
         await hub.close()
         await Promise.all([httpsServer ? closeServer(httpsServer) : undefined, closeServer(httpServer)])
       })()

@@ -14,8 +14,8 @@
 // with a service worker (x-pdf check notes).
 
 import { execFileSync, spawn } from "node:child_process"
-import { X509Certificate } from "node:crypto"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import crypto, { X509Certificate } from "node:crypto"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
 import http from "node:http"
 import https from "node:https"
 import net from "node:net"
@@ -66,7 +66,7 @@ let hub = null
 let hubOutput = ""
 
 async function startHub() {
-  const env = { ...process.env, X_HABIT_HTTP_PORT: String(HTTP_PORT), X_HABIT_HTTPS_PORT: String(HTTPS_PORT), X_HABIT_DATA_DIR: dataDir }
+  const env = { ...process.env, X_HABIT_HTTP_PORT: String(HTTP_PORT), X_HABIT_HTTPS_PORT: String(HTTPS_PORT), X_HABIT_DATA_DIR: dataDir, X_HABIT_PUSH_TICK_MS: "300", X_HABIT_PUSH_ALLOW_HTTP: "1" }
   const child = spawn("node", ["--import", "tsx", "packages/hub/src/server.ts"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] })
   let output = ""
   child.stdout.on("data", (d) => (output += d))
@@ -625,6 +625,146 @@ try {
   const phoneOff = await phone.page.waitForFunction(() => document.querySelectorAll('[data-testid="cal-weather"]').length === 0, null, { timeout: 10_000 }).then(() => true, () => false)
   expect(phoneOff && (await wxCounts()).phone === 1, phone.step("P32: the switch turned off on the Mac hides the weather on the phone and asks nothing more"), JSON.stringify(await wxCounts()))
   expect((await phone.waitTotal(macTotal32)) === macTotal32 && (await mac.waitTotal(macTotal32)) === macTotal32, phone.step("P32: the forecast and the settings add no points"), macTotal32)
+
+  // ---- P10: alert rules sync, the phone subscribes at the hub, the hub pushes a due reminder to a local mock push service (Q-A 5.3, Q-A 37.5) ----
+  // No request leaves this machine. The "push service" is a server on 127.0.0.1. The hub allows an http endpoint only for that address.
+  {
+    const pushes = []
+    const uaKeys = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" })
+    const uaJwk = uaKeys.publicKey.export({ format: "jwk" })
+    const uaPublic = Buffer.concat([Buffer.from([4]), Buffer.from(uaJwk.x, "base64url"), Buffer.from(uaJwk.y, "base64url")])
+    const authSecret = crypto.randomBytes(16)
+    const hkdf = (ikm, salt, info, length) => Buffer.from(crypto.hkdfSync("sha256", ikm, salt, info, length))
+    // What a phone does with a push message (RFC 8291, one record).
+    const decrypt = (buf) => {
+      const salt = buf.subarray(0, 16), idLength = buf[20], asPublic = buf.subarray(21, 21 + idLength), data = buf.subarray(21 + idLength)
+      const as = crypto.createPublicKey({ key: { kty: "EC", crv: "P-256", x: asPublic.subarray(1, 33).toString("base64url"), y: asPublic.subarray(33, 65).toString("base64url") }, format: "jwk" })
+      const ikm = hkdf(crypto.diffieHellman({ privateKey: uaKeys.privateKey, publicKey: as }), authSecret, Buffer.concat([Buffer.from("WebPush: info\0"), uaPublic, asPublic]), 32)
+      const d = crypto.createDecipheriv("aes-128-gcm", hkdf(ikm, salt, Buffer.from("Content-Encoding: aes128gcm\0"), 16), hkdf(ikm, salt, Buffer.from("Content-Encoding: nonce\0"), 12))
+      d.setAuthTag(data.subarray(data.length - 16))
+      const plain = Buffer.concat([d.update(data.subarray(0, data.length - 16)), d.final()])
+      return plain.subarray(0, plain.lastIndexOf(2)).toString()
+    }
+    const verifyVapid = (value, publicKey) => {
+      const m = /^vapid t=([\w-]+)\.([\w-]+)\.([\w-]+), k=([\w-]+)$/.exec(value ?? "")
+      if (!m || m[4] !== publicKey) return false
+      const raw = Buffer.from(publicKey, "base64url")
+      const key = crypto.createPublicKey({ key: { kty: "EC", crv: "P-256", x: raw.subarray(1, 33).toString("base64url"), y: raw.subarray(33, 65).toString("base64url") }, format: "jwk" })
+      const body = JSON.parse(Buffer.from(m[2], "base64url").toString())
+      return crypto.verify("sha256", Buffer.from(`${m[1]}.${m[2]}`), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(m[3], "base64url")) && body.exp * 1000 > Date.now() && body.aud === `http://127.0.0.1:${pushServer.address().port}`
+    }
+    const pushServer = http.createServer((req, res) => {
+      const chunks = []
+      req.on("data", (c) => chunks.push(c))
+      req.on("end", () => { pushes.push({ url: req.url, host: req.headers.host, headers: req.headers, body: Buffer.concat(chunks) }); res.writeHead(201); res.end() })
+    })
+    await new Promise((resolve) => pushServer.listen(0, "127.0.0.1", resolve))
+    const endpoint = `http://127.0.0.1:${pushServer.address().port}/push/phone-1`
+    try {
+      // The phone page gets a fake service worker registration with a push manager that makes a subscription for the mock service.
+      const mockFn = (args) => {
+        const w = window
+        w.__notes = []
+        w.__push = { sub: null }
+        function N(title, o) { w.__notes.push({ title, ...(o || {}), via: "ctor" }) }
+        Object.defineProperty(N, "permission", { get: () => "granted" })
+        N.requestPermission = async () => "granted"
+        w.Notification = N
+        const reg = {
+          showNotification: async (title, o) => { w.__notes.push({ title, ...(o || {}), via: "sw" }) },
+          pushManager: {
+            getSubscription: async () => w.__push.sub,
+            subscribe: async () => { w.__push.sub = { endpoint: args.endpoint, toJSON: () => ({ endpoint: args.endpoint, keys: { p256dh: args.p256dh, auth: args.auth } }), unsubscribe: async () => { w.__push.sub = null; return true } }; return w.__push.sub },
+          },
+        }
+        if (navigator.serviceWorker) navigator.serviceWorker.getRegistration = async () => reg
+      }
+      await phone.context.addInitScript(mockFn, { endpoint, p256dh: uaPublic.toString("base64url"), auth: authSecret.toString("base64url") })
+      await phone.page.reload()
+      await phone.page.getByTestId("tab-main").waitFor()
+      expect((await phone.syncState("synced")) === "synced", phone.step("P10: the phone reloads with a fake push manager and is synced"))
+
+      const settingsOn = async (device, section = "notifications") => {
+        if (!await device.page.getByTestId("settings-window").isVisible()) {
+          await device.tab("main")
+          await device.press(device.page.locator('[data-act="settings"]:visible'))
+        }
+        await device.press(device.page.locator(`[data-act="settings-section"][data-v="${section}"]`))
+      }
+      const pressed = async (device, id) => (await device.page.getByTestId(id).getAttribute("aria-pressed")) === "true"
+      const subscriptionsFile = path.join(dataDir, "push", "subscriptions.json")
+      const readSubs = () => { try { return JSON.parse(readFileSync(subscriptionsFile, "utf8")) } catch { return [] } }
+      const waitFor = async (fn, ms = 10_000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 100)) } return false }
+
+      // A task with no tap today, so that "skip if done today" does not hide the reminder. The Mac sets the rules.
+      await makeTask(mac, "Remind me")
+      await settingsOn(mac)
+      await mac.press(mac.page.getByTestId("alert-streak"))
+      const now = new Date()
+      const minutes = Math.max(0, now.getHours() * 60 + now.getMinutes() - 1)
+      const due = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`
+      await mac.press(mac.page.getByTestId("reminder-add"))
+      await mac.page.getByTestId("reminder-form").waitFor()
+      await mac.page.getByTestId("rem-task").selectOption({ label: "Remind me" })
+      await mac.page.getByTestId("rem-time").fill(due)
+      await mac.press(mac.page.getByTestId("rem-save"))
+      await mac.page.waitForTimeout(150)
+      await mac.shot("p10-rules")
+      await settingsOn(phone)
+      const ruleRow = phone.page.locator('.settings-row[data-setting^="reminder-"]:not(.reminder-form)').filter({ hasText: "Remind me" })
+      const sees = await ruleRow.first().waitFor({ timeout: 10_000 }).then(() => true, () => false)
+      expect(sees && !await pressed(phone, "alert-streak") && (await ruleRow.first().textContent()).includes(due), phone.step("P10: a rule set on the Mac (streak off, a task reminder) shows in the Notifications section of the phone"), due)
+      expect(!await pressed(phone, "alerts-device") && readSubs().length === 0, phone.step("P10: the phone switch is off at first and the hub has no subscription"))
+
+      // The phone switches alerts on: it subscribes at the hub.
+      await phone.press(phone.page.getByTestId("alerts-device"))
+      const subscribed = await waitFor(() => readSubs().length === 1)
+      const subs = readSubs()
+      expect(subscribed && subs[0].endpoint === endpoint && await pressed(phone, "alerts-device"), phone.step("P10: switching alerts on subscribes the phone at the hub, in its data folder"), JSON.stringify(subs.map((s) => ({ endpoint: s.endpoint }))))
+      const vapidFile = path.join(dataDir, "push", "vapid.json")
+      const keyBody = JSON.parse((await get(`${BASE}/push/key`)).body.toString())
+      const vapidMode = statSync(vapidFile).mode & 0o777
+      expect(existsSync(vapidFile) && vapidMode === 0o600 && Object.keys(keyBody).join() === "key" && keyBody.key.length === 87, "P10: the hub keeps its VAPID key in its data folder (mode 600) and shows only the public key", `mode ${vapidMode.toString(8)}`)
+
+      // The reminder is due, so the hub sends one push to the mock service.
+      const arrived = await waitFor(() => pushes.length >= 1)
+      expect(arrived, "P10: the hub sends a push for a due reminder to the subscribed endpoint")
+      const first = pushes[0]
+      let note = null
+      try { note = JSON.parse(decrypt(first.body)) } catch (error) { note = { error: String(error) } }
+      expect(first.url === "/push/phone-1" && first.headers["content-encoding"] === "aes128gcm" && first.headers["ttl"] !== undefined && verifyVapid(first.headers["authorization"], keyBody.key), "P10: the push is encrypted (aes128gcm) and carries a valid VAPID token", `${first.headers["content-encoding"]} ${first.headers["ttl"]}`)
+      expect(note.title === "Remind me" && note.body === "Time for this task." && /^task:.+:\d{4}-\d{2}-\d{2}$/.test(note.tag ?? ""), "P10: the phone can read the push: title is the task and the tag names the event", JSON.stringify(note))
+      await phone.page.waitForTimeout(1500)
+      expect(pushes.length === 1, "P10: the same due reminder is pushed once, not at each hub tick", `${pushes.length} pushes`)
+      expect(pushes.every((p) => p.host.startsWith("127.0.0.1:")), "P10: every push went to the local mock service on 127.0.0.1")
+      const inApp = await phone.page.evaluate(() => window.__notes.map((n) => n.title + "|" + n.tag))
+      expect(inApp.length <= 1 && inApp.every((x) => x.startsWith("Remind me|task:")), phone.step("P10: the open phone shows its own alert with the same tag, so a push replaces it"), inApp.join(","))
+      await phone.shot("p10-alerts-on")
+
+      // Switch off: the subscription goes at the hub, and a new due reminder is not pushed.
+      await phone.press(phone.page.getByTestId("alerts-device"))
+      const gone = await waitFor(() => readSubs().length === 0)
+      expect(gone && !await pressed(phone, "alerts-device"), phone.step("P10: switching alerts off removes the subscription at the hub"))
+      const before = pushes.length
+      await mac.press(mac.page.getByTestId("reminder-add"))
+      await mac.page.getByTestId("reminder-form").waitFor()
+      await mac.page.getByTestId("rem-task").selectOption({ label: "Remind me" })
+      await mac.page.getByTestId("rem-time").fill(due)
+      await mac.press(mac.page.getByTestId("rem-save"))
+      await mac.page.waitForTimeout(1500)
+      expect(pushes.length === before, "P10: with no subscription the hub sends no push")
+
+      // Put the rules back. Each rule change is one log row and no Undo step, so the later rows keep their totals.
+      for (let i = 0; i < 2; i++) await mac.press(mac.page.locator('[data-testid="reminder-del"]').first())
+      await mac.page.waitForTimeout(150)
+      await mac.press(mac.page.getByTestId("alert-streak"))
+      expect(await pressed(mac, "alert-streak") && await mac.page.locator('.settings-row[data-setting^="reminder-"]:not(.reminder-form)').count() === 0, mac.step("P10: the rules are back to the defaults"))
+      await mac.tab("main")
+      await phone.tab("main")
+    } finally {
+      pushServer.close()
+    }
+  }
 
   // ---- P22: a chain setting and a chain bonus on one device show the same totals on the other (Q-A 21.2, Q-A 21.3) ----
   const base22 = await mac.waitTotal(await phone.total())

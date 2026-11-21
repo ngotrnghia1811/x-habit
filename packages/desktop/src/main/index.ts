@@ -5,6 +5,7 @@ import { isAppPage, registerAppScheme, serveAppFiles } from "./app-protocol"
 import { enterBackgroundMode } from "./background-mode"
 import { createWindow } from "./create-window"
 import { hubHost, hubPort } from "./hub-address"
+import { registerNotify } from "./notify"
 import { isWindowColor, loadWindowColor, saveWindowColor } from "./window-color"
 
 setUpUserData()
@@ -33,7 +34,7 @@ app.on("second-instance", () => {
 app.on("activate", () => {
   if (app.isReady() && !mainWindow) openWindow()
 })
-// No hidden background work until P10 (Q-A 6.4).
+// WHY quit: the app has no login item and no tray (Q-A 6.4, Q-A 5.3). A quit Mac app shows no alerts. The hub pushes only to the phone.
 app.on("window-all-closed", () => app.quit())
 
 void app.whenReady().then(() => {
@@ -43,6 +44,7 @@ void app.whenReady().then(() => {
     mainWindow.setBackgroundColor(color)
     saveWindowColor(paths.windowColorFile, color)
   })
+  registerNotify(() => mainWindow, process.env["X_HABIT_TEST_NOTIFY"] === "1")
   setAppMenu((command) => mainWindow?.webContents.send("x-habit:command", command))
   openWindow()
 })

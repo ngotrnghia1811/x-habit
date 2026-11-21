@@ -50,5 +50,27 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(caches.open(CACHE).then((cache) => cache.match(path)).then((hit) => hit || fetch(request)))
   }
 })
+
+// An alert that the hub pushes while the app is closed (Q-A 5.3). The payload is JSON: title, body, tag.
+// The tag is the key of the alert, so the same alert never shows twice on one device.
+self.addEventListener("push", (event) => {
+  let data = {}
+  try { data = event.data ? event.data.json() : {} } catch { data = {} }
+  const title = typeof data.title === "string" && data.title ? data.title : "x-habit"
+  const options = { body: typeof data.body === "string" ? data.body : "", icon: "/icon-192.png" }
+  if (typeof data.tag === "string" && data.tag) options.tag = data.tag
+  event.waitUntil(self.registration.showNotification(title, options))
+})
+
+// A tap on the alert opens the app, or brings its window to the front.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close()
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      const open = list.find((client) => "focus" in client)
+      return open ? open.focus() : self.clients.openWindow(PAGES[PAGES.length - 1])
+    }),
+  )
+})
 `
 }

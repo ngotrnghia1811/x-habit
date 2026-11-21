@@ -1,3 +1,4 @@
+import { daysText } from "../data/alerts"
 import { TAP_LEN_RANGE } from "../data/day"
 import { POMODORO_RANGE, type PomodoroNumber } from "../data/focus"
 import { fmt, shortDate } from "../data/format"
@@ -13,12 +14,14 @@ const SECTIONS = [
   ["daily", "Daily", "clock", "#0a7f95"],
   ["calendar", "Calendar", "calendar", "#0e8fa8"],
   ["pomodoro", "Pomodoro", "timer", "#b4489a"],
+  ["notifications", "Notifications", "bell", "#d6336c"],
   ["sync", "Sync", "sync", "#16824b"],
   ["shortcuts", "Shortcuts", "tasks", "#1f4fbf"],
   ["about", "About", "spark", "#c73375"],
 ] as const
 export type SettingsSection = typeof SECTIONS[number][0]
-interface Row { key: string; label: string; hint: string; words: string; control: string }
+// lead: a small icon before the label. note: a line under the hint. raw: the control is the whole row.
+interface Row { key: string; label: string; hint: string; words: string; control: string; lead?: string; note?: string; raw?: boolean }
 
 export function matchesSetting(query: string, text: string): boolean {
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
@@ -33,7 +36,14 @@ export function syncRow(sync: SyncView): string {
 // The Place field (Q-A 36.8): the text that the user typed, and the answer under it.
 export interface PlaceState { text: string | null; note: string }
 
-export function settingsContent(v: ViewData, look: Pick<Look, "theme" | "displaySizes">, sync: SyncView, section: SettingsSection, query: string, place: PlaceState = { text: null, note: "" }): string {
+// The Notifications section (Q-A 5.3): the switch of this device, one line when the system refuses, and the draft of a task reminder.
+export interface ReminderDraft { id: string | null; taskId: string; time: string; days: number[]; skip: boolean; note: string }
+export interface AlertUi { on: boolean; device: "Mac" | "phone"; note: string; edit: ReminderDraft | null }
+export const NO_ALERT_UI: AlertUi = { on: false, device: "Mac", note: "", edit: null }
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+const DAY_LETTERS = ["S", "M", "T", "W", "T", "F", "S"]
+
+export function settingsContent(v: ViewData, look: Pick<Look, "theme" | "displaySizes">, sync: SyncView, section: SettingsSection, query: string, place: PlaceState = { text: null, note: "" }, alertUi: AlertUi = NO_ALERT_UI): string {
   const { d, s } = v
   const sizes = look.displaySizes
   const step = (key: PomodoroNumber, label: string, unit: string): string => {
@@ -53,6 +63,37 @@ export function settingsContent(v: ViewData, look: Pick<Look, "theme" | "display
   const unitControl = `<span class="seg" role="group" aria-label="Units">${(["c", "f"] as const).map((u) => `<button data-act="weather-unit" data-v="${u}" data-testid="weather-unit-${u}" aria-pressed="${s.settings.tempUnit === u}">°${u.toUpperCase()}</button>`).join("")}</span>`
   const switchControl = (key: "autoBreak" | "sound", label: string): string => `<button class="sw2" data-act="pomo-switch" data-v="${key}" data-testid="pomo-${key}" aria-pressed="${s.settings[key]}" aria-label="${label}"><i></i></button>`
   const seg = (label: string, act: string, choices: readonly string[], value: string): string => `<span class="seg" role="group" aria-label="${label}">${choices.map((key) => `<button data-act="${act}" data-v="${key}" aria-pressed="${value === key}">${key[0]!.toUpperCase() + key.slice(1)}</button>`).join("")}</span>`
+  const rules = s.settings.alerts
+  const badge = (icon: string, color: string): string => `<span class="sicon sm" style="background:${esc(color)}">${ic(icon, 15)}</span>`
+  const alertSwitch = (act: string, v: string, label: string, on: boolean, testid: string): string => `<button class="sw2" data-act="${act}" data-v="${v}" data-testid="${testid}" aria-pressed="${on}" aria-label="${esc(label)}"><i></i></button>`
+  const taskLine = (id: string): string => {
+    const names: string[] = []
+    for (let t = d.byId.get(id), n = 0; t && n < 20; t = t.parentId ? d.byId.get(t.parentId) : undefined, n++) names.unshift(t.name)
+    return names.join(" › ")
+  }
+  const reminderRows = (): Row[] => {
+    const out: Row[] = [{ key: "reminders", label: "Task reminders", hint: "An alert at a time, on the days you pick", words: "notifications alerts reminders task time weekdays add", control: ibtn("reminder-add", "plus", "Add a reminder", { tone: "ok", testid: "reminder-add" }) }]
+    const edit = alertUi.edit
+    if (edit) {
+      const tasks = s.tasks.filter((t) => t.state === "active")
+      const options = tasks.map((t) => `<option value="${esc(t.id)}" ${t.id === edit.taskId ? "selected" : ""}>${esc(taskLine(t.id))}</option>`).join("")
+      const days = [1, 2, 3, 4, 5, 6, 0].map((day) => `<button type="button" class="day-chip" data-act="rem-day" data-v="${day}" aria-pressed="${edit.days.includes(day)}" aria-label="${DAY_NAMES[day]}" title="${DAY_NAMES[day]}">${DAY_LETTERS[day]}</button>`).join("")
+      out.push({ key: "reminder-edit", label: "", hint: "", words: "notifications alerts reminders task time weekdays edit", raw: true, control: `<div class="settings-row reminder-form" data-setting="reminder-edit" data-testid="reminder-form"><div class="rem-grid"><select class="inp" data-f="rem-task" data-testid="rem-task" aria-label="Task">${options || '<option value="">No active task</option>'}</select><input class="inp" type="time" data-f="rem-time" data-testid="rem-time" aria-label="Reminder time" value="${esc(edit.time)}"><span class="days" role="group" aria-label="Days">${days}</span><span class="rem-skip">Skip if done today ${alertSwitch("rem-skip", "skip", "Skip if done today", edit.skip, "rem-skip")}</span><span class="rem-actions">${ibtn("reminder-save", "tick", "Save the reminder", { tone: "ok", testid: "rem-save" })}${ibtn("reminder-cancel", "close", "Cancel", { testid: "rem-cancel" })}</span></div><small class="alert-note bad" data-testid="rem-note" role="status">${esc(edit.note)}</small></div>` })
+    }
+    for (const r of rules.tasks) {
+      const task = d.byId.get(r.taskId)
+      const live = task?.state === "active"
+      out.push({
+        key: `reminder-${r.id}`,
+        label: task?.name ?? "Deleted task",
+        lead: badge(task?.icon ?? "bell", live ? task?.color ?? "#6b7280" : "#8a8f98"),
+        hint: `${r.time} · ${daysText(r.days)} · ${r.skip ? "skip if done today" : "always"}${live ? "" : " · task is not active, so no alerts"}`,
+        words: `notifications alerts reminders task ${task?.name ?? ""} ${r.time}`,
+        control: `${ibtn("reminder-edit", "edit", "Edit the reminder", { id: r.id, tone: "ac", testid: "reminder-edit" })}${ibtn("reminder-del", "trash", "Delete the reminder", { id: r.id, tone: "bad", testid: "reminder-del" })}`,
+      })
+    }
+    return out
+  }
   const rows: Record<SettingsSection, Row[]> = {
     display: [
       { key: "theme", label: "Theme", hint: "Light, Dark or follow this device", words: "appearance color colour system", control: seg("Theme", "theme", ["light", "dark", "system"], look.theme) },
@@ -82,6 +123,15 @@ export function settingsContent(v: ViewData, look: Pick<Look, "theme" | "display
       { key: "autoBreak", label: "Start break by itself", hint: "The next focus block always waits for your tap", words: "pomodoro timer break auto automatic switch", control: switchControl("autoBreak", "Start break by itself") },
       { key: "sound", label: "Sound at the end", hint: "A short beep when a block or a break ends, while the app is open", words: "pomodoro timer sound beep audio alert switch", control: switchControl("sound", "Sound at the end") },
     ],
+    notifications: [
+      { key: "alerts-device", label: `Alerts on this ${alertUi.device}`, hint: `Alerts show on this ${alertUi.device} only. The rules below are shared.`, words: "notifications alerts push permission device switch on off phone mac", lead: badge("bell", "#d6336c"), note: alertUi.note, control: alertSwitch("alerts-device", "device", `Alerts on this ${alertUi.device}`, alertUi.on, "alerts-device") },
+      { key: "alert-streak", label: "Streak reminder", hint: "If you have no good tap yet today", words: "notifications alerts streak daily time good tap reminder evening", lead: badge("flame", "#e8590c"), control: `<input class="inp" type="time" data-f="alert-streak-time" data-testid="alert-streak-time" aria-label="Streak reminder time" value="${esc(rules.streak.time)}">${alertSwitch("alert-switch", "streak", "Streak reminder", rules.streak.on, "alert-streak")}` },
+      { key: "alert-focus", label: "Pomodoro: focus and break end", hint: "A system alert when the window is not in front", words: "notifications alerts pomodoro focus break timer end", lead: badge("timer", "#b4489a"), control: alertSwitch("alert-switch", "focus", "Pomodoro alerts", rules.focus, "alert-focus") },
+      { key: "alert-goal", label: "Round goal reached", hint: "One alert when the round total reaches the goal", words: "notifications alerts goal round total target reached", lead: badge("target", "#2f9e44"), control: alertSwitch("alert-switch", "goal", "Round goal alert", rules.goal, "alert-goal") },
+      { key: "alert-record", label: "New record: best day or best streak", hint: "Off at first", words: "notifications alerts record best day streak trophy", lead: badge("trophy", "#c26c00"), control: alertSwitch("alert-switch", "record", "New record alert", rules.record, "alert-record") },
+      ...reminderRows(),
+      { key: "alerts-note", label: "", hint: "", words: "notifications alerts phone closed hub mac awake online", raw: true, control: `<p class="alert-foot">The phone has the same section. With the phone app closed, alerts come from the hub on this Mac, so the Mac must be awake and online.</p>` },
+    ],
     sync: [{ key: "sync", label: "Sync", hint: "Hub address and connection state", words: "synced syncing offline off hub address connection wifi device", control: syncRow(sync) }],
     shortcuts: [
       ...["Main", "Daily", "Tasks", "Calendar", "Stats"].map((label, index) => ({ key: `view-${index + 1}`, label: `Open ${label}`, hint: "Switch views on a wide Mac window", words: "keyboard shortcut cmd command view navigation", control: `<kbd>Cmd+${index + 1}</kbd>` })),
@@ -98,7 +148,7 @@ export function settingsContent(v: ViewData, look: Pick<Look, "theme" | "display
     if (!searching && key !== section) return []
     const found = rows[key].filter((r) => !searching || matchesSetting(query, `${label} ${r.label} ${r.hint} ${r.words}`))
     if (!found.length) return []
-    return [`<section aria-label="${label}"><h3>${label}</h3>${found.map((r) => r.key === "sync" ? r.control : `<div class="settings-row${r.key === "preview" ? " preview-setting" : ""}" data-setting="${r.key}"><span class="lab">${esc(r.label)}<small>${esc(r.hint)}</small></span><div class="settings-control">${r.control}</div></div>`).join("")}</section>`]
+    return [`<section aria-label="${label}"><h3>${label}</h3>${found.map((r) => r.key === "sync" || r.raw ? r.control : `<div class="settings-row${r.key === "preview" ? " preview-setting" : ""}" data-setting="${r.key}"><span class="lab">${r.lead ?? ""}<span class="lab-text">${esc(r.label)}<small>${esc(r.hint)}</small>${r.note ? `<small class="alert-note bad" data-testid="alerts-note" role="status">${esc(r.note)}</small>` : ""}</span></span><div class="settings-control">${r.control}</div></div>`).join("")}</section>`]
   }).join("")
   return result || `<p class="empty" role="status">No settings match “${esc(query)}”. Try theme, size, zoom or goal.</p>`
 }
@@ -111,6 +161,8 @@ export class SettingsWindow {
   private opener: HTMLElement | null = null
   // The Place field: the typed text until a place is found, and the line under it.
   place: PlaceState = { text: null, note: "" }
+  // The Notifications section: this device's switch, its refusal line and the open reminder form.
+  alertUi: AlertUi = { ...NO_ALERT_UI }
 
   constructor(root: HTMLElement, private readonly look: Look, private readonly sync: SyncView) {
     this.dialog.className = "settings-window"
@@ -194,7 +246,7 @@ export class SettingsWindow {
     const draft = focused instanceof HTMLInputElement && (field === "goal-round" || field === "weather-place") ? { text: focused.value, start: focused.selectionStart, end: focused.selectionEnd } : null
     const act = focused?.dataset["act"]
     const value = focused?.dataset["v"]
-    pane.innerHTML = settingsContent(this.view, this.look, this.sync, this.section, this.query, this.place)
+    pane.innerHTML = settingsContent(this.view, this.look, this.sync, this.section, this.query, this.place, this.alertUi)
     pane.scrollTop = scroll
     for (const button of this.dialog.querySelectorAll<HTMLElement>('[data-act="settings-section"]')) {
       const chosen = !this.query.trim() && button.dataset["v"] === this.section
