@@ -2,6 +2,8 @@ import { addDays, dayStart } from "../data/derive"
 import { fmt, signed } from "../data/format"
 import { dailyPoints, dateKey, monthDays, weekStart, type DayPoints } from "../data/stats"
 import type { LogEntry, Tap } from "../data/types"
+import { chipText, dayView, type DayWeather } from "../data/weather"
+import type { WeatherView } from "../data/weather-feed"
 import { esc, ibtn, ic } from "./icons"
 import type { ViewData } from "./view-state"
 
@@ -24,14 +26,21 @@ export function tapName(tap: Tap, v: ViewData, saved: ReadonlyMap<string, string
   return v.d.byId.get(tap.taskId)?.name ?? "Missing task"
 }
 
-function dayButton(day: number, v: ViewData, points: DayPoints | undefined, week: boolean): string {
+// The forecast of one day (Q-A 36.7): a colored icon, the high and the low, and the rain chance from 30%. The tip has the full words.
+function weatherCell(d: DayWeather): string {
+  const w = dayView(d)
+  return `<span class="cal-weather" data-testid="cal-weather" title="${esc(w.tip)}"><span class="cal-wx wx-${w.kind}">${ic(`wx-${w.kind}`, 15)}<span class="wx-t"><b>${w.hi}</b><i>/${w.lo}</i></span></span>${w.rain !== null ? `<span class="cal-rain" data-testid="cal-rain">${ic("drop", 11)}${w.rain}%</span>` : ""}</span>`
+}
+
+function dayButton(day: number, v: ViewData, points: DayPoints | undefined, week: boolean, wx?: DayWeather): string {
   const selected = day === dayStart(v.ui.calendarDay)
   const outside = !week && new Date(day).getMonth() !== new Date(v.ui.calendarDay).getMonth()
   const state = !points ? "empty-day" : points.net > 0 ? "positive-day" : points.net < 0 ? "negative-day" : "zero-day"
-  return `<button class="cal-day ${state}${outside ? " outside" : ""}" data-act="calendar-day" data-v="${day}" data-date="${dateKey(day)}" aria-pressed="${selected}" aria-label="${esc(dayText(day, points))}" ${day === dayStart(Date.now()) ? 'aria-current="date"' : ""}>
+  const label = wx ? `${dayText(day, points)}. ${dayView(wx).tip}` : dayText(day, points)
+  return `<button class="cal-day ${state}${outside ? " outside" : ""}${wx ? " has-wx" : ""}" data-act="calendar-day" data-v="${day}" data-date="${dateKey(day)}" aria-pressed="${selected}" aria-label="${esc(label)}" ${day === dayStart(Date.now()) ? 'aria-current="date"' : ""}>
   ${week ? `<small>${new Date(day).toLocaleDateString("en-GB", { weekday: "short" })}</small>` : ""}
   <span class="cal-number">${new Date(day).getDate()}${points?.good ? `<span class="stk">${ic("flame", 12)}</span>` : ""}</span>
-  <b>${points ? fmt(points.net) : "·"}</b></button>`
+  <b>${points ? fmt(points.net) : "·"}</b>${wx ? weatherCell(wx) : ""}</button>`
 }
 
 // The saved text of each tap. A moved tap lost the time of its drop, so its "at HH:MM" ends are cut here (Q-A 26.4).
@@ -63,7 +72,7 @@ export function dayDetail(v: ViewData, log: readonly LogEntry[], openDay: boolea
   <p class="scope-note">${selected?.taps.filter((t) => !t.chainBreak).length ?? 0} effective taps · All tags and rounds · Local time</p>${taps || '<p class="empty">No taps on this day.</p>'}<p class="scope-note">Undone and deleted taps do not count here. See Click log for the full history.</p></section>`
 }
 
-export function calendarTab(v: ViewData, log: readonly LogEntry[]): string {
+export function calendarTab(v: ViewData, log: readonly LogEntry[], weather: WeatherView | null = null): string {
   const day = dayStart(v.ui.calendarDay)
   const week = v.ui.calendarView === "week"
   const points = dailyPoints(v.d.points)
@@ -72,7 +81,7 @@ export function calendarTab(v: ViewData, log: readonly LogEntry[]): string {
   const label = week ? `${new Date(start).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} – ${new Date(addDays(start, 6)).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`
     : new Date(day).toLocaleDateString("en-GB", { month: "long", year: "numeric" })
   return `<div class="th calendar-head"><h2>${ic("calendar", 21)} Calendar</h2><div class="seg" aria-label="Calendar view">${["month", "week"].map((view) => `<button data-act="calendar-view" data-v="${view}" aria-pressed="${v.ui.calendarView === view}">${view[0]?.toUpperCase()}${view.slice(1)}</button>`).join("")}</div></div>
-  <section class="stat-panel calendar-panel"><div class="calendar-nav"><h3 data-testid="calendar-label">${label}</h3><div class="vrow"><button class="ib t-ac cal-prev" data-act="calendar-move" data-v="-1" aria-label="Previous ${week ? "week" : "month"}" title="Previous ${week ? "week" : "month"}">${ic("chev", 18)}</button>${ibtn("calendar-today", "today", "Today", { tone: "info" })}<button class="ib t-ac" data-act="calendar-move" data-v="1" aria-label="Next ${week ? "week" : "month"}" title="Next ${week ? "week" : "month"}">${ic("chev", 18)}</button></div></div>
-  <div class="calendar-scroll" tabindex="0" aria-label="${week ? "Week" : "Month"} dates"><div class="calendar-grid ${week ? "week-grid" : "month-grid"}" data-testid="calendar-grid">${week ? "" : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => `<span class="weekday">${d}</span>`).join("")}${days.map((d) => dayButton(d, v, points.get(d), week)).join("")}</div></div><p class="scope-note">Net points · Flame = a good tap · 0 = taps balanced · · = no taps</p></section>
+  <section class="stat-panel calendar-panel"><div class="calendar-nav"><h3 data-testid="calendar-label">${label}</h3>${weather ? `<span class="wx-chip${weather.fetched ? "" : " muted"}" data-testid="weather-chip">${ic("wx-partly", 14)}${esc(chipText(weather.place, weather.fetched))}</span>` : ""}<div class="vrow"><button class="ib t-ac cal-prev" data-act="calendar-move" data-v="-1" aria-label="Previous ${week ? "week" : "month"}" title="Previous ${week ? "week" : "month"}">${ic("chev", 18)}</button>${ibtn("calendar-today", "today", "Today", { tone: "info" })}<button class="ib t-ac" data-act="calendar-move" data-v="1" aria-label="Next ${week ? "week" : "month"}" title="Next ${week ? "week" : "month"}">${ic("chev", 18)}</button></div></div>
+  <div class="calendar-scroll" tabindex="0" aria-label="${week ? "Week" : "Month"} dates"><div class="calendar-grid ${week ? "week-grid" : "month-grid"}" data-testid="calendar-grid">${week ? "" : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => `<span class="weekday">${d}</span>`).join("")}${days.map((d) => dayButton(d, v, points.get(d), week, weather?.days.get(dateKey(d)))).join("")}</div></div><p class="scope-note">Net points · Flame = a good tap · 0 = taps balanced · · = no taps</p></section>
   ${dayDetail(v, log, true)}`
 }

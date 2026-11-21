@@ -572,6 +572,60 @@ try {
   await phone.tab("main")
   await mac.tab("main")
 
+  // ---- P32: a place set on one device shows in Settings on the other, and each device asks Open-Meteo itself (Q-A 36.8, Q-A 36.9) ----
+  // WHY the page answers itself: the service worker of the app lets Playwright WebKit miss cross-origin requests, so a route can not mock them there.
+  // The page replaces fetch for the two Open-Meteo hosts only. Nothing reaches the real internet.
+  const mockWeather = (page) => page.evaluate(() => {
+    const real = window.fetch.bind(window)
+    window.__wx = { geo: 0, forecast: 0, other: 0 }
+    window.fetch = async (input, init) => {
+      const u = new URL(typeof input === "string" ? input : input.url)
+      const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } })
+      if (u.hostname === "geocoding-api.open-meteo.com") { window.__wx.geo++; return json({ results: [{ name: "Ho Chi Minh City", latitude: 10.82, longitude: 106.63, timezone: "Asia/Ho_Chi_Minh" }] }) }
+      if (u.hostname === "api.open-meteo.com") {
+        window.__wx.forecast++
+        const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` })
+        const hours = days.flatMap((d) => Array.from({ length: 24 }, (_, h) => `${d}T${String(h).padStart(2, "0")}:00`))
+        return json({ daily: { time: days, weather_code: [0, 2, 3, 61, 71, 95, 45], temperature_2m_max: [18, 19, 20, 17, 2, 21, 22], temperature_2m_min: [9, 10, 11, 12, -3, 14, 15], precipitation_probability_max: [0, 10, 29, 60, 80, 30, null] }, hourly: { time: hours, weather_code: hours.map(() => 1), temperature_2m: hours.map(() => 10), precipitation_probability: hours.map(() => 5) } })
+      }
+      if (/open-meteo/.test(u.hostname)) window.__wx.other++
+      return real(input, init)
+    }
+  })
+  await mockWeather(mac.page)
+  await mockWeather(phone.page)
+  const wxCounts = async () => { const m = await mac.page.evaluate(() => window.__wx), p = await phone.page.evaluate(() => window.__wx); return { mac: m.forecast, phone: p.forecast, geo: m.geo + p.geo, other: m.other + p.other } }
+  const macTotal32 = await mac.total()
+  await mac.press(mac.page.locator('[data-act="settings"]:visible'))
+  await mac.press(mac.page.locator('[data-act="settings-section"][data-v="calendar"]'))
+  await mac.page.getByTestId("weather-place").fill("Ho Chi Minh City")
+  await mac.page.getByTestId("weather-place").press("Enter")
+  await mac.page.waitForFunction(() => document.querySelector('[data-testid="weather-place-note"]')?.textContent?.includes("Ho Chi Minh City"))
+  await mac.press(mac.page.locator('[data-act="settings-close"]'))
+  await mac.tab("calendar")
+  await mac.page.getByTestId("cal-weather").first().waitFor({ timeout: 10_000 })
+  expect(await mac.page.getByTestId("cal-weather").count() === 7 && (await wxCounts()).mac === 1, mac.step("P32: the Mac shows seven days of weather after one request"), `${await mac.page.getByTestId("cal-weather").count()} ${JSON.stringify(await wxCounts())}`)
+  // The phone gets the place and the switch through the shared document, and then asks Open-Meteo itself.
+  await phone.press(phone.page.locator('[data-act="settings"]:visible'))
+  await phone.press(phone.page.locator('[data-act="settings-section"][data-v="calendar"]'))
+  const phonePlace = await phone.page.waitForFunction(() => document.querySelector('[data-testid="weather-place-note"]')?.textContent?.includes("Ho Chi Minh City") && document.querySelector('[data-testid="weather-switch"]')?.getAttribute("aria-pressed") === "true", null, { timeout: 10_000 }).then(() => true, () => false)
+  expect(phonePlace, phone.step("P32: a place set on the Mac shows in Settings on the phone with the switch on"))
+  await phone.shot("p32-settings-synced")
+  await phone.press(phone.page.locator('[data-act="settings-close"]'))
+  await phone.tab("calendar")
+  await phone.page.getByTestId("cal-weather").first().waitFor({ timeout: 10_000 })
+  expect(await phone.page.getByTestId("cal-weather").count() === 7 && (await wxCounts()).phone === 1 && (await wxCounts()).geo === 1 && (await wxCounts()).other === 0, phone.step("P32: the phone shows the weather from its own request, and it did not look the place up again"), JSON.stringify(await wxCounts()))
+  await phone.shot("p32-calendar-synced")
+  await mac.shot("p32-calendar-synced")
+  // Turn the weather off on the Mac. The phone shows no weather and asks nothing more.
+  await mac.press(mac.page.locator('[data-act="settings"]:visible'))
+  await mac.press(mac.page.locator('[data-act="settings-section"][data-v="calendar"]'))
+  await mac.press(mac.page.getByTestId("weather-switch"))
+  await mac.press(mac.page.locator('[data-act="settings-close"]'))
+  const phoneOff = await phone.page.waitForFunction(() => document.querySelectorAll('[data-testid="cal-weather"]').length === 0, null, { timeout: 10_000 }).then(() => true, () => false)
+  expect(phoneOff && (await wxCounts()).phone === 1, phone.step("P32: the switch turned off on the Mac hides the weather on the phone and asks nothing more"), JSON.stringify(await wxCounts()))
+  expect((await phone.waitTotal(macTotal32)) === macTotal32 && (await mac.waitTotal(macTotal32)) === macTotal32, phone.step("P32: the forecast and the settings add no points"), macTotal32)
+
   // ---- P22: a chain setting and a chain bonus on one device show the same totals on the other (Q-A 21.2, Q-A 21.3) ----
   const base22 = await mac.waitTotal(await phone.total())
   await phone.tab("tasks")

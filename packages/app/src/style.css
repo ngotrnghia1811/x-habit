@@ -1723,3 +1723,39 @@ body { font-size: calc(.9375rem * var(--text-scale)); }
 .tt-group .tt-ico { margin-right: .375rem; }
 .tt-tip { margin: .5rem 0 0; color: var(--neg); font-size: calc(.8125rem * var(--text-scale)); font-weight: 700; }
 .tt-help { margin-top: .5rem; }
+
+/* ---- Weather forecast on Calendar (Q-A 36.7) ---- */
+:root { --wx-clear: #e08a00; --wx-partly: #d98a1c; --wx-cloudy: #6b7a90; --wx-fog: #7f8da0; --wx-drizzle: #2f86d6; --wx-rain: #1f6fd0; --wx-snow: #3aa6c8; --wx-thunder: #8b4fe0; --wx-rain-text: #1c63c0; }
+:root[data-theme="dark"] { --wx-clear: #ffbf3d; --wx-partly: #ffb454; --wx-cloudy: #a3b0c4; --wx-fog: #b3bfd0; --wx-drizzle: #5fb0ff; --wx-rain: #5aa2ff; --wx-snow: #6fd3f0; --wx-thunder: #b794ff; --wx-rain-text: #7db6ff; }
+.cal-weather { display: flex; flex-direction: column; align-items: center; gap: 0; max-width: 100%; }
+.cal-wx { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; font-size: .625rem; font-variant-numeric: tabular-nums; }
+.cal-wx .wx-t b { font-weight: 800; color: var(--tx); }
+.cal-wx .wx-t i { font-style: normal; color: var(--mu); }
+.cal-wx.wx-clear { color: var(--wx-clear); } .cal-wx.wx-partly { color: var(--wx-partly); } .cal-wx.wx-cloudy { color: var(--wx-cloudy); } .cal-wx.wx-fog { color: var(--wx-fog); }
+.cal-wx.wx-drizzle { color: var(--wx-drizzle); } .cal-wx.wx-rain { color: var(--wx-rain); } .cal-wx.wx-snow { color: var(--wx-snow); } .cal-wx.wx-thunder { color: var(--wx-thunder); }
+.cal-wx .ic { flex: none; }
+.cal-rain { display: inline-flex; align-items: center; gap: 1px; font-size: .625rem; font-weight: 700; color: var(--wx-rain-text); }
+.wx-chip { display: inline-flex; align-items: center; gap: .25rem; padding: .125rem .5rem; border: 1px solid var(--ln); border-radius: 999px; background: var(--sf2); color: var(--tx); font-size: .6875rem; font-weight: 600; margin-left: auto; }
+.wx-chip .ic { color: var(--wx-partly); }
+.wx-chip.muted { color: var(--mu); font-weight: 500; }
+.wx-chip.muted .ic { color: var(--mu); }
+.place-field { display: grid; gap: .125rem; justify-items: start; }
+.place-field .inp { width: min(16rem, 100%); }
+.place-note { color: var(--mu); font-size: .6875rem; }
+.place-note.bad { color: var(--neg); font-weight: 700; }
+/* On the phone a cell is narrow: the rain line goes first. */
+@media not all and (min-width: 1000px) and (hover: hover) and (pointer: fine) {
+  .cal-rain { display: none; }
+  .cal-wx { font-size: .5625rem; gap: 1px; }
+  .cal-wx .wx-t i { display: none; }
+}
+/* On the Mac the month cell has the number and net on the left and the weather on the right, as in the mockup. */
+@media (min-width: 1000px) and (hover: hover) and (pointer: fine) {
+  .month-grid .cal-day.has-wx { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "num wx" "net rain"; align-items: start; justify-items: start; column-gap: .25rem; padding: .25rem .375rem; }
+  .month-grid .cal-day.has-wx .cal-number { grid-area: num; }
+  .month-grid .cal-day.has-wx > b { grid-area: net; }
+  .month-grid .cal-day.has-wx .cal-weather { display: contents; }
+  .month-grid .cal-day.has-wx .cal-wx { grid-area: wx; justify-self: end; font-size: .6875rem; }
+  .month-grid .cal-day.has-wx .cal-rain { grid-area: rain; justify-self: end; font-size: .6875rem; }
+  .week-grid .cal-day .cal-wx { font-size: .75rem; }
+}

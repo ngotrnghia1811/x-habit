@@ -20,6 +20,9 @@ export function registerAppScheme(): void {
   protocol.registerSchemesAsPrivileged([{ scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }])
 }
 
+// The forecast of Calendar asks only these two hosts (Q-A 36.9). Nothing else outside the app is open.
+export const WEATHER_HOSTS = ["https://api.open-meteo.com", "https://geocoding-api.open-meteo.com"]
+
 export function contentSecurityPolicy(host: string): string {
   return [
     "default-src 'self'",
@@ -27,7 +30,7 @@ export function contentSecurityPolicy(host: string): string {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    `connect-src 'self' http://${host} ws://${host}`,
+    `connect-src 'self' http://${host} ws://${host} ${WEATHER_HOSTS.join(" ")}`,
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",

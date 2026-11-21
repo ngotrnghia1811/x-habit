@@ -22,6 +22,7 @@ import { ibtn, ic } from "./icons"
 import { mainTab } from "./main-tab"
 import { cardMenu, fitMenu, wireCardMenu, type CardRef } from "./row-menu"
 import type { SyncView } from "../sync/room-link"
+import { defaultFetcher, lookupPlace, WeatherFeed } from "../data/weather-feed"
 import { SettingsWindow, syncRow } from "./settings-window"
 import { tasksTab } from "./tasks-tab"
 import { TaskTable } from "./task-table"
@@ -89,6 +90,7 @@ export class App {
   // The last scroll position of the Daily timeline. A drag from Pending keeps it (Q-A 29.1).
   private daySaved: { day: string; top: number } | null = null
   private selTap: string | null = null
+  private readonly weather: WeatherFeed
   // Daily: Fit day and the hour spacing are per device (Q-A 20.7). fitRem is the last hour height that Fit day measured.
   private dayView = loadDayView()
   private fitRem = 0
@@ -117,6 +119,7 @@ export class App {
     root.append(this.tabs, this.view, this.ovl)
     this.toast = new Toast(() => this.undo())
     this.settings = new SettingsWindow(root, look, sync)
+    this.weather = new WeatherFeed(defaultFetcher, () => this.render())
     this.pendingDialog.className = "pending-sheet"
     this.pendingDialog.dataset["testid"] = "pending-sheet"
     this.pendingDialog.setAttribute("aria-label", "Pending tasks")
@@ -240,6 +243,8 @@ export class App {
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) { this.tickDay(); this.tickFocus() }
     })
+    // Back online after a failed forecast request: ask again now.
+    addEventListener("online", () => this.weather.retry())
   }
 
   // ---- drawing ----
@@ -257,6 +262,8 @@ export class App {
     clearTimeout(this.renderTimer)
     this.renderTimer = undefined
     const v = this.data()
+    // A request starts only when the weather is on, has a place and this device must ask (Q-A 36.9).
+    this.weather.sync(v.s.settings)
     const focusedEdge = document.activeElement?.closest(".planning-workspace [data-edge]") ? "pending" : null
     const pendingPanelScroll = this.view.querySelector(".pending-panel")?.scrollTop ?? 0
     const floatScroll = this.panels.body.querySelector(".pending-groups")?.scrollTop ?? 0
@@ -294,7 +301,7 @@ export class App {
       } else this.view.innerHTML = tasksTab(v, desktopLayout)
     }
     else if (this.ui.tab === "stats") this.view.innerHTML = statsTab(v, logEntries(this.store.doc), Date.now())
-    else if (this.ui.tab === "calendar") this.view.innerHTML = calendarTab(v, logEntries(this.store.doc))
+    else if (this.ui.tab === "calendar") this.view.innerHTML = calendarTab(v, logEntries(this.store.doc), this.weather.view())
     else if (this.ui.tab === "day") this.view.innerHTML = dayTab(v, logEntries(this.store.doc), this.dayEntry, Date.now(), this.dayView, hourRemFor(this.dayView, this.fitRem), { edit: this.tapEdit, sel: this.selTap })
     const withPending = this.ui.tab === "main" || this.ui.tab === "day"
     const desktop = matchMedia(DESKTOP_LAYOUT).matches
@@ -1109,6 +1116,14 @@ export class App {
         this.refresh()
         return
       }
+      case "weather-switch":
+        this.store.setWeather(!snapshot(this.store.doc).settings.weatherOn)
+        this.refresh()
+        return
+      case "weather-unit":
+        if (v === "c" || v === "f") this.store.setTempUnit(v)
+        this.refresh()
+        return
       case "pomo-switch":
         if (v === "autoBreak" || v === "sound") this.store.setPomodoro(v, !snapshot(this.store.doc).settings[v])
         this.refresh()
@@ -1151,6 +1166,35 @@ export class App {
     this.refresh()
   }
 
+  // The Place field of Settings (Q-A 36.8). The geocoding service finds the city. A found place is a shared setting.
+  private async findPlace(text: string): Promise<void> {
+    const name = text.trim()
+    if (!name) {
+      this.settings.place = { text: null, note: "" }
+      this.store.setPlace(null)
+      this.refresh()
+      return
+    }
+    if (name === snapshot(this.store.doc).settings.place?.name) {
+      this.settings.place = { text: null, note: "" }
+      this.settings.update()
+      return
+    }
+    this.settings.place = { text: name, note: "Looking up…" }
+    this.settings.update()
+    try {
+      const place = await lookupPlace(name)
+      if (!place) this.settings.place = { text: name, note: "Place not found" }
+      else {
+        this.settings.place = { text: null, note: "" }
+        this.store.setPlace(place)
+      }
+    } catch {
+      this.settings.place = { text: name, note: "The place lookup needs the internet. Try again." }
+    }
+    this.refresh()
+  }
+
   private onChange(e: Event): void {
     const el = e.target as HTMLInputElement | HTMLSelectElement
     const f = el.dataset["f"]
@@ -1167,6 +1211,10 @@ export class App {
     }
     const edit = this.ui.editId ? this.store.task(this.ui.editId) : undefined
     const whole = (text: string): number => parseInt(text.replace(/[^\d]/g, ""), 10)
+    if (f === "weather-place") {
+      void this.findPlace(el.value)
+      return
+    }
     if (f === "goal-round") {
       const goal = whole(el.value)
       if (goal >= 100) {

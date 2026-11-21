@@ -1384,7 +1384,80 @@ try {
   await settings(page, "daily")
   for (let i = 0; i < 2; i++) await page.locator('[data-act="tap-len-step"][data-v="-1"]').click()
   expect((await p31Len.textContent()).trim() === "20 min", "P31: the stepper puts the length back to 20 min")
+  // ---- P32: the 7-day weather forecast on Calendar in Electron (Q-A 36.7 to 36.10). Both hosts are mocked. ----
+  const p32Shot = (step) => page.screenshot({ path: path.join(LOG_DIR, `desktop-p32-${step}.png`) })
+  const wx32 = { geo: 0, forecast: 0, other: [] }
+  const json32 = (route, body) => route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body) })
+  // The Electron window uses the real clock, so the mocked days start today.
+  const days32 = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` })
+  await page.route(/open-meteo\.com/, (route) => {
+    const u = new URL(route.request().url())
+    if (u.hostname === "geocoding-api.open-meteo.com") {
+      wx32.geo++
+      return json32(route, u.searchParams.get("name") === "Ho Chi Minh City" ? { results: [{ name: "Ho Chi Minh City", latitude: 10.82, longitude: 106.63, timezone: "Asia/Ho_Chi_Minh" }] } : { generationtime_ms: 0.2 })
+    }
+    if (u.hostname === "api.open-meteo.com") {
+      wx32.forecast++
+      const hours = days32.flatMap((d) => Array.from({ length: 24 }, (_, h) => `${d}T${String(h).padStart(2, "0")}:00`))
+      return json32(route, {
+        daily: { time: days32, weather_code: [0, 2, 3, 61, 71, 95, 45], temperature_2m_max: [18.4, 19, 20, 17.6, 2, 21, 22], temperature_2m_min: [9.2, 10, 11, 12, -3, 14, 15], precipitation_probability_max: [0, 10, 29, 60, 80, 30, null] },
+        hourly: { time: hours, weather_code: hours.map(() => 1), temperature_2m: hours.map((_, i) => i % 24), precipitation_probability: hours.map(() => 5) },
+      })
+    }
+    wx32.other.push(route.request().url())
+    return route.abort()
+  })
+  await tab(page, "calendar")
+  await page.locator('[data-act="calendar-today"]').click()
+  expect(await page.getByTestId("cal-weather").count() === 0 && await page.getByTestId("weather-chip").count() === 0 && wx32.forecast === 0 && wx32.geo === 0, "P32: Electron Calendar shows no weather and asks nothing while the weather is off")
+  await settings(page, "calendar")
+  expect(await page.locator('[data-setting="weather"], [data-setting="place"], [data-setting="units"]').count() === 3 && await page.getByTestId("weather-switch").getAttribute("aria-pressed") === "false", "P32: Electron Settings has a Calendar section with Weather off, a Place and the units")
+  await p32Shot("settings-off-dark")
+  const p32Place = page.getByTestId("weather-place")
+  await p32Place.fill("Atlantis")
+  await p32Place.press("Enter")
+  await page.waitForFunction(() => document.querySelector('[data-testid="weather-place-note"]')?.textContent?.includes("not found"))
+  expect(wx32.geo === 1 && wx32.forecast === 0 && await page.getByTestId("weather-switch").getAttribute("aria-pressed") === "false", "P32: a place that is not found says so and starts no forecast request")
+  await p32Place.fill("Ho Chi Minh City")
+  await p32Place.press("Enter")
+  await page.waitForFunction(() => document.querySelector('[data-testid="weather-place-note"]')?.textContent?.includes("Ho Chi Minh City"))
+  expect(await page.getByTestId("weather-switch").getAttribute("aria-pressed") === "true", "P32: a found place turns the weather on")
+  await p32Shot("settings-found-dark")
+  await tab(page, "calendar")
+  await page.locator('[data-act="calendar-today"]').click()
+  await page.getByTestId("cal-weather").first().waitFor({ timeout: 8000 })
+  expect(await page.getByTestId("cal-weather").count() === 7 && wx32.forecast === 1, "P32: Electron Month shows seven days of weather after one request", `${await page.getByTestId("cal-weather").count()} cells, ${wx32.forecast} requests`)
+  const p32Chip = (await page.getByTestId("weather-chip").textContent()).trim()
+  expect(/^Forecast for Ho Chi Minh City, updated \d\d:\d\d$/.test(p32Chip), "P32: the Month chip names the place and the time", p32Chip)
+  expect(await page.getByTestId("cal-rain").count() === 3 && (await page.getByTestId("cal-rain").allTextContents()).join() === "60%,80%,30%" && await page.getByTestId("cal-rain").first().isVisible(), "P32: the rain chance shows only at 30% or more, and the Mac shows it")
+  const p32Tip = await page.locator(`.cal-day[data-date="${days32[3]}"] .cal-weather`).getAttribute("title")
+  expect(p32Tip === "Light rain, high 18°, low 12°, rain 60%", "P32: the hover tip gives the full words", p32Tip)
+  const p32Fit = await page.locator(`.cal-day[data-date="${days32[0]}"]`).evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    const parts = [".cal-number", ".cal-wx"].map((q) => el.querySelector(q)?.getBoundingClientRect())
+    return { ok: parts.every((r) => r && r.width > 0 && r.left >= box.left - 1 && r.right <= box.right + 1 && r.bottom <= box.bottom + 1), scroll: el.scrollWidth <= el.clientWidth + 1 }
+  })
+  expect(p32Fit.ok && p32Fit.scroll, "P32: the weather fits in the Electron cell", JSON.stringify(p32Fit))
+  await p32Shot("month-dark")
+  await page.locator('[data-act="calendar-view"][data-v="week"]').click()
+  expect(await page.getByTestId("cal-weather").count() >= 1, "P32: Electron Week shows the weather in the day headers")
+  await p32Shot("week-dark")
+  await page.locator('[data-act="calendar-view"][data-v="month"]').click()
+  await settings(page)
+  await page.locator('[data-act="theme"][data-v="light"]').click()
+  await tab(page, "calendar")
+  await p32Shot("month-light")
+  await settings(page, "calendar")
+  await p32Shot("settings-light")
+  await settings(page)
+  await page.locator('[data-act="theme"][data-v="dark"]').click()
+  // Turn the weather off again: nothing shows and nothing more is asked.
+  await settings(page, "calendar")
+  await page.getByTestId("weather-switch").click()
+  await tab(page, "calendar")
+  expect(await page.getByTestId("cal-weather").count() === 0 && wx32.forecast === 1 && wx32.other.length === 0, "P32: with the switch off the weather is gone, and no request left the two Open-Meteo hosts", JSON.stringify({ f: wx32.forecast, o: wx32.other }))
   await tab(page, "main")
+  await page.unroute(/open-meteo\.com/)
   await browser.close()
   browser = null
   await closeDesktop("online-trace")

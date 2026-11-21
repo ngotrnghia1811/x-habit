@@ -11,6 +11,7 @@ const SECTIONS = [
   ["display", "Display", "sun", "#8b4fe0"],
   ["goal", "Goal and rounds", "trophy", "#c26c00"],
   ["daily", "Daily", "clock", "#0a7f95"],
+  ["calendar", "Calendar", "calendar", "#0e8fa8"],
   ["pomodoro", "Pomodoro", "timer", "#b4489a"],
   ["sync", "Sync", "sync", "#16824b"],
   ["shortcuts", "Shortcuts", "tasks", "#1f4fbf"],
@@ -29,7 +30,10 @@ export function syncRow(sync: SyncView): string {
   return `<div class="sr" data-testid="sync-row"><span class="lab">Sync<small>${esc(syncLine(sync.state, sync.address))}</small></span><span class="dot ${sync.state}" data-testid="sync-state" data-state="${sync.state}" title="${SYNC_WORDS[sync.state]}" aria-label="${SYNC_WORDS[sync.state]}"></span></div>`
 }
 
-export function settingsContent(v: ViewData, look: Pick<Look, "theme" | "displaySizes">, sync: SyncView, section: SettingsSection, query: string): string {
+// The Place field (Q-A 36.8): the text that the user typed, and the answer under it.
+export interface PlaceState { text: string | null; note: string }
+
+export function settingsContent(v: ViewData, look: Pick<Look, "theme" | "displaySizes">, sync: SyncView, section: SettingsSection, query: string, place: PlaceState = { text: null, note: "" }): string {
   const { d, s } = v
   const sizes = look.displaySizes
   const step = (key: PomodoroNumber, label: string, unit: string): string => {
@@ -43,6 +47,10 @@ export function settingsContent(v: ViewData, look: Pick<Look, "theme" | "display
     const value = s.settings.tapMin
     return `<span class="stepper" role="group" aria-label="Default tap length"><button class="ib" data-act="tap-len-step" data-v="-1" aria-label="Default tap length: less" ${value <= min ? "disabled" : ""}>${ic("minus", 18)}</button><b data-testid="tap-len">${value} min</b><button class="ib" data-act="tap-len-step" data-v="1" aria-label="Default tap length: more" ${value >= max ? "disabled" : ""}>${ic("plus", 18)}</button></span>`
   }
+  // The three weather settings of Calendar (Q-A 36.7, Q-A 36.8). They are shared, so both devices show the same place.
+  const found = s.settings.place
+  const placeControl = `<span class="place-field"><input class="inp wide" data-f="weather-place" data-testid="weather-place" type="text" autocomplete="off" spellcheck="false" placeholder="Type a city" aria-label="Place" value="${esc(place.text ?? found?.name ?? "")}"><small class="place-note${place.note === "Place not found" ? " bad" : ""}" data-testid="weather-place-note" role="status">${esc(place.note || (found ? found.name : ""))}</small></span>`
+  const unitControl = `<span class="seg" role="group" aria-label="Units">${(["c", "f"] as const).map((u) => `<button data-act="weather-unit" data-v="${u}" data-testid="weather-unit-${u}" aria-pressed="${s.settings.tempUnit === u}">°${u.toUpperCase()}</button>`).join("")}</span>`
   const switchControl = (key: "autoBreak" | "sound", label: string): string => `<button class="sw2" data-act="pomo-switch" data-v="${key}" data-testid="pomo-${key}" aria-pressed="${s.settings[key]}" aria-label="${label}"><i></i></button>`
   const seg = (label: string, act: string, choices: readonly string[], value: string): string => `<span class="seg" role="group" aria-label="${label}">${choices.map((key) => `<button data-act="${act}" data-v="${key}" aria-pressed="${value === key}">${key[0]!.toUpperCase() + key.slice(1)}</button>`).join("")}</span>`
   const rows: Record<SettingsSection, Row[]> = {
@@ -60,6 +68,11 @@ export function settingsContent(v: ViewData, look: Pick<Look, "theme" | "display
     ],
     daily: [
       { key: "tapMin", label: "Default tap length", hint: "Default 20 min. A new tap gets this length. Old taps keep theirs.", words: "daily tap block length end minutes duration default timeline", control: tapLength() },
+    ],
+    calendar: [
+      { key: "weather", label: "Weather forecast", hint: "Show 7 days of weather in Calendar. Off until you set a place.", words: "calendar weather forecast rain temperature switch on off", control: `<button class="sw2" data-act="weather-switch" data-testid="weather-switch" aria-pressed="${s.settings.weatherOn}" aria-label="Weather forecast"><i></i></button>` },
+      { key: "place", label: "Place", hint: "Type a city. The forecast comes from Open-Meteo.", words: "calendar weather place city location town map open-meteo", control: placeControl },
+      { key: "units", label: "Units", hint: "Temperature in Celsius or Fahrenheit", words: "calendar weather units temperature celsius fahrenheit degrees", control: unitControl },
     ],
     pomodoro: [
       { key: "focusMin", label: "Focus length", hint: "Default 25 min. A task can have its own length in its edit sheet.", words: "pomodoro timer focus block work minutes length", control: step("focusMin", "Focus length", "min") },
@@ -96,6 +109,8 @@ export class SettingsWindow {
   private query = ""
   private view: ViewData | undefined
   private opener: HTMLElement | null = null
+  // The Place field: the typed text until a place is found, and the line under it.
+  place: PlaceState = { text: null, note: "" }
 
   constructor(root: HTMLElement, private readonly look: Look, private readonly sync: SyncView) {
     this.dialog.className = "settings-window"
@@ -176,10 +191,10 @@ export class SettingsWindow {
     const scroll = pane.scrollTop
     const focused = document.activeElement as HTMLElement | null
     const field = focused?.dataset["f"]
-    const draft = focused instanceof HTMLInputElement && field === "goal-round" ? { text: focused.value, start: focused.selectionStart, end: focused.selectionEnd } : null
+    const draft = focused instanceof HTMLInputElement && (field === "goal-round" || field === "weather-place") ? { text: focused.value, start: focused.selectionStart, end: focused.selectionEnd } : null
     const act = focused?.dataset["act"]
     const value = focused?.dataset["v"]
-    pane.innerHTML = settingsContent(this.view, this.look, this.sync, this.section, this.query)
+    pane.innerHTML = settingsContent(this.view, this.look, this.sync, this.section, this.query, this.place)
     pane.scrollTop = scroll
     for (const button of this.dialog.querySelectorAll<HTMLElement>('[data-act="settings-section"]')) {
       const chosen = !this.query.trim() && button.dataset["v"] === this.section

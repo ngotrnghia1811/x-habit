@@ -63,6 +63,15 @@ const PATHS: Record<string, string> = {
   down: "M6 9l6 6 6-6",
   round: "M20 12a8 8 0 1 1-2.5-5.8M20 4v5h-5",
   flag: "M5 21V4M5 4h11l-2 4 2 4H5",
+  // The weather of Calendar (Q-A 36.7): one icon for each kind of WMO weather code.
+  "wx-clear": circle(12, 12, 4.5) + "M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4",
+  "wx-partly": circle(8, 8, 3) + "M8 2.5v1M2.5 8h1M4 4l.7.7M12 4l-.7.7M9.5 20.5h8a3.6 3.6 0 0 0 .5-7.1 4.8 4.8 0 0 0-9.2 1.2 3.1 3.1 0 0 0 .7 5.9z",
+  "wx-cloudy": "M7 19h10a4 4 0 0 0 .7-7.9A5.6 5.6 0 0 0 6.9 9.8 4.6 4.6 0 0 0 7 19z",
+  "wx-fog": "M5 7h14M3 11h18M5 15h14M8 19h8",
+  "wx-drizzle": "M7.5 14h9a3.5 3.5 0 0 0 .6-6.9A5 5 0 0 0 7.8 6.4 3.4 3.4 0 0 0 7.5 14zM8 17.5V19M12 17.5V19M16 17.5V19",
+  "wx-rain": "M7.5 14h9a3.5 3.5 0 0 0 .6-6.9A5 5 0 0 0 7.8 6.4 3.4 3.4 0 0 0 7.5 14zM8.5 17l-1 3.5M12.5 17l-1 3.5M16.5 17l-1 3.5",
+  "wx-snow": "M7.5 14h9a3.5 3.5 0 0 0 .6-6.9A5 5 0 0 0 7.8 6.4 3.4 3.4 0 0 0 7.5 14zM8 17.5h.01M12 17.5h.01M16 17.5h.01M10 20.5h.01M14 20.5h.01",
+  "wx-thunder": "M7.5 14h9a3.5 3.5 0 0 0 .6-6.9A5 5 0 0 0 7.8 6.4 3.4 3.4 0 0 0 7.5 14zM12.5 14.5l-2.2 3.2h3.4l-2.2 3.3",
   // Pending panel: float over the window, and dock at the right edge (Q-A 17.6).
   float: "M9 3h12v12h-4M3 9h12v12H3z",
   dock: "M4 12h11M11 8l4 4-4 4M20 4v16",

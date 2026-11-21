@@ -2,7 +2,7 @@ import type * as Y from "yjs"
 import { scoreTaps, specOf } from "./chain"
 import { canMoveInto, currentRound, nextTagColor, placeTask, roundTaps, sumTaps, type DropPlace } from "./derive"
 import { dayEndOf, EDIT_DAYS_TEXT, editableDay, endCheck, endClock, TAP_LEN_RANGE, tapEnd } from "./day"
-import { map, randomId, readSettings, snapshot } from "./doc"
+import { cleanPlace, map, randomId, readSettings, snapshot } from "./doc"
 import { fmt, signed } from "./format"
 import { dateKey } from "./stats"
 import { applySide, History, type Change, type Step } from "./history"
@@ -10,7 +10,7 @@ import { COLORS } from "./palette"
 import { canDrop, dropCheck, minuteText, parseOneOff, pendingView, shownIds } from "./pending"
 import { moveRow, sectionOf, swapGroups } from "./pending-order"
 import { advance, currentTimer, focusMinutes, MINUTE, newTimer, nextPhase, phaseKey, timeLeft } from "./focus"
-import type { FocusBlock, LogKind, MapName, PendingGroup, Round, Settings, Tap, Task, TaskState, Timer } from "./types"
+import type { FocusBlock, LogKind, MapName, PendingGroup, Place, Round, Settings, Tap, Task, TaskState, TempUnit, Timer } from "./types"
 
 export type PomodoroKey = keyof Pick<Settings, "focusMin" | "shortMin" | "longMin" | "longEvery" | "autoBreak" | "sound">
 const POMODORO_TEXT: Record<PomodoroKey, string> = { focusMin: "Focus length", shortMin: "Short break", longMin: "Long break", longEvery: "Long break after", autoBreak: "Start break by itself", sound: "Sound at the end" }
@@ -373,6 +373,35 @@ export class Store {
     const [min, max] = TAP_LEN_RANGE
     if (!Number.isInteger(value) || value < min || value > max || readSettings(this.doc).tapMin === value) return false
     this.commit("setting", `Default tap length ${value} min`, (w) => w.set("settings", "tapMin", value), { undo: false })
+    return true
+  }
+
+  // The weather of Calendar (Q-A 36.7, Q-A 36.8). All three are shared settings with a log entry and no Undo step.
+  // The forecast itself is never written here. It adds no points.
+  setWeather(on: boolean): boolean {
+    if (readSettings(this.doc).weatherOn === on) return false
+    this.commit("setting", `Weather ${on ? "on" : "off"}`, (w) => w.set("settings", "weatherOn", on), { undo: false })
+    return true
+  }
+
+  // A found place turns the weather on once, when the user never chose a switch. A cleared place keeps the switch.
+  setPlace(place: Place | null): boolean {
+    const next = place === null ? null : cleanPlace(place)
+    if (place !== null && !next) return false
+    const now = readSettings(this.doc)
+    if (JSON.stringify(now.place) === JSON.stringify(next)) return false
+    const first = next !== null && map<unknown>(this.doc, "settings").get("weatherOn") === undefined
+    this.commit("setting", next ? `Weather place ${next.name}` : "Weather place cleared", (w) => {
+      w.set("settings", "place", next)
+      if (first) w.set("settings", "weatherOn", true)
+    }, { undo: false })
+    return true
+  }
+
+  setTempUnit(unit: TempUnit): boolean {
+    if (unit !== "c" && unit !== "f") return false
+    if (readSettings(this.doc).tempUnit === unit) return false
+    this.commit("setting", `Temperature in ${unit === "c" ? "°C" : "°F"}`, (w) => w.set("settings", "tempUnit", unit), { undo: false })
     return true
   }
 

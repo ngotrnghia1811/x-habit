@@ -25,8 +25,12 @@ describe("desktop shell", () => {
     expect(isAppPage("not a URL")).toBe(false)
   })
   it("limits connections to the local hub", () => {
-    expect(contentSecurityPolicy("127.0.0.1:17097")).toContain("connect-src 'self' http://127.0.0.1:17097 ws://127.0.0.1:17097")
+    expect(contentSecurityPolicy("127.0.0.1:17097")).toContain("connect-src 'self' http://127.0.0.1:17097 ws://127.0.0.1:17097 https://api.open-meteo.com https://geocoding-api.open-meteo.com;")
     expect(contentSecurityPolicy("127.0.0.1:17097")).toContain("object-src 'none'")
+  })
+  it("opens only the two weather hosts besides the hub", () => {
+    const hosts = /connect-src ([^;]*)/.exec(contentSecurityPolicy("127.0.0.1:17097"))![1]!.split(" ")
+    expect(hosts).toEqual(["'self'", "http://127.0.0.1:17097", "ws://127.0.0.1:17097", "https://api.open-meteo.com", "https://geocoding-api.open-meteo.com"])
   })
   it("keeps the window color and handles broken files", () => {
     expect(parseWindowColor(null)).toBe(DEFAULT_WINDOW_COLOR)

@@ -74,7 +74,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
   const errors = []
   page.on("pageerror", (e) => errors.push(`page error: ${e.message}`))
   page.on("console", (m) => {
-    if (m.type() === "error") errors.push(`console error: ${m.text()}`)
+    // The weather rows go offline on purpose with a mocked route, and the browser logs that.
+    if (m.type() === "error" && !/ERR_INTERNET_DISCONNECTED/.test(m.text())) errors.push(`console error: ${m.text()}`)
   })
   const cdp = phone ? await context.newCDPSession(page) : null
   const step = (name) => `${label}: ${name}`
@@ -741,7 +742,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     const sections = page.locator('[data-act="settings-section"]')
     await press(page.locator('[data-act="sizes-reset"]'))
     await press(page.locator('[data-act="theme"][data-v="light"]'))
-    expect(await window.isVisible() && await sections.count() === 7 && (await sections.allTextContents()).join().includes("Goal and rounds") && (await sections.allTextContents()).join().includes("Daily") && (await sections.allTextContents()).join().includes("Pomodoro"), step("cog opens seven approved Settings sections with Daily and Pomodoro"))
+    expect(await window.isVisible() && await sections.count() === 8 && (await sections.allTextContents()).join().includes("Goal and rounds") && (await sections.allTextContents()).join().includes("Daily") && (await sections.allTextContents()).join().includes("Calendar") && (await sections.allTextContents()).join().includes("Pomodoro"), step("cog opens eight approved Settings sections with Daily, Calendar and Pomodoro"))
     const dimensions = await window.boundingBox()
     expect(phone ? Math.abs(dimensions.width - 393) < 1 && Math.abs(dimensions.height - 851) < 1 : Math.abs(dimensions.width - 760) < 1 && Math.abs(dimensions.height - 520) < 1, step("phone uses a full-screen sheet and Mac uses a 760 by 520 dialog"), JSON.stringify(dimensions))
     const preview = page.getByTestId("size-preview")
@@ -2298,7 +2299,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await tab("main")
       await openPending()
       let during = -1
-      await dragPending("p28-read", async () => { const b = await page.locator(".day-scroll").boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }, async () => {
+      await dragPending("p28-read", async () => { await page.locator(".day-scroll").waitFor(); const b = await page.locator(".day-scroll").boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }, async () => {
         during = await page.locator(".day-scroll").evaluate((el) => el.scrollTop)
         await p28Shot("drag-keeps-scroll-dark")
         await page.keyboard.press("Escape")
@@ -2810,6 +2811,235 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         await p31Shot("daily-narrow-dark-150")
         await settings("daily")
         await p31Shot("settings-daily-narrow-dark-150")
+        await settings()
+        await press(page.locator('[data-act="sizes-reset"]'))
+        await page.setViewportSize({ width: 393, height: 851 })
+      }
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+    }
+    // ---- P32: the 7-day weather forecast on Calendar (Q-A 36.7 to 36.10). Both Open-Meteo hosts are mocked. ----
+    {
+      const p32Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `p32-${label}-${name}.png`) })
+      await page.setViewportSize(phone ? { width: 393, height: 851 } : { width: 1280, height: 800 })
+      await page.clock.setFixedTime(new Date("2026-11-15T14:30:00-05:00"))
+      await settings()
+      await press(page.locator('[data-act="sizes-reset"]'))
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+      await page.evaluate(() => {
+        const start = new Date(2026, 10, 15).getTime()
+        const at = (d, h) => new Date(2026, 10, d, h, 0, 0).getTime()
+        const tap = (id, time, value) => ({ id, taskId: "p32-read", value, time, deviceId: "mac", device: "Mac", mark: "none" })
+        window.__xhabitCheck.seedStats({
+          tasks: [{ id: "p32-read", name: "Read", value: 20, parentId: null, state: "active", created: start, order: 0, icon: "book", color: "#1f4fbf", goal: null, tags: [] }],
+          taps: [tap("p32-a", at(15, 9), 20), tap("p32-b", at(15, 10), 20), tap("p32-c", at(14, 9), 20)],
+          rounds: [{ id: "p32-round", number: 1, start: start - 86_400_000 * 3, goal: 10000 }], tags: {},
+          log: [],
+        })
+      })
+      await settle()
+      // Every request to the outside goes to the mock. Nothing reaches the real internet.
+      // WHY the page answers itself: the service worker lets Playwright WebKit miss cross-origin requests, so a route can not mock them there.
+      const mockSource = () => {
+        const real = window.fetch.bind(window)
+        window.__wx = window.__wx ?? { geo: 0, forecast: 0, names: [], units: [], other: [], offline: false }
+        window.fetch = async (input, init) => {
+          const u = new URL(typeof input === "string" ? input : input.url, location.href)
+          const wx = window.__wx
+          const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } })
+          if (u.hostname === "geocoding-api.open-meteo.com") {
+            wx.geo++
+            const name = u.searchParams.get("name")
+            wx.names.push(name)
+            const found = { "Ho Chi Minh City": { name: "Ho Chi Minh City", latitude: 10.82, longitude: 106.63, timezone: "Asia/Ho_Chi_Minh" }, Hue: { name: "Hue", latitude: 16.46, longitude: 107.59, timezone: "Asia/Ho_Chi_Minh" }, Evil: { name: "<i>Evil</i> Town", latitude: 1, longitude: 2, timezone: "UTC" } }[name]
+            return json(found ? { results: [found] } : { generationtime_ms: 0.2 })
+          }
+          if (u.hostname === "api.open-meteo.com") {
+            wx.forecast++
+            wx.units.push(u.searchParams.get("temperature_unit"))
+            if (wx.offline) throw new TypeError("Failed to fetch")
+            const f = u.searchParams.get("temperature_unit") === "fahrenheit"
+            const t = (c) => Math.round((f ? c * 9 / 5 + 32 : c) * 10) / 10
+            const days = [15, 16, 17, 18, 19, 20, 21].map((d) => `2026-11-${d}`)
+            const hours = days.flatMap((d) => Array.from({ length: 24 }, (_, h) => `${d}T${String(h).padStart(2, "0")}:00`))
+            return json({
+              daily: { time: days, weather_code: [0, 2, 3, 61, 71, 95, 45], temperature_2m_max: [18.4, 19, 20, 17.6, 2, 21, 22].map(t), temperature_2m_min: [9.2, 10, 11, 12, -3, 14, 15].map(t), precipitation_probability_max: [0, 10, 29, 60, 80, 30, null] },
+              hourly: { time: hours, weather_code: hours.map(() => 1), temperature_2m: hours.map((_, i) => t(i % 24)), precipitation_probability: hours.map(() => 5) },
+            })
+          }
+          if (/open-meteo/.test(u.hostname)) wx.other.push(u.href)
+          return real(input, init)
+        }
+      }
+      await page.addInitScript(mockSource)
+      await page.evaluate(mockSource)
+      const wxs = () => page.evaluate(() => window.__wx)
+      const wxOffline = (on) => page.evaluate((v) => { window.__wx.offline = v }, on)
+      const cells = () => page.locator('[data-testid="cal-weather"]')
+      const chip = page.getByTestId("weather-chip")
+      const calendar = async (view = "month") => {
+        await tab("calendar")
+        await press(page.locator('[data-act="calendar-today"]'))
+        await press(page.locator(`[data-act="calendar-view"][data-v="${view}"]`))
+      }
+      const tip = (date) => page.locator(`.cal-day[data-date="${date}"] .cal-weather`).getAttribute("title")
+      const place = page.getByTestId("weather-place")
+      const note = page.getByTestId("weather-place-note")
+      const setPlace = async (name) => { await settings("calendar"); await place.fill(name); await place.press("Enter") }
+      const tried = () => page.evaluate(() => JSON.parse(localStorage.getItem("x-habit.weather") ?? "{}").tried ?? 0)
+
+      // Weather is off at first: Calendar shows no weather and the app makes no request.
+      await calendar()
+      expect(await cells().count() === 0 && await chip.count() === 0 && (await wxs()).forecast === 0 && (await wxs()).geo === 0 && await page.locator(".has-wx").count() === 0, step("P32: with the weather off, Calendar shows no weather and no request is made"))
+      // Settings, Calendar section.
+      await settings("calendar")
+      const sectionNames = await page.locator('[data-act="settings-section"]').allTextContents()
+      expect(sectionNames.some((x) => x.includes("Calendar")) && await page.locator('[data-setting="weather"], [data-setting="place"], [data-setting="units"]').count() === 3 && await page.getByTestId("weather-switch").getAttribute("aria-pressed") === "false" && await page.getByTestId("weather-unit-c").getAttribute("aria-pressed") === "true", step("P32: Settings has a Calendar section with Weather off, a Place and the units"), sectionNames.join())
+      await p32Shot("settings-off-light")
+      // The Settings search finds the three rows.
+      const search = page.locator('[data-f="settings-search"]')
+      for (const [q, key] of [["celsius", "units"], ["city", "place"], ["forecast", "weather"]]) {
+        await search.fill(q)
+        expect(await page.locator(`[data-setting="${key}"]`).count() === 1, step(`P32: the Settings search "${q}" finds the ${key} row`))
+      }
+      await search.fill("")
+      await settings("calendar")
+      // A place that is not found.
+      await place.fill("Atlantis")
+      await place.press("Enter")
+      await page.waitForFunction(() => document.querySelector('[data-testid="weather-place-note"]')?.textContent === "Place not found")
+      expect(await place.inputValue() === "Atlantis" && await page.getByTestId("weather-switch").getAttribute("aria-pressed") === "false" && (await wxs()).geo === 1 && (await wxs()).forecast === 0, step("P32: a place that is not found says so, keeps the text and starts no forecast request"), `${(await wxs()).geo} ${(await wxs()).forecast}`)
+      await p32Shot("settings-not-found-light")
+      // A place name with HTML is only text.
+      await place.fill("Evil")
+      await place.press("Enter")
+      await page.waitForFunction(() => document.querySelector('[data-testid="weather-switch"]')?.getAttribute("aria-pressed") === "true")
+      expect((await note.textContent()) === "<i>Evil</i> Town" && await page.locator(".place-note i").count() === 0, step("P32: the place name from the geocoding answer is escaped"), await note.textContent())
+      await calendar()
+      await cells().first().waitFor()
+      expect((await chip.textContent()).includes("<i>Evil</i> Town") && await page.locator(".wx-chip i").count() === 0, step("P32: the chip escapes the place name too"), await chip.textContent())
+      // A found place: it turns the weather on, one request.
+      await setPlace("Ho Chi Minh City")
+      await page.waitForFunction(() => document.querySelector('[data-testid="weather-place-note"]')?.textContent === "Ho Chi Minh City")
+      expect(await page.getByTestId("weather-switch").getAttribute("aria-pressed") === "true" && await place.inputValue() === "Ho Chi Minh City", step("P32: a found place shows its name under the field and turns the weather on"))
+      await p32Shot("settings-found-light")
+      await calendar()
+      await cells().first().waitFor()
+      const forecasts = (await wxs()).forecast
+      // Month: the 7 days from today, with the rain chance from 30%.
+      const dates = await page.locator(".cal-day:has(.cal-weather)").evaluateAll((els) => els.map((el) => el.dataset.date))
+      expect(dates.join() === "2026-11-15,2026-11-16,2026-11-17,2026-11-18,2026-11-19,2026-11-20,2026-11-21", step("P32: Month shows weather on today and the next 6 days, none before and none after"), dates.join())
+      expect(await page.locator(".cal-rain").count() === 3 && (await page.locator(".cal-rain").allTextContents()).join() === "60%,80%,30%", step("P32: the rain chance shows only when it is 30% or more"), (await page.locator(".cal-rain").allTextContents()).join())
+      expect(await tip("2026-11-18") === "Light rain, high 18°, low 12°, rain 60%" && await tip("2026-11-15") === "Clear sky, high 18°, low 9°", step("P32: the hover tip gives the full words"), `${await tip("2026-11-18")} | ${await tip("2026-11-15")}`)
+      const chipLine = (await chip.textContent()).trim()
+      expect(chipLine === "Forecast for Ho Chi Minh City, updated 14:30", step("P32: the Month header chip names the place and the time of the answer"), chipLine)
+      expect(await page.locator('.cal-day[data-date="2026-11-18"]').getAttribute("aria-label").then((x) => x.includes("Light rain, high 18°")), step("P32: the day button keeps its name and adds the weather words"))
+      expect(await page.locator('.cal-day[data-date="2026-11-15"] .cal-wx svg').count() === 1 && await page.locator(".cal-wx.wx-clear").count() === 1 && await page.locator(".cal-wx.wx-rain").count() === 1 && await page.locator(".cal-wx.wx-thunder").count() === 1, step("P32: each kind of weather has its own colored icon"))
+      // The cell keeps the number, the net and the flame next to the weather.
+      const inside = await page.locator('.cal-day[data-date="2026-11-15"]').evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        const parts = [".cal-number", ":scope > b", ".cal-wx", ".stk"].map((q) => el.querySelector(q)?.getBoundingClientRect())
+        const ok = parts.every((r) => r && r.width > 0 && r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1)
+        const [num, net, wxr] = parts
+        const overlap = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5
+        return { ok, overlap: overlap(num, wxr) || overlap(net, wxr) || overlap(num, net), net: el.querySelector(":scope > b").textContent, scroll: el.scrollWidth <= el.clientWidth + 1 }
+      })
+      expect(inside.ok && !inside.overlap && inside.scroll && /^\+?40$/.test(inside.net), step("P32: the day number, the net, the flame and the weather fit in the cell without overlap"), JSON.stringify(inside))
+      const rainVisible = await page.locator(".cal-rain").first().isVisible()
+      expect(rainVisible === !phone, step(phone ? "P32: the phone drops the rain line first" : "P32: the Mac shows the rain line"))
+      const cellH = await page.locator('.cal-day[data-date="2026-11-15"]').evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(document.documentElement).fontSize) * 10) / 10)
+      expect(cellH <= (phone ? 7.5 : 6.5), step("P32: the cell stays tight"), String(cellH))
+      await p32Shot("month-light")
+      // No request on a repeated draw inside the hour.
+      for (const name of ["main", "calendar", "stats", "calendar"]) await tab(name)
+      await settle()
+      expect((await wxs()).forecast === forecasts, step("P32: a redraw inside the hour makes no request"), `${(await wxs()).forecast} / ${forecasts}`)
+      // Week: the same weather in the day headers that fall in the 7 days.
+      await calendar("week")
+      expect(await cells().count() === 1 && await page.locator('.cal-day[data-date="2026-11-15"] .cal-weather').count() === 1, step("P32: Week 9 to 15 Nov shows weather only on today"))
+      await press(page.locator('[data-act="calendar-move"][data-v="1"]'))
+      const weekDates = await page.locator(".cal-day:has(.cal-weather)").evaluateAll((els) => els.map((el) => el.dataset.date))
+      expect(weekDates.join() === "2026-11-16,2026-11-17,2026-11-18,2026-11-19,2026-11-20,2026-11-21" && await chip.count() === 1, step("P32: Week 16 to 22 Nov shows weather on 6 day headers and the chip"), weekDates.join())
+      await p32Shot("week-light")
+      expect(await page.locator(".cal-day:not(.has-wx)").count() === 1, step("P32: the 22nd, after the 7 days, has no weather"))
+      // Units: a change fetches again at once.
+      await settings("calendar")
+      await press(page.getByTestId("weather-unit-f"))
+      await calendar()
+      await page.waitForFunction(() => document.querySelector('.cal-day[data-date="2026-11-18"] .cal-weather')?.title.includes("64°"))
+      expect(await tip("2026-11-18") === "Light rain, high 64°, low 54°, rain 60%" && (await wxs()).units.at(-1) === "fahrenheit" && (await wxs()).forecast === forecasts + 1, step("P32: a change to °F fetches at once and shows Fahrenheit"), `${await tip("2026-11-18")} ${(await wxs()).units.join()}`)
+      await settings("calendar")
+      await press(page.getByTestId("weather-unit-c"))
+      await calendar()
+      await page.waitForFunction(() => document.querySelector('.cal-day[data-date="2026-11-18"] .cal-weather')?.title.includes("18°"))
+      expect((await wxs()).forecast === forecasts + 2 && (await wxs()).units.at(-1) === "celsius", step("P32: a change back to °C fetches again at once"), (await wxs()).units.join())
+      // The forecast is not habit data.
+      const log = await page.evaluate(() => window.__xhabitCheck.logKinds())
+      const store = await page.evaluate(() => JSON.stringify([localStorage.getItem("x-habit.weather")?.length > 100]))
+      expect(log.filter((k) => k === "setting").length >= 4 && store === "[true]" && await page.evaluate(() => !JSON.stringify(window.__xhabitCheck.logKinds()).includes("weather")), step("P32: the forecast is kept on this device only and makes no points"))
+      expect(await text(page.getByTestId("tab-main")) !== "" && await page.evaluate(() => Object.keys(localStorage).includes("x-habit.weather")), step("P32: the last answer is saved in localStorage"))
+      // Offline: the last answer stays, with its time.
+      await wxOffline(true)
+      await page.clock.setFixedTime(new Date("2026-11-15T16:30:00-05:00"))
+      const offlineAt = new Date("2026-11-15T16:30:00-05:00").getTime()
+      await tab("main")
+      await calendar()
+      await page.waitForFunction((t) => JSON.parse(localStorage.getItem("x-habit.weather")).tried === t, offlineAt)
+      expect(await cells().count() === 7 && (await chip.textContent()).trim() === "Forecast for Ho Chi Minh City, updated 14:30" && !(await chip.getAttribute("class")).includes("muted"), step("P32: offline, Calendar shows the last answer and its time"), (await chip.textContent()).trim())
+      await p32Shot("month-offline-light")
+      // A new place with no answer yet: nothing in the cells and a muted chip.
+      await setPlace("Hue")
+      await page.waitForFunction((t) => JSON.parse(localStorage.getItem("x-habit.weather")).key.startsWith("16.46"), null)
+      await calendar()
+      expect(await cells().count() === 0 && (await chip.textContent()).trim() === "No forecast yet" && (await chip.getAttribute("class")).includes("muted"), step("P32: with no answer yet Calendar shows no weather and a muted chip No forecast yet"), (await chip.textContent()).trim())
+      await p32Shot("month-no-forecast-light")
+      // Back online: the device asks again at once.
+      await wxOffline(false)
+      await page.evaluate(() => window.dispatchEvent(new Event("online")))
+      await cells().first().waitFor()
+      expect(await cells().count() === 7 && (await chip.textContent()).trim() === "Forecast for Hue, updated 16:30", step("P32: back online the device asks again and shows the new answer"), (await chip.textContent()).trim())
+      // Switch off: nothing shows and nothing is asked.
+      await settings("calendar")
+      await press(page.getByTestId("weather-switch"))
+      const asked = (await wxs()).forecast
+      await page.clock.setFixedTime(new Date("2026-11-15T19:30:00-05:00"))
+      await calendar()
+      await settle()
+      expect(await cells().count() === 0 && await chip.count() === 0 && await page.locator(".has-wx").count() === 0 && (await wxs()).forecast === asked, step("P32: switching the weather off hides it and asks nothing, also hours later"), `${(await wxs()).forecast} / ${asked}`)
+      expect((await wxs()).other.length === 0, step("P32: no request leaves the mocked Open-Meteo hosts"), (await wxs()).other.join())
+      // Switch on again: the answer is older than one hour, so it is asked again.
+      await settings("calendar")
+      await press(page.getByTestId("weather-switch"))
+      await calendar()
+      await cells().first().waitFor()
+      expect((await wxs()).forecast === asked + 1 && await cells().count() === 7, step("P32: switching the weather on again asks once, because the answer is older than an hour"), `${(await wxs()).forecast} / ${asked}`)
+      // Dark.
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="dark"]'))
+      await calendar()
+      await p32Shot("month-dark")
+      await calendar("week")
+      await press(page.locator('[data-act="calendar-move"][data-v="1"]'))
+      await p32Shot("week-dark")
+      await settings("calendar")
+      await p32Shot("settings-dark")
+      if (phone) {
+        // 360 px at 150%: the cells keep the number, the net and the icon with the high.
+        await page.setViewportSize({ width: 360, height: 780 })
+        await settings()
+        await setZoom(150)
+        await calendar()
+        const narrow = await page.locator(".cal-day.has-wx").evaluateAll((els) => els.map((el) => {
+          const box = el.getBoundingClientRect()
+          return [".cal-number", ":scope > b", ".cal-wx"].every((q) => { const r = el.querySelector(q).getBoundingClientRect(); return r.width > 0 && r.left >= box.left - 1 && r.right <= box.right + 1 })
+        }))
+        const page360 = await page.evaluate(() => ({ over: document.querySelector(".view").scrollWidth > document.querySelector(".view").clientWidth + 1, rain: [...document.querySelectorAll(".cal-rain")].every((el) => getComputedStyle(el).display === "none") }))
+        expect(narrow.length === 7 && narrow.every(Boolean) && !page360.over && page360.rain, step("P32: at 360px with 150% the cells fit, the rain line is gone and the page does not overflow"), JSON.stringify({ narrow, page360 }))
+        await p32Shot("month-narrow-dark-150")
+        await settings("calendar")
+        await p32Shot("settings-narrow-dark-150")
         await settings()
         await press(page.locator('[data-act="sizes-reset"]'))
         await page.setViewportSize({ width: 393, height: 851 })
