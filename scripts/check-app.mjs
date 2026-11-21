@@ -974,12 +974,15 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       const task = (id, name, value, parentId = null, state = "active") => ({ id, name, value, parentId, state, created: start, order: 0, icon: "book", color: "#1f4fbf", goal: null, tags: [] })
       window.__xhabitCheck.seedStats({ tasks: [task("group", "Daily", null), task("pend-read", "Read", 20, "group"), task("pend-walk", "Walk", 10, "group"), task("tapped", "Already tapped", 5), task("hidden", "Hidden", 10, null, "hidden"), task("hidden-child", "Hidden child", 10, "hidden")], taps: [{ id: "recorded", taskId: "tapped", value: 5, time: now - 60_000, deviceId: "mac", device: "Mac", mark: "none" }], rounds: [{ id: "p17-round", number: 1, start, goal: 10000 }], tags: {}, log: [{ id: "recorded-log", kind: "tap", text: "+5 Already tapped", tapId: "recorded", time: now - 60_000, deviceId: "mac", device: "Mac" }] })
     })
-    const pendingRoot = () => phone || page.viewportSize().width < 1000 ? page.getByTestId("pending-sheet") : page.locator(".pending-panel")
+    // The phone and a narrow window have the floating panel. A wide Mac window has the docked panel (Q-A 40.3).
+    const floatLayout = () => phone || page.viewportSize().width < 1000
+    const pendingRoot = () => floatLayout() ? page.locator(".pending-float:not([hidden])") : page.locator(".pending-panel")
     const pendingShot = async (name) => {
       await page.waitForFunction(() => { const el = document.querySelector('[data-testid="toast"]'); return !el || (!el.classList.contains("on") && getComputedStyle(el).opacity === "0") })
       await p25Shot(name)
     }
-    const openPending = async () => { if (!await pendingRoot().isVisible()) await press(page.locator('[data-act="pending-toggle"]')) }
+    // The phone has two openers when Pending is folded: the toolbar button and the square. The button is the one to press.
+    const openPending = async () => { if (!await pendingRoot().isVisible()) await press(floatLayout() ? page.getByTestId("pending-toolbar-btn") : page.locator('[data-act="pending-toggle"]')) }
     const pendingRow = (id) => pendingRoot().locator(`.pending-row[data-task-id="${id}"]`)
     const oneOffRow = (name) => pendingRoot().locator('[data-group="oneoff"] .pending-row').filter({ hasText: name })
     const events = (name) => page.locator('[data-testid="day-event"]').filter({ hasText: new RegExp(`^${name}`) })
@@ -1004,7 +1007,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await move(p)
       return p
     }
-    // The point just outside Pending. A drag shows Daily when the pointer leaves the panel or the sheet (Q-A 30.2).
+    // The point just outside Pending. A drag shows Daily when the pointer leaves the panel (Q-A 30.2).
     const leavePoint = async (root, from) => {
       const b = await root.boundingBox()
       return b.x > 80 ? { x: b.x - 30, y: from.y } : { x: from.x, y: Math.max(4, b.y - 30) }
@@ -1013,13 +1016,15 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await waitToast()
       const grip = root.locator(`.pending-row[data-task-id="${id}"]`).locator(phone ? ".nm" : ".pending-drag")
       if (await grip.count() === 0 || !await grip.boundingBox()) throw new Error(`no drag handle for ${id}: rows ${(await root.locator(".pending-row").evaluateAll((els) => els.map((el) => el.dataset.taskId))).join(",")} open ${await root.isVisible()}`)
+      // The floating panel is short, so the row may sit below its visible part. Scroll it in first.
+      await grip.scrollIntoViewIfNeeded()
       const from = await center(grip)
       if (phone) {
         await touch("touchStart", [from])
         await page.waitForTimeout(520)
         const out = await leavePoint(root, from)
         for (let i = 1; i <= 4; i++) await touch("touchMove", [{ x: from.x + (out.x - from.x) * i / 4, y: from.y + (out.y - from.y) * i / 4 }])
-        await page.waitForFunction(() => !document.querySelector("dialog[open]"))
+        await page.locator(".day-ruler.main").waitFor()
         const to = await where()
         for (let i = 1; i <= 6; i++) await touch("touchMove", [{ x: from.x + (to.x - from.x) * i / 6, y: from.y + (to.y - from.y) * i / 6 }])
         // The timeline can scroll when the path crosses its edge zone, so aim again at the end.
@@ -1027,13 +1032,14 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         const end = await aimAt(where, (p) => touch("touchMove", [p]))
         if (held) await held(end)
         await touch("touchEnd", [])
+        // The floating panel stays open after a drop, like the Mac panel (Q-A 40.3). The old rows go on with the panel folded.
+        await waitToast()
+        if (await root.isVisible()) await press(root.locator('[data-act="pending-close"]'))
       } else {
         await page.mouse.move(from.x, from.y)
         await page.mouse.down()
         const out = await leavePoint(root, from)
         await page.mouse.move(out.x, out.y, { steps: 4 })
-        // A sheet closes when the pointer leaves it. Wait for it, so the pointer never lands on its backdrop.
-        await page.waitForFunction(() => !document.querySelector("dialog[open]"))
         await page.locator(".day-ruler.main").waitFor()
         const to = await where()
         await page.mouse.move(to.x, to.y, { steps: 8 })
@@ -1280,7 +1286,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await square.click()
       expect(await page.locator(".pending-panel").isVisible() && await square.isHidden(), step("P24: a click on the square opens Pending again"))
     } else {
-      expect(!await page.getByTestId("side-toggle").isVisible() && await square.count() === 0 || !await square.isVisible(), step("P24: the phone has no sidebar fold button and no square"))
+      expect(!await page.getByTestId("side-toggle").isVisible() && await square.isVisible(), step("P24: the phone has no sidebar fold button, and its folded Pending is the square (Q-A 40.3)"))
     }
     // Light theme pictures.
     await settings()
@@ -1308,14 +1314,18 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     await page.locator('[data-f="text-size"]').selectOption("large")
     await tab("day")
     await page.setViewportSize({ width: 360, height: 780 })
-    await press(page.locator('[data-act="pending-toggle"]'))
-    expect(await page.getByTestId("pending-sheet").isVisible() && await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth), step("360px at 150% keeps pending controls in the sheet without page overflow"))
-    expect(await page.getByTestId("pending-sheet").locator("button").evaluateAll((nodes) => nodes.every((el) => { const b = el.getBoundingClientRect(); return b.height >= 26 && b.width >= 26 })) && await page.getByTestId("pending-sheet").locator('[data-f="oneoff"]').evaluate((el) => el.getBoundingClientRect().height >= 28), step("P26: narrow pending controls are icon buttons of 28px or more"))
+    await openPending()
+    expect(await pendingRoot().isVisible() && await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth), step("360px at 150% keeps pending controls in the floating panel without page overflow"))
+    expect(await pendingRoot().locator("button").evaluateAll((nodes) => nodes.every((el) => { const b = el.getBoundingClientRect(); return b.height >= 26 && b.width >= 26 })) && await pendingRoot().locator('[data-f="oneoff"]').evaluate((el) => el.getBoundingClientRect().height >= 28), step("P26: narrow pending controls are icon buttons of 28px or more"))
     await pendingShot("pending-narrow-dark-150")
-    await page.keyboard.press("Escape")
+    await press(pendingRoot().locator('[data-act="pending-close"]'))
+    // At 150% the Daily header fills the top half. The floating panel covers the lower half (Q-A 40.3),
+    // so bring the timeline box to the top of the screen, as a user would. Open the panel first:
+    // a click on its button scrolls the view up to the button.
+    await openPending()
+    await page.locator(".day-scroll").evaluate((el) => el.scrollIntoView({ block: "start" }))
     await scrollDayTo(9.5)
-    await press(page.locator('[data-act="pending-toggle"]'))
-    await dragPending("pend-walk", () => hourPoint(9.5), async () => { await holdCheck("time")(); await p25Shot("drag-narrow-dark-150") }, page.getByTestId("pending-sheet"))
+    await dragPending("pend-walk", () => hourPoint(9.5), async () => { await holdCheck("time")(); await p25Shot("drag-narrow-dark-150") }, pendingRoot())
     await events("Walk").waitFor()
     expect((await events("Walk").locator("time").textContent()).startsWith("09:30"), step("P25: a long-press or grip drag works at 360px with 150% zoom"), await events("Walk").locator("time").textContent())
     expect(await page.locator(".view").evaluate((el) => el.scrollWidth <= el.clientWidth + 1), step("the narrow Daily tab keeps its layout local"))
@@ -2361,6 +2371,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       // Right-click on the Mac. A hold of 520 ms and a lift on the phone (Q-A 30.2).
       const openMenuOn = async (locator) => {
         await waitToast()
+        // The floating panel of the phone is short, so the row may sit below its visible part. Scroll it in first.
+        await locator.scrollIntoViewIfNeeded()
         if (phone) {
           const p = await center(locator)
           await touch("touchStart", [p])
@@ -2453,10 +2465,27 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await openPending()
       expect(await sectionTop("oneoff") < await sectionTop("repeated"), step("P29: One-off sits above Repeated in Pending by default"))
       await pendingShot("pending-oneoff-top-light")
+      // On the phone the floating panel is short. A user makes it taller to see two groups at once (Q-A 40.3):
+      // move it to the top and pull its corner down to the tab bar. Without this, a scroll inside the panel moves the row under the finger.
+      if (phone) {
+        const float = page.locator(".pending-float:not([hidden])")
+        const pull = async (locator, dy) => {
+          const from = await center(locator)
+          await touch("touchStart", [from])
+          for (let i = 1; i <= 6; i++) await touch("touchMove", [{ x: from.x, y: from.y + dy * i / 6 }])
+          await touch("touchEnd", [])
+          await settle()
+        }
+        await pull(float.locator(".pending-heading h3"), -2000)
+        const room = await page.evaluate(() => document.querySelector(".tabs").getBoundingClientRect().top - document.querySelector(".pending-float").getBoundingClientRect().bottom - 8)
+        await pull(float.locator(".float-corner"), Math.round(room))
+      }
       const reorderDrag = async (id, targetId, place, held) => {
         await waitToast()
         const handle = pendingRoot().locator(`.pending-row[data-task-id="${id}"]`).locator(phone ? ".nm" : ".pending-drag")
+        await handle.scrollIntoViewIfNeeded()
         const from = await center(handle)
+        await pendingRoot().locator(`.pending-row[data-task-id="${targetId}"]`).scrollIntoViewIfNeeded()
         const tb = await pendingRoot().locator(`.pending-row[data-task-id="${targetId}"]`).boundingBox()
         const to = { x: tb.x + tb.width / 2, y: tb.y + tb.height * (place === "before" ? 0.2 : 0.8) }
         if (phone) {
@@ -2527,6 +2556,12 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await swapDrag("repeated", "oneoff")
       await openPending()
       expect(await sectionTop("oneoff") < await sectionTop("repeated"), step("P29: the groups swap back"))
+      if (phone) {
+        // Give the phone panel its first-open place again for the later rows.
+        await page.evaluate(() => localStorage.removeItem("x-habit.panels"))
+        await page.reload()
+        await page.getByTestId("tab-main").waitFor()
+      }
       await closePendingOnPhone()
       // -- Tasks tab --
       await tab("tasks")
@@ -2604,8 +2639,9 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         await press(page.locator(".hd .tot"))
         await openPending()
         await openMenuOn(pendingRow("p29-read").locator(".nm b"))
-        const inSheet = await menu.evaluate((el) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && Boolean(el.closest("dialog")) })
-        expect(inSheet, step("P29: at 360px with 150% the menu of a Pending row sits inside the sheet and the screen"))
+        // The card menu draws over the floating panel now, so it is not inside a dialog (Q-A 40.3).
+        const inSheet = await menu.evaluate((el) => { const r = el.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && !el.closest("dialog") && Boolean(top?.closest('[data-testid="row-menu"]')) })
+        expect(inSheet, step("P29: at 360px with 150% the menu of a Pending row sits over the floating panel and inside the screen"))
         await p29Shot("pending-menu-narrow-dark-150")
         await page.keyboard.press("Escape")
         await closePendingOnPhone()
@@ -3432,6 +3468,295 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await settings()
       await press(page.locator('[data-act="theme"][data-v="light"]'))
       await tab("main")
+    }
+    // ---- P36: a mouse drags a Pending row from anywhere on it, and the phone Pending floats and resizes (Q-A 40.2, Q-A 40.3) ----
+    {
+      const p36Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `p36-${label}-${name}.png`) })
+      const logKinds = () => page.evaluate(() => window.__xhabitCheck.logKinds())
+      const tapCount = async () => (await logKinds()).filter((k) => k === "tap").length
+      await page.clock.setFixedTime(new Date("2026-11-15T14:30:00-05:00"))
+      await settings()
+      await press(page.locator('[data-act="sizes-reset"]'))
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+      await page.evaluate(() => {
+        const start = new Date(2026, 10, 13).getTime()
+        const task = (id, name, value) => ({ id, name, value, parentId: null, state: "active", created: start, order: 0, icon: "book", color: "#1f4fbf", goal: null, tags: [] })
+        window.__xhabitCheck.seedStats({
+          tasks: [task("p36-read", "Read", 20), task("p36-walk", "Walk", 10), task("p36-stretch", "Stretching", 5)],
+          taps: [], rounds: [{ id: "p36-round", number: 1, start, goal: 10000 }], tags: {}, log: [],
+        })
+      })
+      await settle()
+      await tab("day")
+      await openPending()
+      const rowOf = (root, id) => root.locator(`.pending-row[data-task-id="${id}"]`)
+      const timeOf = async (name) => (await events(name).first().locator("time").textContent()).trim()
+
+      if (!phone) {
+        // -- Mac: press anywhere on the row, move, and the row drags --
+        const root = pendingRoot()
+        expect(await root.locator(".pending-drag").count() >= 3, step("P36: the grip stays on each Pending row as a hint"))
+        const macDrag = async (box, id, part, where, held) => {
+          await waitToast()
+          const from = await center(rowOf(box, id).locator(part))
+          await page.mouse.move(from.x, from.y)
+          await page.mouse.down()
+          const out = await leavePoint(box, from)
+          await page.mouse.move(out.x, out.y, { steps: 4 })
+          await page.locator(".day-ruler.main").waitFor()
+          const to = await where()
+          await page.mouse.move(to.x, to.y, { steps: 8 })
+          const end = await aimAt(where, (p) => page.mouse.move(p.x, p.y))
+          if (held) await held(end)
+          await page.mouse.up()
+        }
+        await scrollDayTo(9.25)
+        await macDrag(root, "p36-read", ".nm", () => hourPoint(9.25), async () => { await holdCheck("time")(); await p36Shot("row-drag-light") })
+        await events("Read").first().waitFor()
+        expect((await timeOf("Read")).startsWith("09:15") && await tapCount() === 1, step("P36: pressing the name of a Pending row and moving drags it, and the drop logs a tap at 09:15"), await timeOf("Read"))
+        await scrollDayTo(10.5)
+        await macDrag(root, "p36-walk", ".pending-task > b", () => hourPoint(10.5), holdCheck("time"))
+        await events("Walk").first().waitFor()
+        expect((await timeOf("Walk")).startsWith("10:30") && await tapCount() === 2, step("P36: pressing the value of a row drags it too (10:30)"), await timeOf("Walk"))
+        await scrollDayTo(11.75)
+        await macDrag(root, "p36-stretch", ".pending-drag", () => hourPoint(11.75), holdCheck("time"))
+        await events("Stretching").first().waitFor()
+        expect((await timeOf("Stretching")).startsWith("11:45") && await tapCount() === 3, step("P36: the grip drags as before (11:45)"), await timeOf("Stretching"))
+        // -- a click is not a drag --
+        const nm = rowOf(root, "p36-read").locator(".nm")
+        const shape = async () => JSON.stringify({ taps: await tapCount(), rows: (await logKinds()).length, events: await page.getByTestId("day-event").count() })
+        const still = await shape()
+        await nm.click()
+        expect(await shape() === still && await page.locator(".tap-drag-ghost").count() === 0 && await root.isVisible(), step("P36: a click on a row without a move logs nothing and starts no drag"))
+        const c = await center(nm)
+        await page.mouse.move(c.x, c.y)
+        await page.mouse.down()
+        await page.mouse.move(c.x + 5, c.y)
+        const small = await page.locator(".tap-drag-ghost").count()
+        await page.mouse.up()
+        expect(small === 0 && await shape() === still, step("P36: a move of 5 px is still a click"))
+        await page.mouse.move(c.x, c.y)
+        await page.mouse.down()
+        await page.mouse.move(c.x + 7, c.y)
+        const started = await page.locator(".tap-drag-ghost").count()
+        await page.keyboard.press("Escape")
+        const cancelled = await page.locator(".tap-drag-ghost").count()
+        await page.mouse.up()
+        expect(started === 1 && cancelled === 0 && await shape() === still, step("P36: a move of 7 px starts the drag and Esc cancels it with nothing logged"))
+        // -- buttons and fields keep their click --
+        for (const text of ["Call bank +10", "Think"]) {
+          await root.locator('[data-f="oneoff"]').fill(text)
+          await root.locator('[data-f="oneoff"]').press("Enter")
+          await oneOffRow(text.replace(/ [+-]\d+$/, "")).waitFor()
+        }
+        const bank = oneOffRow("Call bank")
+        await press(bank.locator('[data-act="pending-edit"]'))
+        const editForm = root.getByTestId("pending-edit-form")
+        expect(await editForm.isVisible() && await root.locator('.pending-row.editing .pending-drag').count() === 0, step("P36: the pencil of a one-off row still opens its edit form"))
+        await press(root.getByTestId("pending-edit-cancel"))
+        const tapsBeforeDone = await tapCount()
+        await press(bank.locator('[data-act="pending-done"]'))
+        await settle()
+        expect(await tapCount() === tapsBeforeDone + 1 && await oneOffRow("Call bank").count() === 0, step("P36: the tick of a one-off row still logs one tap and the row leaves"))
+        await tab("main")
+        await press(page.getByTestId("undo"))
+        await tab("day")
+        await openPending()
+        expect(await oneOffRow("Call bank").count() === 1, step("P36: Undo brings the one-off back"))
+        // -- right-click still opens the card menu --
+        await rowOf(root, "p36-read").locator(".nm b").click({ button: "right" })
+        const rowMenu = page.getByTestId("row-menu")
+        await rowMenu.waitFor()
+        expect(await rowMenu.isVisible() && await page.locator(".tap-drag-ghost").count() === 0, step("P36: a right-click on a row still opens the card menu"))
+        await page.keyboard.press("Escape")
+        // -- the same drag reorders inside Pending --
+        const oneIdsNow = () => root.locator('[data-group="oneoff"] .pending-row').evaluateAll((els) => els.map((el) => el.dataset.taskId))
+        const order0 = await oneIdsNow()
+        const rowsBefore = (await logKinds()).length
+        const tapsBefore = await tapCount()
+        const last = order0.at(-1)
+        const fromRow = await center(rowOf(root, last).locator(".nm"))
+        const toBox = await rowOf(root, order0[0]).boundingBox()
+        await page.mouse.move(fromRow.x, fromRow.y)
+        await page.mouse.down()
+        await page.mouse.move(toBox.x + toBox.width / 2, toBox.y + toBox.height * 0.2, { steps: 8 })
+        const line = await root.locator(".pending-row.drop-before").count()
+        await page.mouse.up()
+        await settle()
+        const order1 = await oneIdsNow()
+        expect(line === 1 && order1[0] === last && (await logKinds()).length === rowsBefore && await tapCount() === tapsBefore, step("P36: dragging a row by its name over another row moves it, with no log row and no tap"), `${order0} -> ${order1}`)
+        // -- the floating Mac panel drags from the row too --
+        await press(root.locator('[data-act="pending-float"]'))
+        const floatBox = page.locator(".pending-float:not([hidden])")
+        await floatBox.waitFor()
+        await scrollDayTo(12.25)
+        await macDrag(floatBox, "p36-read", ".nm", () => hourPoint(12.25), holdCheck("time"))
+        await events("Read").nth(1).waitFor()
+        expect(await tapCount() === tapsBefore + 1 && await page.locator(".pending-float:not([hidden])").isVisible(), step("P36: a row of the floating Mac panel drags to Daily (12:15) and the panel stays"))
+        // -- dark picture of a drag --
+        await settings()
+        await press(page.locator('[data-act="theme"][data-v="dark"]'))
+        await tab("day")
+        await scrollDayTo(13.25)
+        await macDrag(floatBox, "p36-walk", ".nm", () => hourPoint(13.25), async () => { await holdCheck("time")(); await p36Shot("row-drag-dark") })
+        await events("Walk").nth(1).waitFor()
+        await press(floatBox.locator('[data-act="pending-dock"]'))
+        await page.locator(".pending-panel.is-open").waitFor()
+        await p36Shot("docked-dark")
+        await settings()
+        await press(page.locator('[data-act="theme"][data-v="light"]'))
+        await tab("main")
+      } else {
+        // -- phone: the panel floats over every tab (Q-A 40.3) --
+        if (await pendingRoot().isVisible()) await press(pendingRoot().locator('[data-act="pending-close"]'))
+        await page.evaluate(() => { localStorage.removeItem("x-habit.panels"); localStorage.removeItem("x-habit.pending-open") })
+        await page.reload()
+        await page.getByTestId("tab-main").waitFor()
+        await tab("day")
+        await settle()
+        await press(page.getByTestId("pending-toolbar-btn"))
+        const float = page.locator(".pending-float:not([hidden])")
+        await float.waitFor()
+        const geo = () => page.evaluate(() => {
+          const f = document.querySelector(".pending-float"), r = f.getBoundingClientRect()
+          const bar = document.querySelector(".tabs").getBoundingClientRect()
+          const hit = document.elementFromPoint(bar.left + bar.width / 2, bar.top + bar.height / 2)
+          return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), b: Math.round(r.bottom), iw: innerWidth, ih: innerHeight, bar: Math.round(bar.top), barHit: Boolean(hit?.closest(".tabs")) }
+        })
+        const g0 = await geo()
+        expect(Math.abs(g0.x - 8) <= 1 && Math.abs(g0.w - (g0.iw - 16)) <= 1 && Math.abs(g0.y - g0.ih / 2) <= 2 && g0.b <= g0.bar && g0.barHit, step("P36: the first open is a floating panel in the lower half, full width minus a small gap, above the tab bar"), JSON.stringify(g0))
+        expect(await page.locator("dialog.pending-sheet, dialog[open]").count() === 0 && await page.getByTestId("pending-sheet").count() === 0 && await page.locator(".pending-sheet").count() === 0, step("P36: the phone has no bottom sheet for Pending any more"))
+        await p36Shot("float-light")
+        await tab("stats")
+        expect(await float.isVisible(), step("P36: the floating panel stays over another tab"))
+        await tab("day")
+        // -- move by the title --
+        const dragBy = async (locator, dx, dy) => {
+          const from = await center(locator)
+          await touch("touchStart", [from])
+          for (let i = 1; i <= 6; i++) await touch("touchMove", [{ x: from.x + dx * i / 6, y: from.y + dy * i / 6 }])
+          await touch("touchEnd", [])
+          await settle()
+        }
+        await dragBy(float.locator(".pending-heading h3"), 0, -120)
+        const g1 = await geo()
+        const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("x-habit.panels") ?? "{}"))
+        const s1 = await saved()
+        expect(Math.abs(g1.y - (g0.y - 120)) <= 3 && g1.x === g0.x && s1.phoneBox && Math.abs(s1.phoneBox.y - g1.y) <= 1, step("P36: a finger moves the panel by its title and the place is saved for the phone"), JSON.stringify({ g1, saved: s1.phoneBox }))
+        await dragBy(float.locator(".pending-heading h3"), 0, -2000)
+        const g2 = await geo()
+        expect(g2.y === 0 && g2.b <= g2.ih, step("P36: the panel cannot leave the screen"), JSON.stringify(g2))
+        // The panel stops above the tab bar, so the tabs stay reachable.
+        await dragBy(float.locator(".pending-heading h3"), 0, 3000)
+        const g2b = await geo()
+        expect(g2b.b <= g2b.bar + 1 && g2b.barHit && g2b.y > g2.y, step("P36: the panel cannot cover the tab bar"), JSON.stringify(g2b))
+        await dragBy(float.locator(".pending-heading h3"), 0, -3000)
+        await dragBy(float.locator(".pending-heading h3"), 0, Math.round(g0.y - 40))
+        // -- resize by the corner --
+        const corner = float.locator(".float-corner")
+        const cb = await corner.boundingBox()
+        const g3 = await geo()
+        await dragBy(corner, -40, -60)
+        const g4 = await geo()
+        expect(cb.width >= 28 && cb.height >= 28 && Math.abs(g4.w - (g3.w - 40)) <= 3 && Math.abs(g4.h - (g3.h - 60)) <= 3 && g4.x === g3.x && g4.y === g3.y, step("P36: the corner handle is at least 28 px and a finger resizes the panel with it"), JSON.stringify({ corner: [cb.width, cb.height], g3, g4 }))
+        await dragBy(corner, 0, 60)
+        const g5 = await geo()
+        expect(Math.abs(g5.h - g3.h) <= 3 && g5.b <= g5.bar + 1, step("P36: the corner also makes the panel taller"), JSON.stringify(g5))
+        // -- fold to the square, move the square, open again --
+        const sq = page.getByTestId("pending-square")
+        await press(float.locator('[data-act="pending-close"]'))
+        const sq0 = await sq.boundingBox()
+        const left = await sq.locator(".pending-badge").textContent()
+        expect(!await float.isVisible() && await sq.isVisible() && sq0.width === 52 && sq0.height === 52 && Number(left) >= 3 && sq0.y + sq0.height <= g0.bar, step("P36: the fold button turns the panel into the square with the open count, above the tab bar"), JSON.stringify({ sq0, left }))
+        await p36Shot("square-light")
+        await dragBy(sq, -120, -150)
+        const sq1 = await sq.boundingBox()
+        expect(Math.abs(sq1.x - (sq0.x - 120)) <= 2 && Math.abs(sq1.y - (sq0.y - 150)) <= 2 && !await float.isVisible(), step("P36: a finger moves the square and it does not open the panel"), JSON.stringify([sq0, sq1]))
+        await press(sq)
+        await float.waitFor()
+        const g6 = await geo()
+        expect(g6.x === g5.x && g6.y === g5.y && g6.w === g5.w && g6.h === g5.h && await sq.isHidden(), step("P36: a tap on the square opens the panel at the place it had"), JSON.stringify({ g5, g6 }))
+        // -- the place is kept after a reload --
+        await page.reload()
+        await page.getByTestId("tab-main").waitFor()
+        await tab("day")
+        await settle()
+        const g7 = await geo()
+        expect(g7.x === g6.x && g7.y === g6.y && g7.w === g6.w && g7.h === g6.h, step("P36: the phone keeps the place and size of the panel after a reload"), JSON.stringify({ g6, g7 }))
+        // -- hold then move drops on a Daily hour, and the panel is see-through during the drag --
+        const holdDrop = async (id, point, held) => {
+          await waitToast()
+          const handle = rowOf(float, id).locator(".nm")
+          await handle.scrollIntoViewIfNeeded()
+          const from = await center(handle)
+          await touch("touchStart", [from])
+          await page.waitForTimeout(520)
+          await touch("touchMove", [{ x: from.x, y: from.y - 12 }])
+          const to = await point()
+          for (let i = 1; i <= 6; i++) await touch("touchMove", [{ x: from.x + (to.x - from.x) * i / 6, y: from.y - 12 + (to.y - from.y + 12) * i / 6 }])
+          if (held) await held()
+          await touch("touchEnd", [])
+          await settle()
+        }
+        await dragBy(float.locator(".pending-heading h3"), 0, Math.round(g0.y - g7.y))
+        await scrollDayTo(9.25)
+        const before = await tapCount()
+        await holdDrop("p36-read", () => hourPoint(9.25), async () => {
+          const look = await page.evaluate(() => { const f = getComputedStyle(document.querySelector(".pending-float")); return { events: f.pointerEvents, opacity: Number(f.opacity), on: document.documentElement.classList.contains("tap-dragging") } })
+          expect(look.events === "none" && look.opacity < 0.8 && look.on, step("P36: while a drag runs the panel is see-through to the pointer"), JSON.stringify(look))
+          await holdCheck("time")()
+          await p36Shot("drag-light")
+        })
+        await events("Read").first().waitFor()
+        const after = await page.evaluate(() => { const f = getComputedStyle(document.querySelector(".pending-float")); return { events: f.pointerEvents, opacity: Number(f.opacity), on: document.documentElement.classList.contains("tap-dragging") } })
+        expect((await timeOf("Read")).startsWith("09:15") && await tapCount() === before + 1 && await float.isVisible() && after.events !== "none" && after.opacity === 1 && !after.on, step("P36: a hold then a move from the floating panel logs one tap at 09:15, the panel stays and is solid again"), JSON.stringify({ after, time: await timeOf("Read") }))
+        // -- a drop on an hour that sits under the panel --
+        const underPanel = await page.evaluate(() => { const f = document.querySelector(".pending-float").getBoundingClientRect(); return { x: f.left + f.width / 2, y: f.top + 16 } })
+        await page.locator(".day-scroll").evaluate((el, a) => {
+          const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), r = el.querySelector(".day-ruler.main")
+          el.scrollTop += r.getBoundingClientRect().top + (a.hour + 7 / 60) * parseFloat(r.dataset.hourRem) * rem - a.y
+        }, { hour: 10.25, y: underPanel.y })
+        await settle()
+        const walkBefore = await events("Walk").count()
+        await holdDrop("p36-walk", async () => underPanel, async () => {
+          expect(/→ 10:15$/.test((await page.locator(".tap-drag-ghost").textContent()) ?? "") && await page.locator(".tap-drop").count() === 1, step("P36: the hour under the see-through panel takes the drop (10:15)"), (await page.locator(".tap-drag-ghost").textContent()) ?? "")
+        })
+        await events("Walk").first().waitFor()
+        expect(await events("Walk").count() === walkBefore + 1 && (await timeOf("Walk")).startsWith("10:15"), step("P36: that drop logs the tap at 10:15"), await timeOf("Walk"))
+        // -- a hold without a move still opens nothing but the menu, and a short tap starts no drag --
+        expect(await page.locator(".tap-drag-ghost").count() === 0 && await float.isVisible(), step("P36: no ghost stays after the drops"))
+        // -- dark --
+        await settings()
+        await press(page.locator('[data-act="theme"][data-v="dark"]'))
+        await tab("day")
+        await p36Shot("float-dark")
+        await press(float.locator('[data-act="pending-close"]'))
+        await p36Shot("square-dark")
+        await press(sq)
+        // -- 360 px at 150% --
+        await page.setViewportSize({ width: 360, height: 780 })
+        await settings()
+        await setZoom(150)
+        await tab("day")
+        await settle()
+        const n = await page.evaluate(() => {
+          const f = document.querySelector(".pending-float").getBoundingClientRect(), c = document.querySelector(".float-corner").getBoundingClientRect()
+          const buttons = [...document.querySelectorAll(".pending-float .pending-heading button")].map((el) => { const b = el.getBoundingClientRect(); return b.width >= 26 && b.height >= 26 && b.right <= innerWidth })
+          return { inside: f.left >= 0 && f.top >= 0 && f.right <= innerWidth + 0.5 && f.bottom <= innerHeight + 0.5, corner: c.width >= 28 && c.height >= 28 && c.right <= innerWidth + 0.5 && c.bottom <= innerHeight + 0.5, buttons, over: document.body.scrollWidth > innerWidth }
+        })
+        expect(n.inside && n.corner && n.buttons.length >= 1 && n.buttons.every(Boolean) && !n.over, step("P36: at 360px with 150% zoom the panel stays on the screen, its corner is reachable and the page does not overflow"), JSON.stringify(n))
+        await p36Shot("float-narrow-dark-150")
+        await settings()
+        await press(page.locator('[data-act="sizes-reset"]'))
+        await press(page.locator('[data-act="theme"][data-v="light"]'))
+        await page.setViewportSize({ width: 393, height: 851 })
+        // Close Settings first: its window covers the page. Then fold the panel again for the later rows.
+        await tab("day")
+        await settle()
+        if (await float.isVisible()) await press(float.locator('[data-act="pending-close"]'))
+        await tab("main")
+      }
     }
   } catch (error) {
     report("FAIL", step("the run could not finish"), error instanceof Error ? error.message.split("\n")[0] : String(error))

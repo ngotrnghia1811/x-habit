@@ -292,7 +292,7 @@ describe("Pending panel", () => {
     expect(panel).toContain('data-act="pending-float"')
     expect(panel).not.toMatch(/plan-|Planned|>(Plan|Move)</i)
     expect(pendingPanel(v, clock.t, "float", new Set(), "")).toContain('data-act="pending-dock"')
-    expect(pendingPanel(v, clock.t, "sheet", new Set(), "")).not.toMatch(/pending-float|pending-dock/)
+    expect(pendingPanel(v, clock.t, "phone", new Set(), "")).not.toMatch(/pending-float|pending-dock/)
   })
   it("hides the rows of a folded group and keeps the fold button", () => {
     const { store, clock, task } = setup()

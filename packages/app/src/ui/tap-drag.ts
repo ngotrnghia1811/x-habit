@@ -3,10 +3,10 @@ import { endClock } from "../data/day"
 import { endAtOffset, minuteAtOffset, minuteText } from "../data/pending"
 import type { PendingGroup } from "../data/types"
 import { dateKey, parseDateKey } from "../data/stats"
-import { LONG_PRESS_MS, MOVE_LIMIT_PX, pressDecision, releaseDecision } from "./press"
+import { LONG_PRESS_MS, MOVE_LIMIT_PX, mouseDragStarts, pressDecision, releaseDecision, rowPressDrags } from "./press"
 import { cardOf, type CardRef } from "./row-menu"
 
-// A drop on a Daily hour logs a tap at that time (Q-A 23.2). A mouse drags the grip.
+// A drop on a Daily hour logs a tap at that time (Q-A 23.2). A mouse drags from any part of a Pending row (Q-A 40.2).
 // A finger presses a pending row and holds it. Then it moves to drag. A hold without a move opens the card menu (Q-A 30.2).
 // A normal tap or scroll does nothing here.
 // The same drag moves a tap of today on the Daily timeline to another time (Q-A 26.4): the grip of the
@@ -14,7 +14,6 @@ import { cardOf, type CardRef } from "./row-menu"
 // A mouse also drags the bottom edge of a block to set its end (Q-A 29.2). The end snaps to 15 minutes.
 // A drag inside Pending moves the row among its siblings (a drop line shows where), or swaps the two groups (Q-A 30.5).
 export { LONG_PRESS_MS, MOVE_LIMIT_PX, pressDecision }
-const MOUSE_START_PX = 6
 
 // The height of one hour of this ruler, in rem. Fit day and the spacing control change it.
 const hourRemOf = (ruler: HTMLElement): number => parseFloat(ruler.dataset["hourRem"] ?? "") || HOUR_REM
@@ -28,13 +27,23 @@ function minuteAt(date: string, ruler: HTMLElement, clientY: number): number {
   return minuteAtOffset(parseDateKey(date), Math.max(0, clientY - ruler.getBoundingClientRect().top), rem, hourRemOf(ruler))
 }
 
-// The Pending panel, the floating panel or the phone sheet. A drag inside it never shows Daily.
-const PENDING = ".pending-panel, .pending-float, .pending-sheet"
-// WHY a box test: the phone sheet is a modal dialog, so a point above it hits the backdrop, which is the dialog itself.
-const insidePending = (x: number, y: number): boolean => [...document.querySelectorAll<HTMLElement>(PENDING)].some((el) => {
+// The docked panel and the floating Mac panel. A drag inside their box never shows Daily.
+const PENDING = ".pending-panel, .pending-float:not(.phone)"
+const hits = (el: HTMLElement, x: number, y: number): boolean => {
   const b = el.getBoundingClientRect()
   return b.width > 0 && b.height > 0 && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom
-})
+}
+const insidePending = (x: number, y: number): boolean => [...document.querySelectorAll<HTMLElement>(PENDING)].some((el) => hits(el, x, y))
+// The floating phone panel is see-through while a drag runs (Q-A 40.3). Daily under it takes the drop. Only a row of the panel is
+// a place of Pending, so the row under the pointer comes from the boxes of the rows, not from a hit test.
+// A row that is scrolled out of the list box is clipped, so it is not under the pointer even when its box is (Q-A 40.3).
+const phoneRowAt = (x: number, y: number): HTMLElement | null => {
+  const list = document.querySelector<HTMLElement>(".pending-float.phone .pending-groups")
+  if (!list || !hits(list, x, y)) return null
+  return [...list.querySelectorAll<HTMLElement>(".pending-row[data-task-id]")].find((row) => hits(row, x, y)) ?? null
+}
+// The page class that makes the phone panel see-through. It is on only while a drag of a row, a block or an end runs.
+const SEE_THROUGH = "tap-dragging"
 
 // Pointer events support both mouse and touch. Capture survives a sheet closing.
 // check(date, minute) gives the reason to refuse a drop, or null. A refused drop records nothing.
@@ -69,7 +78,10 @@ export function wireTapDrag(root: HTMLElement, { start, begin, check, drop, move
     const node = from.closest<HTMLElement>(".day-event.editable[data-tap-id]")
     const resizeId = touch || groupId ? undefined : from.closest<HTMLElement>("[data-resize-tap]")?.dataset["resizeTap"]
     const moveId = resizeId || groupId ? undefined : touch ? (from.closest("[data-act], form") ? undefined : node?.dataset["tapId"]) : from.closest<HTMLElement>("[data-move-tap]")?.dataset["moveTap"]
-    const task = moveId || groupId ? undefined : touch ? (from.closest("[data-act]") || row?.classList.contains("editing") ? undefined : row?.dataset["taskId"]) : from.closest<HTMLElement>("[data-drag-task]")?.dataset["dragTask"]
+    // A mouse drags from the grip or from any other part of the row. A finger holds the row. Buttons and fields keep their click.
+    const onControl = Boolean(from.closest("[data-act], form, input, select, textarea, a"))
+    const editing = Boolean(row?.classList.contains("editing"))
+    const task = moveId || groupId ? undefined : touch ? (onControl || editing ? undefined : row?.dataset["taskId"]) : from.closest<HTMLElement>("[data-drag-task]")?.dataset["dragTask"] ?? (rowPressDrags({ onControl, editing, ctrl: e.ctrlKey }) ? row?.dataset["taskId"] : undefined)
     if (!task && !moveId && !resizeId && !groupId) return
     const kind: DragKind = groupId ? "group" : resizeId ? "end" : moveId ? "move" : "drop"
     const moving = kind === "move" || kind === "end"
@@ -141,14 +153,15 @@ export function wireTapDrag(root: HTMLElement, { start, begin, check, drop, move
         ghost.textContent = other ? `${name} \u2194 ${other.dataset["group"] === "oneoff" ? "One-off tasks" : "Repeated tasks"}` : "Drop on the other group"
         return
       }
-      const inPending = insidePending(last.x, last.y)
+      const phoneRow = kind === "drop" ? phoneRowAt(last.x, last.y) : null
+      const inPending = insidePending(last.x, last.y) || Boolean(phoneRow)
       if (kind === "drop" && !begun && !inPending) {
         // The pointer left Pending: Daily comes into view, so the hours are under the pointer.
         begun = true
         begin()
         under = document.elementFromPoint(last.x, last.y)
       }
-      const ruler = under?.closest<HTMLElement>(".day-ruler") ?? null
+      const ruler = inPending ? null : under?.closest<HTMLElement>(".day-ruler") ?? null
       let label = kind === "drop" && inPending ? "Drop between rows" : "Drop on a Daily hour"
       if (ruler) {
         target = ruler
@@ -162,7 +175,7 @@ export function wireTapDrag(root: HTMLElement, { start, begin, check, drop, move
         target.append(line)
       } else if (kind === "drop") {
         // Inside Pending: a row of the same section is a place. Other rows are not.
-        const over = under?.closest<HTMLElement>(".pending-row[data-task-id]")
+        const over = phoneRow ?? under?.closest<HTMLElement>(".pending-row[data-task-id]")
         if (over && over.dataset["taskId"] !== task && over.dataset["section"] === section && !over.classList.contains("editing")) {
           const box = over.getBoundingClientRect()
           place = last.y < box.top + box.height / 2 ? "before" : "after"
@@ -196,6 +209,8 @@ export function wireTapDrag(root: HTMLElement, { start, begin, check, drop, move
       if (resizeId) sourceNode?.classList.add("resizing")
       else if (moving) node?.classList.add("moving")
       else start()
+      // A group drag swaps the groups inside the panel, so the panel keeps the pointer then.
+      if (!groupId) document.documentElement.classList.add(SEE_THROUGH)
       document.body.append(ghost)
       update()
       frame = requestAnimationFrame(scrollLoop)
@@ -211,7 +226,7 @@ export function wireTapDrag(root: HTMLElement, { start, begin, check, drop, move
           const p = pressDecision(held ? LONG_PRESS_MS : 0, moved())
           if (p === "scroll") { stop(false); return }
           if (p === "drag") arm()
-        } else if (moved() >= MOUSE_START_PX) arm()
+        } else if (mouseDragStarts(moved())) arm()
       }
       if (armed) update()
     }
@@ -267,6 +282,7 @@ export function wireTapDrag(root: HTMLElement, { start, begin, check, drop, move
       document.removeEventListener("touchmove", block)
       document.removeEventListener("contextmenu", noMenu)
       ghost.remove()
+      document.documentElement.classList.remove(SEE_THROUGH)
       holdEl?.classList.remove("held")
       clear()
       node?.classList.remove("moving")

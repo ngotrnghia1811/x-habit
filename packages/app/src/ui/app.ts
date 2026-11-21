@@ -75,11 +75,10 @@ export class App {
   private readonly ovl = document.createElement("div")
   private readonly toast: Toast
   private readonly settings: SettingsWindow
-  private readonly pendingDialog = document.createElement("dialog")
   private pendingOpen = loadPendingOpen()
   private readonly panels: Panels
   private readonly table: TaskTable
-  // While a finger drags, the sheet keeps its old rows so the touched row stays in the page.
+  // While a drag from Pending runs, the floating panel keeps its old rows so the touched row stays in the page.
   private dragging = false
   private readonly tapDrag: { takeSuppress: () => boolean }
   // The folded groups of Pending (Q-A 21.4) and the text of the one-off field. Both survive a redraw.
@@ -126,23 +125,17 @@ export class App {
     // The hub is the page that served the app. A page with ?hub=off, the dev server and the Mac app (x-habit://app) have none to ask for push.
     const hubBase = !import.meta.env.DEV && /^https?:$/.test(location.protocol) && new URLSearchParams(location.search).get("hub") !== "off" ? location.origin : null
     this.alerts = new AlertRunner(store, makeNotifier(window.xHabitDesktop, () => matchMedia(DESKTOP_LAYOUT).matches), makePush(hubBase, deviceId()))
-    this.pendingDialog.className = "pending-sheet"
-    this.pendingDialog.dataset["testid"] = "pending-sheet"
-    this.pendingDialog.setAttribute("aria-label", "Pending tasks")
-    root.append(this.pendingDialog)
-    this.pendingDialog.addEventListener("cancel", (e) => { e.preventDefault(); this.closePending() })
     this.panels = new Panels(root, this.tabs, () => matchMedia(DESKTOP_LAYOUT).matches)
     this.table = new TaskTable(store, () => this.refresh())
     // A drag shows Daily, so the hours are on screen. A drag that ends without a tap puts the screen back.
-    let before: { tab: TabName; day: number; sheet: boolean } | null = null
+    let before: { tab: TabName; day: number } | null = null
     this.tapDrag = wireTapDrag(root, {
-      // The drag of a Pending row keeps the rows of the sheet and the panel until it ends (Q-A 30.2).
+      // The drag of a Pending row keeps the rows of the floating panel until it ends (Q-A 30.2).
       start: () => { this.dragging = true },
       // The pointer left Pending. Daily comes into view, so the hours are under the pointer.
       begin: () => {
-        before = { tab: this.ui.tab, day: this.ui.calendarDay, sheet: this.pendingDialog.open }
+        before = { tab: this.ui.tab, day: this.ui.calendarDay }
         this.dragging = true
-        this.pendingDialog.close()
         this.ui.tab = "day"
         this.ui.calendarDay = dayStart(Date.now())
         this.render()
@@ -174,7 +167,6 @@ export class App {
         this.ui.tab = back.tab
         this.ui.calendarDay = back.day
         this.render()
-        if (back.sheet) this.pendingDialog.showModal()
       },
     })
     // The wheel and the trackpad scroll the hour strip of Calendar sideways (Q-A 37.2). The page keeps still while the strip can move.
@@ -225,7 +217,7 @@ export class App {
     document.addEventListener("pointerdown", () => (this.pointerDown = true), true)
     document.addEventListener("pointerup", () => (this.pointerDown = false), true)
     document.addEventListener("pointercancel", () => (this.pointerDown = false), true)
-    // One menu for every card (Q-A 30.4). The root sees Main, Pending, the floating panel, the phone sheet, Tasks and Daily.
+    // One menu for every card (Q-A 30.4). The root sees Main, Pending, the floating panels, Tasks and Daily.
     this.menuWire = wireCardMenu(root, (card, x, y) => this.openMenu(card, x, y))
     this.dragWire = wireDrag(this.view, (id, targetId, place) => {
       const name = this.store.task(id)?.name ?? "Task"
@@ -246,7 +238,7 @@ export class App {
       if (tr.origin !== LOCAL) this.refresh()
     })
     this.refresh()
-    matchMedia(DESKTOP_LAYOUT).addEventListener("change", () => { this.pendingDialog.close(); this.render() })
+    matchMedia(DESKTOP_LAYOUT).addEventListener("change", () => this.render())
     // A new window size gives Fit day a new box height.
     addEventListener("resize", () => {
       clearTimeout(this.resizeTimer)
@@ -298,9 +290,7 @@ export class App {
     const typingCaret = typing?.selectionStart ?? 0
     if (this.dayEntry && (this.dayEntry.day !== dayStart(Date.now()) || this.ui.tab !== "day" || dayStart(this.ui.calendarDay) !== this.dayEntry.day)) this.dayEntry = null
     const collapsed = this.panels.collapsed
-    // The phone sheet makes the page inert, so a menu that opens in the sheet draws inside it.
     const menuHtml = cardMenu(v)
-    const inSheet = this.pendingDialog.open
     this.tabs.innerHTML = `<div class="sidebar-head"><span class="sidebar-brand" aria-hidden="true">${ic("spark", 22)} x-habit</span><button class="ib side-toggle" data-act="side-toggle" data-testid="side-toggle" aria-expanded="${!collapsed}" aria-label="${collapsed ? "Expand sidebar" : "Collapse sidebar"}" title="${collapsed ? "Expand sidebar" : "Collapse sidebar"} (Cmd+\\)">${ic("chev", 18)}</button></div>` + TABS.map(
       ([k, icon, label], index) =>
         `<button class="tab nav-${k}" data-act="tab" data-v="${k}" data-testid="tab-${k}" title="${label} (Cmd+${index + 1})" ${this.ui.tab === k ? 'aria-current="page"' : ""}><span class="nav-icon">${ic(icon, 22)}</span><span>${label}</span><kbd class="nav-key" aria-hidden="true">⌘${index + 1}</kbd></button>`,
@@ -329,14 +319,15 @@ export class App {
     if (withPending) {
       const content = this.view.innerHTML
       // WHY no toolbar on the Mac: a folded Pending is the floating square, so there is one opener (Q-A 20.7).
-      const toolbar = desktop ? "" : `<div class="pending-toolbar">${ibtn("pending-toggle", "tasks", "Pending tasks", { tone: "ac", expanded: this.pendingDialog.open, testid: "pending-toolbar-btn", extra: 'aria-controls="pending-panel"' })}</div>`
+      // The phone button opens and folds the floating panel (Q-A 40.3).
+      const toolbar = desktop ? "" : `<div class="pending-toolbar">${ibtn("pending-toggle", "tasks", "Pending tasks", { tone: "ac", expanded: this.pendingOpen, testid: "pending-toolbar-btn", extra: 'aria-controls="pending-float"' })}</div>`
       this.view.innerHTML = `${toolbar}<div class="planning-workspace"><div class="planning-content">${content}</div>${docked ? this.panels.pendingEdge() : ""}<aside id="pending-panel" class="pending-panel${docked ? " is-open" : ""}" aria-label="Pending tasks">${docked ? pendingPanel(v, Date.now(), "docked", this.folds, this.oneOffDraft, this.oneOffEdit) : ""}</aside></div>`
-    } else this.pendingDialog.close()
-    // The floating panel lives outside the view, so it stays over every tab.
-    const showFloat = desktop && floating && this.pendingOpen
+    }
+    // The floating panel lives outside the view, so it stays over every tab. On the phone it always floats (Q-A 40.3).
+    const showFloat = floating && this.pendingOpen
     const left = leftCount(v.s, Date.now())
     const square = this.panels.square
-    const showSquare = desktop && !this.pendingOpen && (withPending || floating)
+    const showSquare = !this.pendingOpen && (withPending || floating)
     square.hidden = !showSquare
     if (showSquare) {
       square.dataset["act"] = "pending-toggle"
@@ -346,15 +337,14 @@ export class App {
       square.innerHTML = `${ic("tasks", 22)}<b class="pending-badge" data-testid="pending-badge">${left}</b>`
     } else delete square.dataset["act"]
     this.panels.float.hidden = !showFloat
-    this.panels.body.innerHTML = showFloat ? pendingPanel(v, Date.now(), "float", this.folds, this.oneOffDraft, this.oneOffEdit) : ""
-    const floatGroups = this.panels.body.querySelector(".pending-groups")
-    if (floatGroups) floatGroups.scrollTop = floatScroll
-    if (!desktop && !this.dragging) {
-      const pendingScroll = this.pendingDialog.querySelector(".pending-groups")?.scrollTop ?? 0
-      this.pendingDialog.innerHTML = pendingPanel(v, Date.now(), "sheet", this.folds, this.oneOffDraft, this.oneOffEdit) + (inSheet ? menuHtml : "")
-      const groups = this.pendingDialog.querySelector(".pending-groups")
-      if (groups) groups.scrollTop = pendingScroll
+    // A drag from the floating panel keeps its rows. A finger that touched a removed row would lose its events.
+    if (!this.dragging || !showFloat) {
+      this.panels.body.innerHTML = showFloat ? pendingPanel(v, Date.now(), desktop ? "float" : "phone", this.folds, this.oneOffDraft, this.oneOffEdit) : ""
+      const floatGroups = this.panels.body.querySelector(".pending-groups")
+      if (floatGroups) floatGroups.scrollTop = floatScroll
     }
+    // The tab bar has its height now, and the layout may have changed. Place the floating panel and the square again.
+    this.panels.apply()
     const nextPanel = this.view.querySelector(".pending-panel")
     if (nextPanel) nextPanel.scrollTop = pendingPanelScroll
     if (focusedEdge) this.view.querySelector<HTMLElement>('[data-edge="pending"]')?.focus({ preventScroll: true })
@@ -388,10 +378,10 @@ export class App {
       this.view.querySelector<HTMLElement>(`.day-entry ${selector}`)?.focus({ preventScroll: true })
     }
     const sheetScroll = this.ovl.querySelector(".sheet")?.scrollTop ?? 0
-    this.ovl.innerHTML = (inSheet ? "" : menuHtml) + editSheet(v)
+    this.ovl.innerHTML = menuHtml + editSheet(v)
     const sheet = this.ovl.querySelector(".sheet")
     if (sheet) sheet.scrollTop = sheetScroll
-    fitMenu(this.ovl.querySelector<HTMLElement>(".menu") ?? this.pendingDialog.querySelector<HTMLElement>(".menu"))
+    fitMenu(this.ovl.querySelector<HTMLElement>(".menu"))
     this.settings.alertUi.on = this.alerts.on
     this.settings.alertUi.device = this.alerts.notifier.device
     this.settings.update(v)
@@ -417,13 +407,11 @@ export class App {
   private openMenu(card: CardRef, x: number, y: number): void {
     this.ui.menu = { ...card, x, y }
     this.render()
-    const host = this.pendingDialog.open ? this.pendingDialog : this.ovl
-    host.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true })
+    this.ovl.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true })
   }
 
-  // Edit opens the same Edit panel from every tab. The phone sheet closes first, because it makes the page inert.
+  // Edit opens the same Edit panel from every tab.
   private openEdit(taskId: string): void {
-    if (this.pendingDialog.open) this.pendingDialog.close()
     this.ui.editId = taskId
     this.render()
   }
@@ -656,18 +644,17 @@ export class App {
   }
 
   private closePending(): void {
-    if (this.pendingDialog.open) this.pendingDialog.close()
-    else { this.pendingOpen = false; savePendingOpen(false) }
+    this.pendingOpen = false
+    savePendingOpen(false)
     this.render()
-    const opener = matchMedia(DESKTOP_LAYOUT).matches ? this.panels.square : this.view.querySelector<HTMLElement>('[data-act="pending-toggle"]')
-    opener?.focus({ preventScroll: true })
+    // The folded panel is the square on both layouts. The phone also keeps its toolbar button.
+    this.panels.square.focus({ preventScroll: true })
   }
 
   // A drop on a Daily hour logged a normal tap at that time (Q-A 23.2). A refused drop only shows the reason.
   private dropTap(taskId: string, date: string, minute: number): void {
     const tap = this.store.dropTap(taskId, date, minute)
     if (typeof tap === "string") { this.refresh(`Not logged: ${tap}.`); return }
-    this.pendingDialog.close()
     this.ui.tab = "day"
     this.ui.calendarDay = dayStart(Date.now())
     const when = new Date(tap.time)
@@ -685,10 +672,10 @@ export class App {
     this.refresh(`${task.name} added to One-off tasks`, true)
   }
 
-  // The input with this field name, in the panel or sheet of Pending or in the Daily timeline.
+  // The input with this field name, in the panel of Pending or in the Daily timeline.
   private fieldOf(f: string): HTMLInputElement | null {
     const q = `[data-f="${f}"]`
-    return this.panels.body.querySelector<HTMLInputElement>(q) ?? this.pendingDialog.querySelector<HTMLInputElement>(q) ?? this.view.querySelector<HTMLInputElement>(`.pending-panel ${q}, .day-event ${q}`)
+    return this.panels.body.querySelector<HTMLInputElement>(q) ?? this.view.querySelector<HTMLInputElement>(`.pending-panel ${q}, .day-event ${q}`)
   }
 
   private pendingField(): HTMLInputElement | null {
@@ -849,8 +836,9 @@ export class App {
         return
       }
       case "pending-toggle":
-        if (matchMedia(DESKTOP_LAYOUT).matches) { this.pendingOpen = !this.pendingOpen; savePendingOpen(this.pendingOpen); this.render() }
-        else { this.render(); this.pendingDialog.showModal(); a.setAttribute("aria-expanded", "true"); this.pendingDialog.querySelector<HTMLElement>("button")?.focus() }
+        this.pendingOpen = !this.pendingOpen
+        savePendingOpen(this.pendingOpen)
+        this.render()
         return
       case "pending-close": return this.closePending()
       case "pending-float":
@@ -864,7 +852,7 @@ export class App {
         else this.folds.add(v)
         savePendingFolds(this.folds)
         this.render()
-        for (const root of [this.panels.body, this.pendingDialog, this.view]) root.querySelector<HTMLElement>(`[data-act="pending-fold"][data-v="${CSS.escape(v)}"]`)?.focus({ preventScroll: true })
+        for (const root of [this.panels.body, this.view]) root.querySelector<HTMLElement>(`[data-act="pending-fold"][data-v="${CSS.escape(v)}"]`)?.focus({ preventScroll: true })
         return
       }
       case "pending-edit": {
@@ -1032,7 +1020,6 @@ export class App {
       case "m-sub": {
         const mid = this.ui.menu?.id
         this.ui.menu = null
-        if (this.pendingDialog.open) this.pendingDialog.close()
         if (mid) this.addTask(mid)
         return
       }
@@ -1465,13 +1452,6 @@ export class App {
     if (e.metaKey && e.key === "," && !e.altKey) {
       e.preventDefault()
       if (!document.querySelector(".ask-dialog[open]")) this.settings.show(this.data())
-      return
-    }
-    // Esc closes the card menu. In the phone sheet it closes the menu and keeps the sheet.
-    if (e.key === "Escape" && this.ui.menu && document.querySelector("dialog[open].pending-sheet")) {
-      e.preventDefault()
-      this.ui.menu = null
-      this.render()
       return
     }
     if (e.key === "Escape" && (this.ui.menu || this.ui.editId) && !document.querySelector("dialog[open]")) {

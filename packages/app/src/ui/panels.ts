@@ -1,8 +1,9 @@
-import { clampWidth, EDGE_STEP, fitFloat, fitSquare, FLOAT_MIN, loadPanelPrefs, PENDING_RANGE, savePanelPrefs, SIDE_RANGE, type FloatBox } from "../data/panels"
+import { clampWidth, EDGE_STEP, fitFloat, fitSquare, FLOAT_MIN, loadPanelPrefs, PENDING_RANGE, phoneFloat, savePanelPrefs, SIDE_RANGE, type FloatBox, type Spot } from "../data/panels"
 
 // The Mac panels (Q-A 17.6): the sidebar and the docked pending panel resize at an edge.
 // The pending panel can float: move it by the title, resize it at the corner.
 // The sidebar can fold into an icon bar. Pending can fold into a small square that you can move (Q-A 20.7).
+// The phone has no docked panel. Its Pending always floats, with the same title, corner and square (Q-A 40.3).
 // Sizes live in localStorage of this device. Drags change CSS directly, with no redraw.
 const SQUARE_DRAG_PX = 4
 
@@ -19,7 +20,7 @@ export class Panels {
   readonly square = document.createElement("button")
   private suppress = false
 
-  constructor(private readonly root: HTMLElement, tabs: HTMLElement, private readonly desktop: () => boolean) {
+  constructor(private readonly root: HTMLElement, private readonly tabs: HTMLElement, private readonly desktop: () => boolean) {
     this.sideEdge.className = "edge edge-side"
     this.setupEdge(this.sideEdge, "side")
     tabs.after(this.sideEdge)
@@ -43,10 +44,12 @@ export class Panels {
     root.addEventListener("dblclick", (e) => this.onDouble(e))
     root.addEventListener("keydown", (e) => this.onKey(e))
     addEventListener("resize", () => this.apply())
+    // A phone keyboard shrinks the visual viewport only. The panel stays above it (Q-A 40.3).
+    window.visualViewport?.addEventListener("resize", () => this.apply())
     this.apply()
   }
 
-  get floating(): boolean { return this.prefs.float && this.desktop() }
+  get floating(): boolean { return !this.desktop() || this.prefs.float }
   get collapsed(): boolean { return this.prefs.collapsed && this.desktop() }
 
   setCollapsed(on: boolean): void {
@@ -77,14 +80,34 @@ export class Panels {
       if (w === null) style.removeProperty(VAR[edge])
       else style.setProperty(VAR[edge], `${w}px`)
     }
-    const box = fitFloat(this.prefs.box, this.win())
+    const box = this.boxNow()
     Object.assign(this.float.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` })
-    const spot = fitSquare(this.prefs.square, this.win())
+    this.float.classList.toggle("phone", !this.desktop())
+    const spot = this.spotNow()
     Object.assign(this.square.style, { left: `${spot.x}px`, top: `${spot.y}px` })
     this.root.classList.toggle("side-collapsed", this.collapsed)
   }
 
-  private win(): { w: number; h: number } { return { w: innerWidth, h: innerHeight } }
+  // The window that the panels must stay inside. On the phone it is the visual viewport, so a keyboard does not hide the panel.
+  private win(): { w: number; h: number } {
+    const view = this.desktop() ? undefined : window.visualViewport
+    return { w: innerWidth, h: view ? Math.min(innerHeight, Math.round(view.height)) : innerHeight }
+  }
+
+  // The height of the tab bar at the bottom of the phone, in px. The first place of the phone panel and the square stay above it.
+  private bottom(): number {
+    if (this.desktop()) return 0
+    const bar = this.tabs.getBoundingClientRect()
+    return bar.height > 0 && bar.top > innerHeight / 2 ? Math.max(0, Math.round(innerHeight - bar.top)) : 0
+  }
+
+  // The places of this layout. The Mac and the phone keep their own (Q-A 40.3).
+  private boxNow(): FloatBox { return this.fitBox(this.desktop() ? this.prefs.box : this.prefs.phoneBox) }
+  // The Mac panel stays inside the window. The phone panel stays above the tab bar too (Q-A 40.3).
+  private fitBox(box: FloatBox | null): FloatBox { return this.desktop() ? fitFloat(box, this.win()) : phoneFloat(box, this.win(), this.bottom()) }
+  private spotNow(): Spot { return fitSquare(this.desktop() ? this.prefs.square : this.prefs.phoneSquare, this.win(), this.bottom()) }
+  private keepBox(box: FloatBox): void { this.prefs = this.desktop() ? { ...this.prefs, box } : { ...this.prefs, phoneBox: box } }
+  private keepSpot(spot: Spot): void { this.prefs = this.desktop() ? { ...this.prefs, square: spot } : { ...this.prefs, phoneSquare: spot } }
 
   private width(edge: Edge): number {
     const el = edge === "side" ? this.root.querySelector<HTMLElement>(".tabs") : this.root.querySelector<HTMLElement>(".pending-panel.is-open")
@@ -128,9 +151,9 @@ export class Panels {
 
   private onPointerDown(e: PointerEvent): void {
     this.suppress = false
-    if (e.button !== 0 || !this.desktop()) return
+    if (e.button !== 0) return
     const from = e.target as Element
-    const edge = from.closest<HTMLElement>("[data-edge]")?.dataset["edge"] as Edge | undefined
+    const edge = this.desktop() ? from.closest<HTMLElement>("[data-edge]")?.dataset["edge"] as Edge | undefined : undefined
     if (edge) {
       e.preventDefault()
       const start = this.width(edge)
@@ -142,12 +165,12 @@ export class Panels {
     }
     const square = from.closest<HTMLElement>(".pending-square")
     if (square) {
-      const start = fitSquare(this.prefs.square, this.win())
+      const start = this.spotNow()
       let moved = false
       this.track(e, (dx, dy) => {
         if (!moved && Math.hypot(dx, dy) < SQUARE_DRAG_PX) return
         moved = true
-        this.prefs = { ...this.prefs, square: fitSquare({ x: start.x + dx, y: start.y + dy }, this.win()) }
+        this.keepSpot(fitSquare({ x: start.x + dx, y: start.y + dy }, this.win(), this.bottom()))
         this.apply()
       }, () => { if (moved) { this.suppress = true; savePanelPrefs(this.prefs) } })
       return
@@ -157,8 +180,8 @@ export class Panels {
     if (!resize && (!title || from.closest("button"))) return
     if (!this.floating) return
     e.preventDefault()
-    const start = fitFloat(this.prefs.box, this.win())
-    const apply = (box: FloatBox): void => { this.prefs = { ...this.prefs, box: fitFloat(box, this.win()) }; this.apply() }
+    const start = this.boxNow()
+    const apply = (box: FloatBox): void => { this.keepBox(this.fitBox(box)); this.apply() }
     this.track(e, (dx, dy) => apply(resize
       ? { ...start, w: Math.max(FLOAT_MIN.w, start.w + dx), h: Math.max(FLOAT_MIN.h, start.h + dy) }
       : { ...start, x: start.x + dx, y: start.y + dy }), () => savePanelPrefs(this.prefs))

@@ -265,17 +265,20 @@ try {
   // ---- P25: a drop on a Daily hour logs a tap that syncs (Q-A 23.2). The check moves the round start back first. ----
   expect(await phone.page.evaluate(() => window.__xhabitCheck.ageRound(36 * 3_600_000)), phone.step("P25: the check moves the round start back"))
   await phone.tab("main")
-  await phone.press(phone.page.locator('[data-act="pending-toggle"]'))
-  const dropSheet = phone.page.getByTestId("pending-sheet")
+  // The phone Pending is a floating panel over the tabs (Q-A 40.3). Two openers exist when it is folded (the toolbar button and the square), so use the toolbar button.
+  const dropSheet = phone.page.locator(".pending-float:not([hidden])")
+  const openPhone = async () => { if (!await dropSheet.isVisible()) await phone.press(phone.page.getByTestId("pending-toolbar-btn")) }
+  const foldPhone = async () => { if (await dropSheet.isVisible()) await phone.press(dropSheet.locator('[data-act="pending-close"]')) }
+  await openPhone()
   const dropRow = dropSheet.locator(".pending-row").filter({ hasText: "Daily drop" })
-  expect(await dropSheet.locator('[data-act^="plan-"],[data-plan-band]').count() === 0 && await dropSheet.locator('[data-testid="pending-add"]').isVisible(), phone.step("P25: the phone sheet has no Plan control and has the quick-add box"))
+  expect(await dropSheet.locator('[data-act^="plan-"],[data-plan-band]').count() === 0 && await dropSheet.locator('[data-testid="pending-add"]').isVisible(), phone.step("P25: the phone floating panel has no Plan control and has the quick-add box"))
   const holdFrom = await dropRow.locator(".nm").boundingBox()
   const start = { x: holdFrom.x + holdFrom.width / 2, y: holdFrom.y + holdFrom.height / 2 }
   const cdp = await phone.page.context().newCDPSession(phone.page)
   const touch = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints })
   await touch("touchStart", [start])
   await phone.page.waitForTimeout(520)
-  // Daily opens when the finger leaves the sheet (Q-A 30.2). Move above the sheet first.
+  // Daily opens when the finger leaves the rows of the panel (Q-A 30.2, Q-A 40.3). Move above the panel first.
   const sheetBox = await dropSheet.boundingBox()
   for (let i = 1; i <= 4; i++) await touch("touchMove", [{ x: start.x, y: start.y + (Math.max(4, sheetBox.y - 30) - start.y) * i / 4 }])
   await phone.page.locator(".day-ruler.main").waitFor()
@@ -307,12 +310,12 @@ try {
   await phone.press(phone.page.getByTestId("undo"))
   expect((await mac.waitTotal("0")) === "0", mac.step("P25: Undo of the drop on the phone takes the tap off the Mac"))
   // A one-off task: quick-add on the phone, Done on the Mac, Undo on the Mac.
-  await phone.press(phone.page.locator('[data-act="pending-toggle"]'))
+  await openPhone()
   await dropSheet.locator('[data-f="oneoff"]').fill("Sync one-off +10")
   await dropSheet.locator('[data-f="oneoff"]').press("Enter")
   await dropSheet.locator('[data-group="oneoff"] .pending-row').filter({ hasText: "Sync one-off" }).waitFor()
   await phone.shot("p25-oneoff-added")
-  await phone.press(dropSheet.locator('[data-act="pending-close"]'))
+  await foldPhone()
   await mac.tab("main")
   const macPanel = mac.page.locator(".pending-panel.is-open")
   if (!await macPanel.isVisible()) await mac.press(mac.page.locator('[data-act="pending-toggle"]'))
@@ -321,15 +324,15 @@ try {
   expect(macSees && await mac.page.locator('.row[data-name="Sync one-off"]').count() === 0, mac.step("P25: a one-off from the phone shows in Pending on the Mac and not on Main"))
   await mac.press(macOne.getByRole("button", { name: "Done" }))
   expect((await mac.waitTotal("10")) === "10" && (await phone.waitTotal("10")) === "10", "P25: Done on the Mac adds the one-off value on both devices")
-  await phone.press(phone.page.locator('[data-act="pending-toggle"]'))
+  await openPhone()
   expect(await dropSheet.locator('[data-group="oneoff"] .pending-row').filter({ hasText: "Sync one-off" }).count() === 0, phone.step("P25: the done one-off leaves Pending on the phone"))
-  await phone.press(dropSheet.locator('[data-act="pending-close"]'))
+  await foldPhone()
   await mac.press(mac.page.getByTestId("undo"))
   expect((await mac.waitTotal("0")) === "0" && (await phone.waitTotal("0")) === "0", "P25: Undo on the Mac takes the one-off tap off both devices")
-  await phone.press(phone.page.locator('[data-act="pending-toggle"]'))
+  await openPhone()
   const backOne = await dropSheet.locator('[data-group="oneoff"] .pending-row').filter({ hasText: "Sync one-off" }).waitFor({ timeout: 10_000 }).then(() => true, () => false)
   expect(backOne, phone.step("P25: after Undo the one-off is back in Pending on the phone"))
-  await phone.press(dropSheet.locator('[data-act="pending-close"]'))
+  await foldPhone()
   // Old plan records are deleted on load and the deletion syncs. Other rows stay.
   expect(await mac.page.evaluate(() => window.__xhabitCheck.seedPlans()) === 2, mac.step("P25: the check writes two old plan records on the Mac"))
   const planCount = (device) => device.page.evaluate(() => window.__xhabitCheck.planCount())
@@ -479,8 +482,8 @@ try {
   const macOrder1 = await oneIdsOn(mac, macPanel)
   expect(macOrder1[0] === macOrder0.at(-1) && macOrder1.length === macOrder0.length, mac.step("P29: the Mac moves a one-off row to the top of Pending"), `${macOrder0} -> ${macOrder1}`)
   await mac.shot("p29-reorder")
-  await phone.press(phone.page.locator('[data-act="pending-toggle"]'))
-  const sameOrder = await phone.page.waitForFunction((ids) => JSON.stringify([...document.querySelectorAll('.pending-sheet [data-group="oneoff"] .pending-row')].map((el) => el.dataset.taskId)) === JSON.stringify(ids), macOrder1, { timeout: 10_000 }).then(() => true, () => false)
+  await openPhone()
+  const sameOrder = await phone.page.waitForFunction((ids) => JSON.stringify([...document.querySelectorAll('.pending-float [data-group="oneoff"] .pending-row')].map((el) => el.dataset.taskId)) === JSON.stringify(ids), macOrder1, { timeout: 10_000 }).then(() => true, () => false)
   expect(sameOrder, phone.step("P29: the new Pending order shows on the phone"), `${await oneIdsOn(phone, dropSheet)}`)
   await phone.shot("p29-reorder-synced")
   // Swap the groups on the Mac. The phone follows.
@@ -491,10 +494,10 @@ try {
   await mac.page.mouse.move(repBox.x + repBox.width / 2, repBox.y + Math.min(repBox.height / 2, 40), { steps: 8 })
   await mac.page.mouse.up()
   await mac.page.waitForTimeout(200)
-  const phoneSwapped = await phone.page.waitForFunction(() => { const r = document.querySelector('.pending-sheet [data-group="repeated"]'), o = document.querySelector('.pending-sheet [data-group="oneoff"]'); return !!r && !!o && r.getBoundingClientRect().top < o.getBoundingClientRect().top }, null, { timeout: 10_000 }).then(() => true, () => false)
+  const phoneSwapped = await phone.page.waitForFunction(() => { const r = document.querySelector('.pending-float [data-group="repeated"]'), o = document.querySelector('.pending-float [data-group="oneoff"]'); return !!r && !!o && r.getBoundingClientRect().top < o.getBoundingClientRect().top }, null, { timeout: 10_000 }).then(() => true, () => false)
   expect(phoneSwapped && await mac.page.evaluate(() => { const r = document.querySelector('.pending-panel [data-group="repeated"]'), o = document.querySelector('.pending-panel [data-group="oneoff"]'); return r.getBoundingClientRect().top < o.getBoundingClientRect().top }), phone.step("P29: swapping the groups on the Mac swaps them on the phone"))
   await phone.shot("p29-swapped-synced")
-  await phone.press(dropSheet.locator('[data-act="pending-close"]'))
+  await foldPhone()
   // A one-off added with the plus in Tasks on the phone shows in Pending on the Mac.
   await phone.tab("tasks")
   await phone.press(phone.page.getByTestId("oneoff-add"))
@@ -517,6 +520,64 @@ try {
   await mac.page.mouse.up()
   await phone.tab("main")
   await mac.tab("main")
+
+  // ---- P36: a drop from the floating phone panel, under the see-through panel, syncs to the Mac (Q-A 40.3) ----
+  {
+    await phone.tab("day")
+    await openPhone()
+    const row36 = dropSheet.locator(".pending-row").filter({ hasText: "Daily drop" })
+    await row36.locator(".nm").scrollIntoViewIfNeeded()
+    const cdp36 = await phone.page.context().newCDPSession(phone.page)
+    const touch36 = (type, touchPoints) => cdp36.send("Input.dispatchTouchEvent", { type, touchPoints })
+    // Pick an earlier quarter, and scroll Daily so that it sits under the heading of the floating panel.
+    const aim36 = await phone.page.evaluate(() => {
+      const box = document.querySelector(".day-scroll")
+      const ruler = document.querySelector(".day-ruler.main")
+      const panel = document.querySelector(".pending-float").getBoundingClientRect()
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+      const hr = parseFloat(ruler.dataset.hourRem)
+      const d = new Date()
+      const nowQuarter = Math.floor((d.getHours() * 60 + d.getMinutes()) / 15) * 15
+      const minute = Math.max(0, Math.min(nowQuarter - 60, nowQuarter - 15)) - (Math.max(0, Math.min(nowQuarter - 60, nowQuarter - 15)) % 15)
+      // The rows of the panel are places of Pending. The heading is see-through, so aim there (Q-A 40.3).
+      const head = document.querySelector(".pending-float .pending-heading").getBoundingClientRect()
+      const y = head.top + head.height / 2
+      box.scrollTop += ruler.getBoundingClientRect().top + (minute + 7) / 60 * hr * rem - y
+      const r = ruler.getBoundingClientRect()
+      return { x: r.left + Math.min(220, r.width / 2), y: r.top + (minute + 7) / 60 * hr * rem, panelTop: panel.top, panelBottom: panel.bottom, text: `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}` }
+    })
+    await phone.page.waitForTimeout(300)
+    const rb = await row36.locator(".nm").boundingBox()
+    const from36 = { x: rb.x + rb.width / 2, y: rb.y + rb.height / 2 }
+    await touch36("touchStart", [from36])
+    await phone.page.waitForTimeout(520)
+    for (let i = 1; i <= 6; i++) await touch36("touchMove", [{ x: from36.x + (aim36.x - from36.x) * i / 6, y: from36.y + (aim36.y - from36.y) * i / 6 }])
+    // The target lies under the panel. The panel is see-through during the drag, so Daily takes the drop.
+    await touch36("touchMove", [{ x: aim36.x, y: aim36.y }])
+    await phone.page.waitForTimeout(150)
+    const see = await phone.page.evaluate(([x, y]) => ({ cls: document.documentElement.classList.contains("tap-dragging"), pe: getComputedStyle(document.querySelector(".pending-float")).pointerEvents, ghost: document.querySelector(".tap-drag-ghost")?.textContent ?? "-", under: document.elementFromPoint(x, y)?.className?.toString() ?? "" }), [aim36.x, aim36.y])
+    await touch36("touchEnd", [])
+    await cdp36.detach()
+    const ev36 = phone.page.locator('[data-testid="day-event"]').filter({ hasText: "Daily drop" })
+    const logged36 = await ev36.first().waitFor({ timeout: 8000 }).then(() => true, () => false)
+    const shape36 = (page) => page.locator('[data-testid="day-event"]').filter({ hasText: "Daily drop" }).first().evaluate((el) => ({ time: el.querySelector("time").textContent.trim(), len: (Number(el.dataset.end) - Number(el.dataset.time)) / 60000 }))
+    const ph36 = logged36 ? await shape36(phone.page) : { time: "none", len: 0, toast: await phone.page.getByTestId("toast").textContent({ timeout: 1000 }).catch(() => "no toast"), events: await phone.page.locator('[data-testid="day-event"]').count() }
+    const total36 = await mac.total()
+    expect(aim36.y > aim36.panelTop && aim36.y < aim36.panelBottom && see.cls && see.pe === "none" && ph36.time.startsWith(aim36.text) && ph36.len === 20, phone.step("P36: a hold and drag from the floating phone panel onto an hour under the panel logs a tap with a saved 20 minute end"), JSON.stringify({ aim36, see, ph36 }))
+    await mac.tab("day")
+    const macEv36 = mac.page.locator('[data-testid="day-event"]').filter({ hasText: "Daily drop" })
+    await macEv36.first().waitFor({ timeout: 10_000 }).catch(() => {})
+    const mc36 = await shape36(mac.page).catch(() => ({ time: "none", len: 0 }))
+    // The total was 60 before the drop (the earlier rows tapped three times), so it is 80 after it.
+    expect(mc36.time.startsWith(aim36.text) && mc36.len === 20 && (await mac.waitTotal("80")) === "80", mac.step("P36: the tap dropped from the floating phone panel shows on the Mac at the same time with the same end"), JSON.stringify(mc36))
+    await phone.shot("p36-drop-synced")
+    await mac.shot("p36-drop-synced")
+    await foldPhone()
+    await phone.tab("main")
+    await phone.press(phone.page.getByTestId("undo"))
+    expect((await mac.waitTotal("60")) === "60", mac.step("P36: Undo of that drop on the phone takes the tap off the Mac"))
+    await mac.tab("main")
+  }
 
   // ---- P31: a drop on yesterday and the default tap length on one device show on the other (Q-A 30.3, Q-A 30.7, Q-A 32.4) ----
   // The round starts 60 hours back, so that yesterday is inside it at any time of the day.
