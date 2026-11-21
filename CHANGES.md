@@ -2,6 +2,24 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-21 Unit P10 Notifications (487afa8)
+
+- Add a Notifications section in Settings with a switch for each device (Q-A 5.3, Q-A 37.5).
+  - Shared rules: streak reminder at 20:00, Pomodoro end, round goal, new record (off at first), and task reminders.
+- Show macOS alerts from the Electron main process without focus. A quit app shows no alerts.
+- Send web push from the hub to the closed phone app, with `node:crypto` only. The MacBook must be awake and online.
+- Keep the builder details (Q-A 38.4). Restart the live hub with the new code (Q-A 38.2). It answered on 17037 and served `/push/key`.
+- Main verification: unit_check P10.1 passed five scripted checks. The builder reported 370 app, 23 hub and 11 desktop tests.
+- Not verified: a real macOS alert, a real Android push, and a push from the live hub.
+
+## 2026-11-21 Unit P33 Hourly forecast in Calendar (c555100)
+
+- Show a strip of hours in the selected-day panel for today and the next 6 days (Q-A 36.10, Q-A 37.2).
+  - Use the P32 cache. Make no new request. Daily does not change.
+- Keep the builder details (Q-A 38.3).
+- Main verification: unit_check P33.1 passed five scripted checks. The builder reported 327 app tests.
+- Not verified: a real trackpad, the real phone, a clock-change day, and a place in another time zone.
+
 ## 2026-11-20 Unit P32 Weather forecast on Calendar (f5576cc)
 
 - Show the forecast of today and the next 6 days in Month cells and Week headers (Q-A 32.5, Q-A 36.7, Q-A 36.10).
