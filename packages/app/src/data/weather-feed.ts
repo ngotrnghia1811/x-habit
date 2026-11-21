@@ -1,5 +1,5 @@
 import { readJson, writeJson } from "./prefs"
-import { canRequest, forecastUrl, geocodeUrl, parseCache, parseForecast, parsePlace, placeKey, windowDays, type DayWeather, type Forecast } from "./weather"
+import { canRequest, forecastUrl, geocodeUrl, parseCache, parseForecast, parsePlace, placeKey, windowDays, type DayWeather, type Forecast, type HourWeather } from "./weather"
 import type { Place, Settings, TempUnit } from "./types"
 
 // The forecast of this device (Q-A 36.9). It asks Open-Meteo itself, at most once an hour, and keeps the last answer
@@ -10,7 +10,8 @@ const TIMEOUT_MS = 15_000
 export type Fetcher = (url: string) => Promise<{ ok: boolean; json(): Promise<unknown> }>
 
 // What Calendar draws: the days of the 7-day window, the time of the answer and the place name.
-export interface WeatherView { days: Map<string, DayWeather>; place: string; fetched: number; unit: TempUnit }
+// `hourly` holds the saved hours of the same answer. The hour strip reads them (Q-A 37.2). No second request.
+export interface WeatherView { days: Map<string, DayWeather>; place: string; fetched: number; unit: TempUnit; hourly?: readonly HourWeather[] }
 
 export const defaultFetcher: Fetcher = (url) => fetch(url, typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? { signal: AbortSignal.timeout(TIMEOUT_MS) } : undefined)
 
@@ -77,7 +78,7 @@ export class WeatherFeed {
     if (!this.on || !this.place) return null
     const key = placeKey(this.place, this.unit)
     const hit = this.cache && this.cache.key === key ? this.cache : null
-    return { days: windowDays(hit, this.clock()), place: this.place.name, fetched: hit?.fetched ?? 0, unit: this.unit }
+    return { days: windowDays(hit, this.clock()), place: this.place.name, fetched: hit?.fetched ?? 0, unit: this.unit, hourly: hit?.hourly ?? [] }
   }
 
   // The saved answer for the current place, for the hourly look that comes later.

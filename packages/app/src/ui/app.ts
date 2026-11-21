@@ -171,6 +171,15 @@ export class App {
         if (back.sheet) this.pendingDialog.showModal()
       },
     })
+    // The wheel and the trackpad scroll the hour strip of Calendar sideways (Q-A 37.2). The page keeps still while the strip can move.
+    this.view.addEventListener("wheel", (e) => {
+      const strip = (e.target as HTMLElement).closest?.<HTMLElement>(".hour-strip")
+      if (!strip || e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return
+      const max = strip.scrollWidth - strip.clientWidth
+      if (max <= 0 || (e.deltaY < 0 && strip.scrollLeft <= 0) || (e.deltaY > 0 && strip.scrollLeft >= max - 1)) return
+      strip.scrollLeft += e.deltaY
+      e.preventDefault()
+    }, { passive: false })
     this.view.addEventListener("scroll", (e) => {
       const t = e.target as HTMLElement
       if (t.matches?.(".day-scroll")) this.daySaved = { day: t.dataset["day"] ?? "", top: t.scrollTop }
@@ -269,6 +278,8 @@ export class App {
     const floatScroll = this.panels.body.querySelector(".pending-groups")?.scrollTop ?? 0
     const oldTimeline = this.view.querySelector<HTMLElement>(".day-scroll")
     const dayScroll = oldTimeline?.scrollTop
+    const oldStrip = this.view.querySelector<HTMLElement>(".hour-strip")
+    const stripKeep = oldStrip ? this.stripAnchor(oldStrip) : null
     const oldDay = oldTimeline?.dataset["day"]
     const input = this.view.querySelector<HTMLInputElement>("#day-query")
     const editingDay = input === document.activeElement
@@ -345,6 +356,9 @@ export class App {
       next?.setSelectionRange(typingCaret, typingCaret)
     }
     this.view.scrollTop = scroll
+    // A redraw keeps the place in the hour strip. The first hour in view stays in view (Q-A 37.2).
+    const strip = this.view.querySelector<HTMLElement>(".hour-strip")
+    if (strip && stripKeep && strip.dataset["date"] === stripKeep.date) this.restoreStrip(strip, stripKeep)
     if (this.sizeDay()) return
     const timeline = this.view.querySelector<HTMLElement>(".day-scroll")
     if (timeline) {
@@ -541,6 +555,20 @@ export class App {
     this.fitRem = next
     this.render()
     return true
+  }
+
+  // The hour strip of Calendar keeps its place over a redraw. The first hour in view is the anchor, so an hour that
+  // leaves at the front (the clock moved on) does not shift the cells (Q-A 37.2).
+  private stripAnchor(strip: HTMLElement): { date: string; hour: string; off: number } | null {
+    const box = strip.getBoundingClientRect()
+    const cell = [...strip.querySelectorAll<HTMLElement>(".hr-cell")].find((c) => c.getBoundingClientRect().right > box.left + 1)
+    return cell ? { date: strip.dataset["date"] ?? "", hour: cell.dataset["hour"] ?? "", off: cell.getBoundingClientRect().left - box.left } : null
+  }
+
+  private restoreStrip(strip: HTMLElement, keep: { hour: string; off: number }): void {
+    const cell = strip.querySelector<HTMLElement>(`.hr-cell[data-hour="${keep.hour}"]`)
+    // The anchor hour is gone (the clock passed it): start at the first cell.
+    strip.scrollLeft = cell ? strip.scrollLeft + cell.getBoundingClientRect().left - strip.getBoundingClientRect().left - keep.off : 0
   }
 
   private centerNow(): void {

@@ -2866,7 +2866,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
             const hours = days.flatMap((d) => Array.from({ length: 24 }, (_, h) => `${d}T${String(h).padStart(2, "0")}:00`))
             return json({
               daily: { time: days, weather_code: [0, 2, 3, 61, 71, 95, 45], temperature_2m_max: [18.4, 19, 20, 17.6, 2, 21, 22].map(t), temperature_2m_min: [9.2, 10, 11, 12, -3, 14, 15].map(t), precipitation_probability_max: [0, 10, 29, 60, 80, 30, null] },
-              hourly: { time: hours, weather_code: hours.map(() => 1), temperature_2m: hours.map((_, i) => t(i % 24)), precipitation_probability: hours.map(() => 5) },
+              // P33: 17:00 is light rain with 40%, 18:00 and 19:00 are showers with 70% and 29%. `bump` moves each temperature, so a new answer is visible.
+              hourly: { time: hours, weather_code: hours.map((_, i) => [61, 80, 80][i % 24 - 17] ?? 1), temperature_2m: hours.map((_, i) => t(i % 24) + (wx.bump ?? 0)), precipitation_probability: hours.map((_, i) => [40, 70, 29][i % 24 - 17] ?? 5) },
             })
           }
           if (/open-meteo/.test(u.hostname)) wx.other.push(u.href)
@@ -3040,6 +3041,171 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         await p32Shot("month-narrow-dark-150")
         await settings("calendar")
         await p32Shot("settings-narrow-dark-150")
+        await settings()
+        await press(page.locator('[data-act="sizes-reset"]'))
+        await page.setViewportSize({ width: 393, height: 851 })
+      }
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+    }
+    // ---- P33: the hours of the selected day in Calendar (Q-A 36.10, Q-A 37.2). The P32 mock answers; no request leaves it. ----
+    {
+      // The picture shows the day panel, so the view scrolls to its end first.
+      const p33Shot = async (name) => { await page.locator(".view").evaluate((el) => { el.scrollTop = el.scrollHeight }); await page.screenshot({ path: path.join(LOG_DIR, `p33-${label}-${name}.png`) }) }
+      await page.setViewportSize(phone ? { width: 393, height: 851 } : { width: 1280, height: 800 })
+      await page.clock.setFixedTime(new Date("2026-11-15T14:30:00-05:00"))
+      await settings()
+      await press(page.locator('[data-act="sizes-reset"]'))
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+      const seed33 = () => page.evaluate(() => {
+        const start = new Date(2026, 10, 12).getTime()
+        const at = (d, h) => new Date(2026, 10, d, h, 0, 0).getTime()
+        const tap = (id, time) => ({ id, taskId: "p33-read", value: 20, time, deviceId: "mac", device: "Mac", mark: "none" })
+        window.__xhabitCheck.seedStats({
+          tasks: [{ id: "p33-read", name: "Read", value: 20, parentId: null, state: "active", created: start, order: 0, icon: "book", color: "#1f4fbf", goal: null, tags: [] }],
+          taps: [tap("p33-a", at(15, 9)), tap("p33-b", at(15, 10)), tap("p33-c", at(18, 8))],
+          rounds: [{ id: "p33-round", number: 1, start, goal: 10000 }], tags: {}, log: [],
+        })
+      })
+      await seed33()
+      await settle()
+      const wxs = () => page.evaluate(() => window.__wx)
+      const calendar = async (view = "month") => {
+        await tab("calendar")
+        await press(page.locator('[data-act="calendar-today"]'))
+        await press(page.locator(`[data-act="calendar-view"][data-v="${view}"]`))
+      }
+      const strip = page.getByTestId("hour-strip")
+      const hcells = page.getByTestId("hour-cell")
+      const labels = () => hcells.locator(".hr-t").allTextContents()
+      const pick = async (date) => { await press(page.locator(`.cal-day[data-date="${date}"]`)); await settle() }
+      const cell = (hour) => page.locator(`.hour-strip .hr-cell[data-hour="${hour}"]`)
+      // The weather is on from the P32 block. Make sure the answer comes from the mock at 14:30.
+      await calendar()
+      await strip.waitFor()
+      const asked0 = (await wxs()).forecast
+
+      // -- today --
+      const todayLabels = await labels()
+      expect(todayLabels.length === 10 && todayLabels[0] === "14:00" && todayLabels.at(-1) === "23:00", step("P33: today starts at the current hour 14:00 and ends at 23:00"), todayLabels.join())
+      const nowCells = await page.locator(".hr-cell.now").evaluateAll((els) => els.map((el) => ({ hour: el.dataset.hour, w: getComputedStyle(el).borderTopWidth, cur: el.getAttribute("aria-current") })))
+      const otherW = await cell(15).evaluate((el) => getComputedStyle(el).borderTopWidth)
+      expect(nowCells.length === 1 && nowCells[0].hour === "14" && nowCells[0].w === "2px" && nowCells[0].cur === "time" && otherW === "1px", step("P33: only the current hour has the accent outline"), JSON.stringify({ nowCells, otherW }))
+      const shape = await cell(14).evaluate((el) => ({ t: el.querySelector(".hr-t").textContent, svg: el.querySelectorAll(".hr-wx svg").length, temp: el.querySelector(".hr-temp").textContent, color: getComputedStyle(el.querySelector(".hr-wx")).color }))
+      expect(shape.t === "14:00" && shape.svg === 1 && shape.temp === "14°", step("P33: a cell shows the time, one icon and the temperature"), JSON.stringify(shape))
+      const kinds = await page.locator(".hour-strip .hr-wx").evaluateAll((els) => els.map((el) => el.className.replace("hr-wx ", "")))
+      const colors = await cell(14).evaluate((el) => getComputedStyle(el.querySelector(".hr-wx")).color) !== await cell(17).evaluate((el) => getComputedStyle(el.querySelector(".hr-wx")).color)
+      expect(kinds[0] === "wx-clear" && kinds[3] === "wx-rain" && kinds[4] === "wx-rain" && colors, step("P33: each hour has its colored weather icon"), kinds.join())
+      // Rain from 30% only, in blue.
+      const rainTexts = await page.getByTestId("hour-rain").allTextContents()
+      const rainColor = await page.getByTestId("hour-rain").first().evaluate((el) => getComputedStyle(el).color.match(/\d+/g).map(Number))
+      expect(rainTexts.join() === "40%,70%" && await cell(19).locator('[data-testid="hour-rain"]').count() === 0 && rainColor[2] > rainColor[0] + 40, step("P33: the rain chance shows from 30% only, in blue (17:00 40%, 18:00 70%, not 19:00 at 29%)"), `${rainTexts.join()} ${rainColor}`)
+      const tips = await Promise.all([14, 17, 18, 19].map((h) => cell(h).getAttribute("title")))
+      expect(tips.join(" | ") === "14:00, mainly clear, 14° | 17:00, light rain, 17°, rain 40% | 18:00, light showers, 18°, rain 70% | 19:00, light showers, 19°", step("P33: the tooltip gives the time, the words, the temperature and the rain chance"), tips.join(" | "))
+      expect(await cell(17).getAttribute("aria-label") === "17:00, light rain, 17°, rain 40%", step("P33: the cell has the same text as its aria-label"))
+      // Place: under the header, taps below.
+      const geo = await page.evaluate(() => {
+        const r = (q) => document.querySelector(q)?.getBoundingClientRect()
+        const panel = r('[data-testid="calendar-detail"]'), head = r('[data-testid="calendar-detail"] .panel-head'), st = r(".hour-strip"), tap = r('[data-testid="calendar-tap"]')
+        return { inside: st.left >= panel.left - 1 && st.right <= panel.right + 1, below: st.top >= head.bottom - 1, tapsBelow: !!tap && tap.top >= st.bottom - 1 }
+      })
+      expect(geo.inside && geo.below && geo.tapsBelow, step("P33: the strip sits under the day header, inside the panel, with the taps below it"), JSON.stringify(geo))
+      expect(await page.getByTestId("calendar-tap").count() === 2 && await page.getByTestId("calendar-open").count() === 1, step("P33: the taps and Open in Daily stay as before"))
+      await p33Shot("today-light")
+
+      // -- a later day, Month and Week --
+      await pick("2026-11-18")
+      const later = await labels()
+      expect(later.length === 24 && later[0] === "00:00" && later.at(-1) === "23:00" && await page.locator(".hr-cell.now").count() === 0, step("P33: a later day of the 7 shows 00:00 to 23:00 with no outline"), `${later.length} ${later[0]} ${later.at(-1)}`)
+      expect(await page.getByTestId("calendar-tap").count() === 1 && await page.getByTestId("hour-strip").getAttribute("data-date") === "2026-11-18", step("P33: the strip follows the selected date and its tap stays below"))
+      await p33Shot("later-day-light")
+      await press(page.locator('[data-act="calendar-view"][data-v="week"]'))
+      await settle()
+      expect(await strip.count() === 1 && (await labels()).length === 24, step("P33: Week shows the same strip for the selected day"))
+      await press(page.locator('[data-act="calendar-view"][data-v="month"]'))
+      await settle()
+
+      // -- no strip outside the 7 days --
+      for (const date of ["2026-11-14", "2026-11-22"]) {
+        await pick(date)
+        expect(await page.locator(".hour-strip").count() === 0 && await page.getByTestId("calendar-detail").isVisible() && await page.getByTestId("calendar-open").count() === 1, step(`P33: ${date} is outside the 7 days, so there is no strip and no empty box`))
+      }
+      const noGap = await page.evaluate(() => { const p = document.querySelector('[data-testid="calendar-detail"]'); return p.querySelectorAll("[class*=hour], [class*=hr-]").length })
+      expect(noGap === 0, step("P33: nothing of the strip stays in the panel for such a day"))
+
+      // -- sideways scroll --
+      await pick("2026-11-18")
+      const sc0 = await strip.evaluate((el) => ({ w: el.scrollWidth, c: el.clientWidth, x: el.scrollLeft, ox: getComputedStyle(el).overflowX }))
+      expect(sc0.w > sc0.c + 50 && sc0.x === 0 && sc0.ox === "auto", step("P33: 24 cells are wider than the strip, which scrolls sideways"), JSON.stringify(sc0))
+      const viewTop = await page.locator(".view").evaluate((el) => el.scrollTop)
+      const sb = await strip.boundingBox()
+      await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2)
+      await page.mouse.wheel(0, 240)
+      await page.waitForFunction(() => document.querySelector(".hour-strip").scrollLeft > 100, null, { timeout: 4000 }).catch(() => {})
+      const sc1 = await strip.evaluate((el) => el.scrollLeft)
+      const viewTop1 = await page.locator(".view").evaluate((el) => el.scrollTop)
+      // WHY a lower bar on the phone: its emulated wheel is scaled. The Mac must move at least 100 px.
+      expect(sc1 > (phone ? 40 : 100) && viewTop1 === viewTop, step("P33: the wheel scrolls the strip sideways and the page keeps still"), `${sc1} ${viewTop} ${viewTop1}`)
+      // A redraw keeps the place in the strip.
+      const firstSeen = () => strip.evaluate((el) => { const b = el.getBoundingClientRect(); const c = [...el.querySelectorAll(".hr-cell")].find((x) => x.getBoundingClientRect().right > b.left + 1); return { hour: c.dataset.hour, off: Math.round(c.getBoundingClientRect().left - b.left) } })
+      const seen0 = await firstSeen()
+      await seed33()
+      await settle()
+      const seen1 = await firstSeen()
+      expect(seen0.hour === seen1.hour && Math.abs(seen0.off - seen1.off) <= 1 && seen1.hour !== "0", step("P33: a redraw keeps the place in the strip"), `${JSON.stringify(seen0)} ${JSON.stringify(seen1)}`)
+      await p33Shot("scrolled-light")
+
+      // -- the clock and the cache move: the strip follows, no request from the strip itself --
+      await pick("2026-11-15")
+      const asked1 = (await wxs()).forecast
+      expect(asked1 === asked0, step("P33: showing, scrolling and picking days makes no request"), `${asked0} -> ${asked1}`)
+      await page.evaluate(() => { window.__wx.bump = 10 })
+      await page.clock.setFixedTime(new Date("2026-11-15T15:45:00-05:00"))
+      await seed33()
+      await page.waitForFunction(() => document.querySelector('.hour-strip .hr-cell.now')?.dataset.hour === "15" && document.querySelector('.hour-strip .hr-cell.now .hr-temp')?.textContent === "25°", null, { timeout: 8000 }).catch(() => {})
+      const moved = await labels()
+      const nowTemp = await page.locator(".hr-cell.now .hr-temp").textContent()
+      expect(moved[0] === "15:00" && moved.length === 9 && nowTemp === "25°" && (await wxs()).forecast === asked1 + 1, step("P33: when the clock and the saved answer move on, the strip starts at 15:00 with the new temperature"), `${moved[0]} ${moved.length} ${nowTemp} ${(await wxs()).forecast}`)
+      await page.evaluate(() => { window.__wx.bump = 0 })
+
+      // -- weather off, then on --
+      await settings("calendar")
+      await press(page.getByTestId("weather-switch"))
+      await calendar()
+      await settle()
+      expect(await page.locator(".hour-strip").count() === 0 && await page.getByTestId("calendar-detail").isVisible(), step("P33: with the weather off there is no strip"))
+      await settings("calendar")
+      await press(page.getByTestId("weather-switch"))
+      await calendar()
+      await strip.waitFor()
+      expect(await hcells.count() >= 8, step("P33: with the weather on again the strip is back"))
+      expect((await wxs()).other.length === 0, step("P33: no request leaves the two mocked Open-Meteo hosts"), (await wxs()).other.join())
+
+      // -- dark and the phone at 360 px and 150% --
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="dark"]'))
+      await calendar()
+      await strip.waitFor()
+      await p33Shot("today-dark")
+      await pick("2026-11-18")
+      await p33Shot("later-day-dark")
+      if (phone) {
+        await page.setViewportSize({ width: 360, height: 780 })
+        await settings()
+        await setZoom(150)
+        await calendar()
+        await strip.waitFor()
+        const narrow = await page.evaluate(() => {
+          const view = document.querySelector(".view"), st = document.querySelector(".hour-strip"), panel = document.querySelector('[data-testid="calendar-detail"]').getBoundingClientRect()
+          const b = st.getBoundingClientRect(), c = st.querySelector(".hr-cell").getBoundingClientRect()
+          return { over: view.scrollWidth > view.clientWidth + 1, inside: b.left >= panel.left - 1 && b.right <= panel.right + 1, cellW: Math.round(c.width), cellVisible: c.left >= b.left - 1 && c.right <= b.right + 1, sideways: st.scrollWidth > st.clientWidth }
+        })
+        expect(!narrow.over && narrow.inside && narrow.cellVisible && narrow.cellW >= 40 && narrow.sideways, step("P33: at 360px with 150% the strip fits the panel, the cells are readable and the page does not overflow"), JSON.stringify(narrow))
+        await p33Shot("today-narrow-dark-150")
+        await pick("2026-11-18")
+        await p33Shot("later-day-narrow-dark-150")
         await settings()
         await press(page.locator('[data-act="sizes-reset"]'))
         await page.setViewportSize({ width: 393, height: 851 })

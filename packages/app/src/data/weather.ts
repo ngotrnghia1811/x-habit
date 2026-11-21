@@ -120,7 +120,7 @@ export function windowDays(forecast: Forecast | null, now: number): Map<string, 
   return out
 }
 
-// The hourly entries of one local date, in time order. The hourly look is not built yet (Q-A 36.10).
+// The hourly entries of one local date, in time order.
 export function hourlyOf(forecast: Forecast | null, date: string): HourWeather[] {
   return forecast ? forecast.hourly.filter((h) => h.date === date).sort((a, b) => a.hour - b.hour) : []
 }
@@ -158,6 +158,30 @@ export function dayView(d: DayWeather): DayView {
   const rain = rainShown(d.rain) ? Math.round(d.rain) : null
   const tip = `${weatherWords(d.code)}, high ${deg(d.max)}, low ${deg(d.min)}${rain !== null ? `, rain ${rain}%` : ""}`
   return { kind: weatherKind(d.code), hi: deg(d.max), lo: deg(d.min), rain, tip }
+}
+
+// One cell of the hour strip in the selected-day panel of Calendar (Q-A 36.10, Q-A 37.2).
+export interface HourCell { hour: number; label: string; kind: WeatherKind; temp: string; rain: number | null; current: boolean; tip: string }
+
+// The hours of one date. Only the 7 days of the window have a strip. Today starts at the current hour.
+// Another day shows 00:00 to 23:00. An hour that the service repeats (a clock change) shows once.
+// The hour of `now` is local time, like the 7-day window.
+export function hourStrip(hourly: readonly HourWeather[], date: string, now: number): HourCell[] {
+  if (!windowDates(now).includes(date)) return []
+  const today = date === dateKey(now)
+  const first = today ? new Date(now).getHours() : 0
+  const seen = new Set<number>()
+  return hourly
+    .filter((h) => h.date === date && h.hour >= first)
+    .sort((a, b) => a.hour - b.hour)
+    .filter((h) => !seen.has(h.hour) && !!seen.add(h.hour))
+    .map((h): HourCell => {
+      const label = `${String(h.hour).padStart(2, "0")}:00`
+      const rain = rainShown(h.rain) ? Math.round(h.rain) : null
+      const temp = h.temp === null ? "–" : deg(h.temp)
+      const tip = [label, weatherWords(h.code).toLowerCase(), ...(h.temp === null ? [] : [temp]), ...(rain !== null ? [`rain ${rain}%`] : [])].join(", ")
+      return { hour: h.hour, label, kind: weatherKind(h.code), temp, rain, current: today && h.hour === first, tip }
+    })
 }
 
 // The chip of the Calendar header: "Forecast for <place>, updated 06:00", or "No forecast yet".

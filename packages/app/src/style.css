@@ -1759,3 +1759,21 @@ body { font-size: calc(.9375rem * var(--text-scale)); }
   .month-grid .cal-day.has-wx .cal-rain { grid-area: rain; justify-self: end; font-size: .6875rem; }
   .week-grid .cal-day .cal-wx { font-size: .75rem; }
 }
+
+/* Unit P33 (Q-A 36.10, Q-A 37.2): the hours of the selected day, a strip under the header of the day panel. */
+.hour-strip { display: flex; gap: .375rem; overflow-x: auto; padding: .25rem .125rem .5rem; margin: .25rem 0 .125rem; overscroll-behavior-x: contain; }
+.hr-cell { flex: none; display: grid; justify-items: center; align-content: start; gap: .125rem; width: 3.5rem; padding: .375rem .125rem .25rem; border: 1px solid var(--ln); border-radius: .5rem; background: var(--sf2); color: var(--tx); font-variant-numeric: tabular-nums; }
+.hr-cell.now { border: 2px solid var(--ac); background: color-mix(in srgb, var(--ac) 12%, var(--sf2)); padding: calc(.375rem - 1px) calc(.125rem - 1px) calc(.25rem - 1px); }
+.hr-t { font-size: .75rem; font-weight: 600; color: var(--tx); }
+.hr-wx { display: inline-flex; line-height: 0; }
+.hr-wx.wx-clear { color: var(--wx-clear); } .hr-wx.wx-partly { color: var(--wx-partly); } .hr-wx.wx-cloudy { color: var(--wx-cloudy); } .hr-wx.wx-fog { color: var(--wx-fog); }
+.hr-wx.wx-drizzle { color: var(--wx-drizzle); } .hr-wx.wx-rain { color: var(--wx-rain); } .hr-wx.wx-snow { color: var(--wx-snow); } .hr-wx.wx-thunder { color: var(--wx-thunder); }
+.hr-temp { font-size: .875rem; font-weight: 800; color: var(--tx); }
+.hr-rain { min-height: .875rem; font-size: .6875rem; font-weight: 700; color: var(--wx-rain-text); }
+.hr-rain > span { display: inline-flex; align-items: center; gap: 1px; }
+@media not all and (min-width: 1000px) and (hover: hover) and (pointer: fine) {
+  .hour-strip { gap: .25rem; }
+  .hr-cell { width: 2.875rem; padding-inline: 0; }
+  .hr-t { font-size: .6875rem; }
+  .hr-temp { font-size: .8125rem; }
+}

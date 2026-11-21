@@ -1401,7 +1401,8 @@ try {
       const hours = days32.flatMap((d) => Array.from({ length: 24 }, (_, h) => `${d}T${String(h).padStart(2, "0")}:00`))
       return json32(route, {
         daily: { time: days32, weather_code: [0, 2, 3, 61, 71, 95, 45], temperature_2m_max: [18.4, 19, 20, 17.6, 2, 21, 22], temperature_2m_min: [9.2, 10, 11, 12, -3, 14, 15], precipitation_probability_max: [0, 10, 29, 60, 80, 30, null] },
-        hourly: { time: hours, weather_code: hours.map(() => 1), temperature_2m: hours.map((_, i) => i % 24), precipitation_probability: hours.map(() => 5) },
+        // P33: 05:00, 11:00, 17:00 and 23:00 have a 45% rain chance, the other hours 5%. This holds at any clock time.
+        hourly: { time: hours, weather_code: hours.map(() => 1), temperature_2m: hours.map((_, i) => i % 24), precipitation_probability: hours.map((_, i) => (i % 24) % 6 === 5 ? 45 : 5) },
       })
     }
     wx32.other.push(route.request().url())
@@ -1439,6 +1440,46 @@ try {
   })
   expect(p32Fit.ok && p32Fit.scroll, "P32: the weather fits in the Electron cell", JSON.stringify(p32Fit))
   await p32Shot("month-dark")
+  // ---- P33: the hours of the selected day in Electron (Q-A 36.10, Q-A 37.2) ----
+  // The picture shows the day panel, so the view scrolls to its end first.
+  const p33Shot = async (step) => { await page.locator(".view").evaluate((el) => { el.scrollTop = el.scrollHeight }); await page.screenshot({ path: path.join(LOG_DIR, `desktop-p33-${step}.png`) }) }
+  const p33Labels = () => page.getByTestId("hour-cell").locator(".hr-t").allTextContents()
+  const p33Hour = await page.evaluate(() => new Date().getHours())
+  await page.getByTestId("hour-strip").waitFor({ timeout: 8000 })
+  const p33Today = await p33Labels()
+  const p33First = Number(p33Today[0].slice(0, 2))
+  // WHY a tolerance of one hour: the clock can pass the hour between the two reads.
+  expect(p33First >= p33Hour && p33First <= p33Hour + 1 && p33Today.at(-1) === "23:00" && p33Today.length === 24 - p33First, "P33: Electron today starts at the current hour and ends at 23:00", `${p33Hour} ${p33Today[0]} ${p33Today.at(-1)} ${p33Today.length}`)
+  const p33Now = await page.locator(".hr-cell.now").evaluateAll((els) => els.map((el) => ({ hour: Number(el.dataset.hour), w: getComputedStyle(el).borderTopWidth })))
+  expect(p33Now.length === 1 && p33Now[0].hour === p33First && p33Now[0].w === "2px", "P33: only the current hour has the accent outline", JSON.stringify(p33Now))
+  const p33Rain = await page.getByTestId("hour-rain").allTextContents()
+  const p33Want = p33Today.filter((l) => Number(l.slice(0, 2)) % 6 === 5).length
+  expect(p33Rain.length === p33Want && p33Rain.every((t) => t === "45%"), "P33: the rain chance shows from 30% only", `${p33Rain.join()} want ${p33Want}`)
+  const p33Tips = await page.getByTestId("hour-cell").evaluateAll((els) => els.map((el) => el.title))
+  expect(p33Tips.every((t) => /^\d\d:00, mainly clear, \d+°(, rain 45%)?$/.test(t)), "P33: the tooltip gives the time, the words, the temperature and the rain chance", p33Tips.slice(0, 3).join(" | "))
+  const p33Geo = await page.evaluate(() => { const r = (q) => document.querySelector(q)?.getBoundingClientRect(); const head = r('[data-testid="calendar-detail"] .panel-head'), st = r(".hour-strip"), panel = r('[data-testid="calendar-detail"]'); return { below: st.top >= head.bottom - 1, inside: st.right <= panel.right + 1 && st.left >= panel.left - 1 } })
+  expect(p33Geo.below && p33Geo.inside, "P33: the strip sits under the day header, inside the panel", JSON.stringify(p33Geo))
+  await p33Shot("today-dark")
+  await page.locator(`.cal-day[data-date="${days32[3]}"]`).click()
+  const p33Later = await p33Labels()
+  expect(p33Later.length === 24 && p33Later[0] === "00:00" && await page.locator(".hr-cell.now").count() === 0, "P33: a later day shows 00:00 to 23:00 with no outline", `${p33Later.length} ${p33Later[0]}`)
+  // WHY a wheel event made by the page: the Playwright wheel does not reach this Electron window (the native wheel row runs in check:app, WebKit and Chromium).
+  await page.getByTestId("hour-strip").scrollIntoViewIfNeeded()
+  const p33Top = await page.locator(".view").evaluate((el) => el.scrollTop)
+  const p33Wheel = await page.getByTestId("hour-strip").evaluate((el) => {
+    const hit = el.querySelector(".hr-temp")
+    const ev = new WheelEvent("wheel", { deltaY: 240, bubbles: true, cancelable: true })
+    hit.dispatchEvent(ev)
+    return { x: el.scrollLeft, prevented: ev.defaultPrevented }
+  })
+  expect(p33Wheel.x > 100 && p33Wheel.prevented && await page.locator(".view").evaluate((el) => el.scrollTop) === p33Top, "P33: a wheel event over the strip scrolls it sideways in Electron and the page keeps still", JSON.stringify(p33Wheel))
+  await p33Shot("later-day-dark")
+  const p33Outside = new Date(); p33Outside.setDate(p33Outside.getDate() + 7)
+  const p33Key = `${p33Outside.getFullYear()}-${String(p33Outside.getMonth() + 1).padStart(2, "0")}-${String(p33Outside.getDate()).padStart(2, "0")}`
+  expect(await page.locator(`.cal-day[data-date="${p33Key}"]`).count() === 1, "P33: the day after the 7 is in the month grid, so the next row is a real check")
+  await page.locator(`.cal-day[data-date="${p33Key}"]`).click()
+  expect(await page.locator(".hour-strip").count() === 0 && await page.getByTestId("calendar-detail").isVisible(), "P33: a day after the 7 has no strip and no empty box")
+  await page.locator('[data-act="calendar-today"]').click()
   await page.locator('[data-act="calendar-view"][data-v="week"]').click()
   expect(await page.getByTestId("cal-weather").count() >= 1, "P32: Electron Week shows the weather in the day headers")
   await p32Shot("week-dark")
@@ -1447,6 +1488,11 @@ try {
   await page.locator('[data-act="theme"][data-v="light"]').click()
   await tab(page, "calendar")
   await p32Shot("month-light")
+  await page.getByTestId("hour-strip").waitFor()
+  await p33Shot("today-light")
+  await page.locator(`.cal-day[data-date="${days32[3]}"]`).click()
+  await p33Shot("later-day-light")
+  await page.locator('[data-act="calendar-today"]').click()
   await settings(page, "calendar")
   await p32Shot("settings-light")
   await settings(page)
@@ -1455,7 +1501,7 @@ try {
   await settings(page, "calendar")
   await page.getByTestId("weather-switch").click()
   await tab(page, "calendar")
-  expect(await page.getByTestId("cal-weather").count() === 0 && wx32.forecast === 1 && wx32.other.length === 0, "P32: with the switch off the weather is gone, and no request left the two Open-Meteo hosts", JSON.stringify({ f: wx32.forecast, o: wx32.other }))
+  expect(await page.getByTestId("cal-weather").count() === 0 && await page.locator(".hour-strip").count() === 0 && wx32.forecast === 1 && wx32.other.length === 0, "P32: with the switch off the weather and the hour strip are gone, and no request left the two Open-Meteo hosts", JSON.stringify({ f: wx32.forecast, o: wx32.other }))
   await tab(page, "main")
   await page.unroute(/open-meteo\.com/)
   await browser.close()

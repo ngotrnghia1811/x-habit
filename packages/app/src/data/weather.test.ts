@@ -3,10 +3,10 @@ import * as Y from "yjs"
 import { Store } from "./actions"
 import { derive, dayStart } from "./derive"
 import { logEntries, newDoc, readSettings, snapshot } from "./doc"
-import { canRequest, chipText, dayView, FETCH_GAP_MS, forecastUrl, geocodeUrl, hourlyOf, parseCache, parseForecast, parsePlace, placeKey, rainShown, weatherKind, weatherWords, windowDates, windowDays, type Forecast } from "./weather"
+import { canRequest, chipText, dayView, FETCH_GAP_MS, forecastUrl, geocodeUrl, hourStrip, hourlyOf, parseCache, parseForecast, parsePlace, placeKey, rainShown, weatherKind, weatherWords, windowDates, windowDays, type Forecast } from "./weather"
 import { lookupPlace, WEATHER_KEY, WeatherFeed, type Fetcher } from "./weather-feed"
 import type { Place } from "./types"
-import { calendarTab } from "../ui/calendar-tab"
+import { calendarTab, hourStripHtml } from "../ui/calendar-tab"
 import { settingsContent } from "../ui/settings-window"
 import type { UiState, ViewData } from "../ui/view-state"
 
@@ -434,4 +434,119 @@ describe("the screen", () => {
     expect(settingsContent(view(s), look, sync, "calendar", "", { text: "Atlantis", note: "Place not found" })).toContain('class="place-note bad"')
     expect(settingsContent(view(s), look, sync, "calendar", "", { text: "Atlantis", note: "Place not found" })).toContain('value="Atlantis"')
   })
+})
+
+// Unit P33: the hour strip of the selected day (Q-A 36.10, Q-A 37.2).
+describe("the hour list of one date", () => {
+  const hour = (date: string, h: number, over: Partial<{ code: number; temp: number | null; rain: number | null }> = {}) => ({ time: `${date}T${String(h).padStart(2, "0")}:00`, date, hour: h, code: 61, temp: 29.4 as number | null, rain: 40 as number | null, ...over })
+  const full = (date: string, over = {}) => Array.from({ length: 24 }, (_, h) => hour(date, h, over))
+  const now = at(15, 17, 20)
+  it("starts today at the current hour and ends at 23:00, with the current hour marked", () => {
+    const list = hourStrip(parseForecast(answer(), "k", 1)!.hourly, keyOf(15), now)
+    expect(list.map((c) => c.label)).toEqual(["17:00", "18:00", "19:00", "20:00", "21:00", "22:00", "23:00"])
+    expect(list.filter((c) => c.current).map((c) => c.hour)).toEqual([17])
+  })
+  it("gives a later day of the window all 24 hours and marks none", () => {
+    const list = hourStrip(parseForecast(answer(), "k", 1)!.hourly, keyOf(18), now)
+    expect(list).toHaveLength(24)
+    expect(list[0]!.label).toBe("00:00")
+    expect(list[23]!.label).toBe("23:00")
+    expect(list.some((c) => c.current)).toBe(false)
+  })
+  it("gives no list for a day outside the 7 days, a past day or an empty answer", () => {
+    const hourly = [...full(keyOf(14)), ...full(keyOf(15)), ...full(keyOf(22)), ...full(keyOf(23))]
+    expect(hourStrip(hourly, keyOf(14), now)).toEqual([])
+    expect(hourStrip(hourly, keyOf(22), now)).toEqual([])
+    expect(hourStrip(hourly, keyOf(23), now)).toEqual([])
+    expect(hourStrip([], keyOf(15), now)).toEqual([])
+    expect(hourStrip(hourly, keyOf(16), now)).toEqual([])
+    // The 21st is the last day of the window from the 15th.
+    expect(hourStrip(full(keyOf(21)), keyOf(21), now)).toHaveLength(24)
+  })
+  it("shows the rain chance only from 30%, rounded, with the full words in the tip", () => {
+    const hourly = [29, 29.6, 30, null, 85.4].map((rain, i) => hour(keyOf(16), i, { rain }))
+    const list = hourStrip(hourly, keyOf(16), now)
+    // The rule reads the raw value: 29.6 is below 30, so it shows nothing.
+    expect(list.map((c) => c.rain)).toEqual([null, null, 30, null, 85])
+    expect(list[0]!.tip).toBe("00:00, light rain, 29°")
+    expect(list[1]!.tip).toBe("01:00, light rain, 29°")
+    expect(list[2]!.tip).toBe("02:00, light rain, 29°, rain 30%")
+    expect(hourStrip([hour(keyOf(15), 17, { code: 61 })], keyOf(15), now)[0]!.tip).toBe("17:00, light rain, 29°, rain 40%")
+  })
+  it("prints the temperature of the unit that the answer holds, °C or °F, and a dash for no value", () => {
+    const c = hourStrip([hour(keyOf(16), 5, { temp: 28.6, code: 0 }), hour(keyOf(16), 6, { temp: -0.4, code: 3 }), hour(keyOf(16), 7, { temp: null, code: 45, rain: null })], keyOf(16), now)
+    expect(c.map((x) => x.temp)).toEqual(["29°", "0°", "–"])
+    expect(c.map((x) => x.kind)).toEqual(["clear", "cloudy", "fog"])
+    expect(c[2]!.tip).toBe("07:00, fog")
+    // An answer in °F holds °F numbers. The strip prints them as they are.
+    expect(hourStrip([hour(keyOf(16), 5, { temp: 84.2 })], keyOf(16), now)[0]!.temp).toBe("84°")
+    const feed = parseForecast({ ...(answer(15) as object), hourly: { time: [`${keyOf(16)}T05:00`], weather_code: [0], temperature_2m: [84.2], precipitation_probability: [0] } }, "k", 1)!
+    expect(hourStrip(feed.hourly, keyOf(16), now)[0]!.temp).toBe("84°")
+  })
+  it("keeps a clock-change day in order, with a missing hour left out and a repeated hour shown once", () => {
+    // Spring forward: the service sends 23 hours. The strip shows those 23.
+    const spring = full(keyOf(16)).filter((h) => h.hour !== 2)
+    const a = hourStrip(spring, keyOf(16), now)
+    expect(a).toHaveLength(23)
+    expect(a.map((c) => c.hour).includes(2)).toBe(false)
+    // Fall back: a repeated 01:00 shows once.
+    const fall = [...full(keyOf(17)), hour(keyOf(17), 1, { temp: 11 })]
+    const b = hourStrip(fall, keyOf(17), now)
+    expect(b).toHaveLength(24)
+    expect(b.filter((c) => c.hour === 1)).toHaveLength(1)
+    expect(b.map((c) => c.hour)).toEqual(Array.from({ length: 24 }, (_, i) => i))
+  })
+  it("uses the local hour, also near midnight", () => {
+    const late = at(15, 23, 59)
+    expect(hourStrip(full(keyOf(15)), keyOf(15), late).map((c) => c.hour)).toEqual([23])
+    const early = at(15, 0, 0)
+    expect(hourStrip(full(keyOf(15)), keyOf(15), early)).toHaveLength(24)
+  })
+})
+
+describe("the hour strip on the screen", () => {
+  const ui = (patch: Partial<UiState> = {}): UiState => ({ tab: "calendar", tag: "all", filter: "active", tasksView: "list", editId: null, menu: null, closed: new Set(), focusName: false, lastPct: null, statsTag: "all", statsRange: "day", logFilter: { action: "all", date: "", device: "all" }, logLimit: 30, calendarView: "month", calendarDay: dayStart(at(15)), ...patch }) as UiState
+  const now = at(15, 14, 30)
+  function setup() {
+    const s = new Store(newDoc(), { id: "mac", name: "Mac" }, () => now)
+    s.ensureFirstRound()
+    return s
+  }
+  const view = (s: Store, patch: Partial<UiState> = {}): ViewData => {
+    const snap = snapshot(s.doc)
+    return { s: snap, d: derive(snap, now), ui: ui(patch), canUndo: false, canRedo: false }
+  }
+  const f = parseForecast(answer(), "k", 1)!
+  const wv = (over = {}) => ({ days: windowDays(f, now), place: "Ho Chi Minh City", fetched: at(15, 6), unit: "c" as const, hourly: f.hourly, ...over })
+  it("shows the hours of today under the header of the panel, and the taps stay below", () => {
+    const html = calendarTab(view(setup()), [], wv(), now)
+    expect(html.match(/data-testid="hour-cell"/g)).toHaveLength(10)
+    expect(html.match(/aria-current="time"/g)).toHaveLength(1)
+    expect(html).toContain('class="hr-cell now"')
+    expect(html.indexOf('data-testid="calendar-net"')).toBeLessThan(html.indexOf('data-testid="hour-strip"'))
+    expect(html.indexOf('data-testid="hour-strip"')).toBeLessThan(html.indexOf("effective taps"))
+    expect(html).toContain('title="14:00, mainly clear, 14°"')
+  })
+  it("shows 24 hours for a later day and nothing for a day outside the 7 days", () => {
+    expect(calendarTab(view(setup(), { calendarDay: dayStart(at(18)) }), [], wv(), now).match(/data-testid="hour-cell"/g)).toHaveLength(24)
+    for (const n of [14, 22, 30]) expect(calendarTab(view(setup(), { calendarDay: dayStart(at(n)) }), [], wv(), now)).not.toContain("hour-strip")
+  })
+  it("shows nothing when the weather is off or there are no hours, and no empty box", () => {
+    expect(calendarTab(view(setup()), [], null, now)).not.toContain("hour-strip")
+    expect(calendarTab(view(setup()), [], wv({ hourly: [] }), now)).not.toContain("hour-strip")
+    expect(calendarTab(view(setup()), [], { days: new Map(), place: "Hue", fetched: 0, unit: "c" }, now)).not.toContain("hour-strip")
+    expect(hourStripHtml(null, dayStart(at(15)), now)).toBe("")
+  })
+  it("shows the rain from 30% in blue cells only, in Week as well", () => {
+    const hourly = [hour2(16, 8, 29), hour2(16, 9, 30), hour2(16, 10, 80)]
+    const html = calendarTab(view(setup(), { calendarView: "week", calendarDay: dayStart(at(16)) }), [], wv({ hourly }), now)
+    expect(html.match(/data-testid="hour-rain"/g)).toHaveLength(2)
+    expect(html).toContain("30%")
+    expect(html).not.toContain("29%")
+  })
+  it("escapes the words and leaves Daily as it was", () => {
+    expect(calendarTab(view(setup()), [], wv(), now)).not.toContain("<img")
+    expect(hourStripHtml(wv(), dayStart(at(16)), now)).toContain('role="list"')
+  })
+  const hour2 = (d: number, h: number, rain: number) => ({ time: `${keyOf(d)}T${String(h).padStart(2, "0")}:00`, date: keyOf(d), hour: h, code: 61, temp: 20, rain })
 })
