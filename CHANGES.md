@@ -2,6 +2,20 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-20 Unit P32 Weather forecast on Calendar (f5576cc)
+
+- Show the forecast of today and the next 6 days in Month cells and Week headers (Q-A 32.5, Q-A 36.7, Q-A 36.10).
+  - Show an icon, the high and the low, and the rain chance from 30%. A chip names the place and the update time.
+- Add a Calendar section to Settings: Weather switch, Place field and °C or °F (Q-A 36.8).
+- Each device asks Open-Meteo at most once an hour and keeps the last answer in localStorage (Q-A 36.9).
+  - Keep the hourly data in the cache for P33. Show no hourly screen yet.
+  - Let Electron reach only the two Open-Meteo hosts.
+- Keep the builder details (Q-A 37.3): one auto-on at the first found place, first match, unit change refetches, one retry when online.
+- Main verification: unit_check P32.1 passed five scripted checks. The builder reported 315 app tests.
+  - Inspect Electron Month in light and the phone Month at 360 px and 150% in dark.
+- Install with `--restart` (Q-A 14.3).
+- Not verified: the real Open-Meteo service, the real phone, and a city with a time zone other than the device zone.
+
 ## 2026-11-20 Unit P30 Tasks Table editor (f614690)
 
 - Replace the Mac Text view with a Table: Name, Value, Chain, Chain value, Break value, Max gap, Goal, Tags (Q-A 29.1, Q-A 30.6).

@@ -33,7 +33,8 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 | P29 | Card menus, Pending edit and shared order, one-off plus in Tasks | checked, committed as 4ef4905, installed (Q-A 30.2, Q-A 30.4, Q-A 30.5, Q-A 36.3) |
 | P31 | Daily yesterday and the default tap length | checked, committed as 9c12054, installed (Q-A 30.3, Q-A 30.7, Q-A 32.4, Q-A 36.4) |
 | P30 | Tasks Table editor replaces the Text view | checked, committed as f614690, installed (Q-A 30.6, Q-A 36.5) |
-| P32 | Weather forecast on Calendar | builder runs (Q-A 36.7 to Q-A 36.11) |
+| P32 | Weather forecast on Calendar | checked, committed as f5576cc, installed (Q-A 36.7 to Q-A 36.11, Q-A 37.3) |
+| P33 | Hourly forecast in Calendar | builder runs (Q-A 36.10, Q-A 37.2) |
 
 - The plans of P17 and P20 are removed (Q-A 22.3).
 
@@ -220,6 +221,11 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - Outline the selected date in the accent color. Underline today.
 - Month shows a seven-column date grid, month arrows, and Today.
 - Week shows seven dates, the week range, week arrows, and Today. It adds no scheduling (Q-A 8.2).
+- Weather: with Weather on, Calendar shows the forecast of today and the next 6 days (Q-A 36.7, Q-A 36.10).
+  - A Month cell shows an icon, the high and the low, and the rain chance from 30%. A Week header shows the icon and the temperatures.
+  - A tooltip gives the full text, for example "Light rain, high 18°, low 9°, rain 60%".
+  - A header chip says "Forecast for <place>, updated HH:MM", or "No forecast yet". Other days show no weather.
+  - Each device asks Open-Meteo at most once an hour. It keeps the last answer and its time in localStorage and shows it offline. The forecast never goes into the shared document (Q-A 36.8, Q-A 36.9).
 - Select a date to see effective taps with saved names, values, time to the second, and device.
   - Exclude undone and deleted taps. Keep the full action history in Stats.
   - Use saved tap text when available. Fall back safely for missing tasks.
@@ -284,7 +290,9 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - Mac: the cog sits at the bottom of the sidebar. Settings opens as a centered dialog.
   - Cmd+, opens Settings on the Mac. Esc or the green Done tick closes it (Q-A 26.3).
 - A search box filters the rows of all sections.
-- Sections: Display, Goal and rounds, Daily, Pomodoro, Sync, Shortcuts, About.
+- Sections: Display, Goal and rounds, Daily, Calendar, Pomodoro, Sync, Shortcuts, About.
+- Calendar has a Weather switch, a Place field and °C or °F. A found place turns the weather on once. "Place not found" keeps the text and the switch (Q-A 36.8, Q-A 37.3).
+  - These are shared settings. A change adds a log row, for example "Weather place Hanoi". It is no Undo step and adds no points.
 - Daily: Default tap length, 20 min, from 5 to 240 in steps of 5 (Q-A 30.3, Q-A 36.4).
   - It is a shared setting. A change adds the log row "Default tap length N min" and is no Undo step.
   - It changes new taps only. Old taps keep their length (Q-A 32.4).
@@ -360,6 +368,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - `focus`: block key to focus block. A block has taskId, minutes, end time, how it ended (done, skipped, stopped) and the device. Focus totals come from these blocks.
   - `pending`: the Pending order, the group order and `rows:<section>` lists. Old documents use the default order (Q-A 30.5).
   - `settings`: shared settings, for example the goal, the bar zoom switch, the Pomodoro lengths and `tapMin`, the default tap length (Q-A 30.3).
+    - Weather: `weatherOn`, `place` (name, lat, lon, timezone) and `tempUnit` (Q-A 36.8). The forecast is no habit data. It stays in localStorage only (Q-A 36.9).
 - A tap belongs to the round with the latest start time at or before the tap time. A tap that syncs late still lands in the right round.
 - Each device makes a random device id once and keeps it in localStorage, with a name such as "Mac" or "Phone".
 - Totals, subtotals, streaks and bars come from the taps. The app stores no totals.
@@ -486,6 +495,7 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - Check yesterday above today, drops and edits on yesterday, the refusals, and the default tap length (Q-A 30.3, Q-A 30.7).
   - Check that no text-label button is left, the icon sizes, Daily tap move, typed time, delete, the refusals, one-off edit and the One-off group (Q-A 26.2 to 26.5).
   - Check blocks with an end, the staircase, the bottom-edge drag, the "to" field, the refusals, and a Pending drag that keeps the Daily scroll (Q-A 29.1 to 29.3).
+  - Check the weather in Month and Week, the chip, the Settings Calendar section and the offline cache, with mocked Open-Meteo hosts (Q-A 36.7 to 36.10). No check reaches the internet.
 - `pnpm check:sync`: builds the app and starts the real hub on the test ports 17067 and 17068 with a temp data folder.
   - The phone is a Chromium with the Pixel 7 profile. The Mac is a WebKit of 1280 x 800. Both load the app from the hub.
   - Steps: both show Synced. A task, taps, a dropped tap and a one-off task on one device show on the other. The second device makes no second round.
@@ -493,6 +503,7 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - Check that a Pending order, a tap of yesterday and the default tap length sync (Q-A 30.5, Q-A 30.7).
   - Check that a tap moved on the Mac and a one-off edited on the Mac show on the phone, and that Undo puts the tap back (Q-A 26.4, Q-A 26.5).
   - Check that an end set on one device shows on the other (Q-A 29.2).
+  - Check that a weather place set on one device shows on the other, and that each device asks for its own forecast (Q-A 36.8, Q-A 36.9).
   - It stops the hub. Both show Offline and keep their taps. It starts the hub again, and both show the same total.
   - It restarts the hub, and a new device gets the total from `rooms/x-habit.ybin`.
   - It checks the refusal of a wrong room and of a foreign page, the setup page, the certificate or the `pnpm cert` hint, the manifest icons, and the service worker in Chromium.
@@ -512,6 +523,7 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - Check yesterday drops and edits, and the Settings Daily section (Q-A 30.3, Q-A 30.7).
   - Check icon buttons, Daily hover tools with a real drag move, one-off edit and the One-off group (Q-A 26.2 to 26.5).
   - Check blocks, the staircase, the bottom-edge drag, a refused end and a Pending drag that keeps the scroll in Electron (Q-A 29.1 to 29.3).
+  - Check the Calendar weather in Electron with mocked Open-Meteo hosts and the narrow CSP (Q-A 36.9).
   - It checks Synced, a second Chromium client, and an offline restart with the saved total.
   - It fails on page errors or unexpected console errors. Failed sockets after the hub stops are expected.
   - It watches focus with `lsappinfo`. The Electron window stays inactive and Chromium runs headless.
@@ -533,6 +545,8 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
     - `panels.ts`: local panel widths, floating box limits, the folded sidebar and the square place (Q-A 17.6, Q-A 25.2).
     - `pending-order.ts`: the shared Pending order and the group swap (Q-A 30.5).
     - `task-table.ts`: the Table rows, cell parse and cell checks (Q-A 30.6).
+    - `weather.ts`: the Open-Meteo URLs, the code-to-icon map, the one-hour rule and the hourly entries of one date (Q-A 36.9, Q-A 36.10).
+    - `weather-feed.ts`: the forecast request, the localStorage cache and the place lookup (Q-A 36.8).
     - `focus.ts`: the timer phases, the time left, the current timer and the focus totals (Q-A 15.2).
     - `actions.ts`: shared actions and log entries. `Store.setTags` and `Store.addTask` serve the Table cells (Q-A 30.6).
     - `history.ts`: Undo and Redo, 100 steps in memory.
@@ -548,7 +562,7 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
     - `panels.ts`: panel edges, floating movement, the Pending square and keyboard controls (Q-A 17.6, Q-A 25.2).
     - `task-table.ts`: the Mac Table view and its keys (Q-A 30.6).
     - `row-menu.ts`: the one card menu for Main, Pending, Tasks and Daily. `press.ts`: the phone hold that opens the menu or starts a drag (Q-A 30.2, Q-A 30.4).
-    - `icons.ts`: the icons and the `ibtn` helper for small icon buttons with a tip and an aria-label (Q-A 26.3).
+    - `icons.ts`: the icons and the `ibtn` helper for small icon buttons with a tip and an aria-label (Q-A 26.3). It also has eight weather icons (Q-A 36.7).
     - Other files: one for each view, the edit sheet, the row menu, the drag, the message, the dialog and the theme.
   - `src/style.css`: the phone look of `docs/mockup.html` and the approved Mac layout, in rem, Light and Dark (Q-A 3.2, Q-A 12.2).
   - `build/`: the icon drawing and the service worker text. `vite.config.ts` adds them, with the manifest, to the build.
@@ -560,6 +574,7 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - `tests/`: the Vitest unit tests.
 - `packages/desktop`: the Electron shell, copied and adapted from x-pdf (Q-A 6.4).
   - `src/main/`: the window, secure app protocol, menu, local hub address, paths, theme color, and no-focus check mode.
+    - `app-protocol.ts`: the page rules. They let the app reach only the two Open-Meteo hosts (Q-A 36.9).
   - `src/preload/preload.ts`: the narrow bridge for the hub address, window color, and menu commands.
   - `build-resources/icon.png`: the three-bar app icon, generated from the web icon drawing.
   - `tests/`: the shell rules and installer tests, including backup and rollback.
