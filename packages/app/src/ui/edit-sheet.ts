@@ -3,6 +3,7 @@ import { subtreeIds } from "../data/derive"
 import { COLORS, TASK_ICONS } from "../data/palette"
 import type { Task, TaskState } from "../data/types"
 import { esc, ibtn, ic } from "./icons"
+import { reminderField, type ReminderDraft } from "./reminder-field"
 import type { ViewData } from "./view-state"
 
 // The edit sheet of a task: a bottom sheet on a narrow window, a panel at the
@@ -47,7 +48,8 @@ function pomodoroField(v: ViewData, t: Task): string {
   return `<div class="fld" data-testid="task-pomodoro"><label>Pomodoro for this task, in minutes</label><div class="vrow pomo-own-row">${f("focusMin", "Focus", s.focusMin)}${f("shortMin", "Short break", s.shortMin)}${f("longMin", "Long break", s.longMin)}</div><span class="mu sm">Empty uses Settings.</span></div>`
 }
 
-export function editSheet(v: ViewData): string {
+// `draft` is the reminder that is open for editing (Q-A 40.5). The Reminders group sits under Pomodoro.
+export function editSheet(v: ViewData, draft: ReminderDraft | null = null): string {
   const t = v.ui.editId ? v.d.byId.get(v.ui.editId) : undefined
   if (!t) return ""
   const has = t.value !== null
@@ -91,6 +93,7 @@ export function editSheet(v: ViewData): string {
 <div class="fld"><label for="f-goal">Goal this round</label><div class="vrow"><input id="f-goal" class="inp num wide" data-f="goal" inputmode="numeric" placeholder="none" value="${t.goal ?? ""}"><span class="mu sm">A thin bar under the row shows the points of this round toward it.</span></div></div>
 ${has && !t.oneOff ? chainField(t) : ""}
 ${has ? pomodoroField(v, t) : ""}
+${reminderField(v, t, draft)}
 <div class="fld"><label>Icon</label><div class="icgrid">${TASK_ICONS.map((k) => `<button data-act="icon" data-v="${k}" aria-pressed="${t.icon === k}" aria-label="Icon ${k}">${ic(k, 18)}</button>`).join("")}</div></div>
 <div class="fld"><label>Color</label><div class="sw">${COLORS.map((k) => `<button data-act="color" data-v="${k}" style="background:${k}" aria-pressed="${t.color === k}" aria-label="Color ${k}"></button>`).join("")}</div></div>
 <div class="fld"><label for="f-tag">Tags</label><div class="chips wrap">${ownChips}${fromGroups}${others}</div><input id="f-tag" class="inp sm" data-f="newtag" placeholder="New tag, then Enter" autocomplete="off" enterkeyhint="done"></div>

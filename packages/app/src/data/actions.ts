@@ -433,7 +433,8 @@ export class Store {
   // A new reminder when id is missing, else a change. Returns the reminder, or the reason it was refused.
   saveTaskReminder(input: { id?: string; taskId: string; time: string; days: number[]; skip: boolean }): TaskReminder | string {
     const task = this.task(input.taskId)
-    if (!task || task.state !== "active") return "Pick a task"
+    if (!task) return "Pick a task"
+    if (task.state !== "active") return "Restore the task first"
     if (!validTime(input.time)) return "Type a time like 21:00"
     if (!input.days.length) return "Pick at least one day"
     const rules = readSettings(this.doc).alerts

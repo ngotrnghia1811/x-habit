@@ -92,6 +92,8 @@ export function dueAlerts(s: Snapshot, now: number): AlertItem[] {
     const task = names.get(r.taskId)
     // A task that is hidden, archived or deleted has no reminder. The reminder stays saved for when the task is back.
     if (!task || task.state !== "active" || !r.days.includes(new Date(now).getDay()) || !due(atTime(day, r.time), now)) continue
+    // A one-off that is done has left Pending for good, so its reminder stops (Q-A 40.5). It stays saved.
+    if (task.oneOff && s.taps.some((t) => t.taskId === task.id && counts(t))) continue
     if (r.skip) {
       const ids = subtreeIds(s.tasks, task.id)
       if (s.taps.some((t) => counts(t) && !t.chainBreak && dayStart(t.time) === day && ids.has(t.taskId))) continue

@@ -3,7 +3,6 @@ import { Store } from "../data/actions"
 import type { AlertItem } from "../data/alerts"
 import { derive } from "../data/derive"
 import { newDoc, snapshot } from "../data/doc"
-import type { TaskReminder } from "../data/types"
 import { AlertRunner, makeNotifier, REFUSED, type Notifier, type Permission } from "./alert-runner"
 import { matchesSetting, settingsContent, type AlertUi } from "./settings-window"
 import type { UiState, ViewData } from "./view-state"
@@ -36,7 +35,7 @@ const view = (store: Store, now: number): ViewData => {
 }
 const look = { theme: "light", displaySizes: { text: "normal", rows: "normal", zoom: 1 } } as never
 const sync = { state: "off", address: "" } as never
-const ui = (over: Partial<AlertUi> = {}): AlertUi => ({ on: false, device: "Mac", note: "", edit: null, ...over })
+const ui = (over: Partial<AlertUi> = {}): AlertUi => ({ on: false, device: "Mac", note: "", ...over })
 const html = (store: Store, alertUi: AlertUi = ui(), section: "notifications" | "display" = "notifications", query = ""): string => settingsContent(view(store, at(12)), look, sync, section, query, undefined, alertUi)
 
 describe("the Notifications section", () => {
@@ -50,13 +49,11 @@ describe("the Notifications section", () => {
     expect(h).toContain('data-testid="alert-focus" aria-pressed="true"')
     expect(h).toContain('data-testid="alert-goal" aria-pressed="true"')
     expect(h).toContain('data-testid="alert-record" aria-pressed="false"')
-    expect(h).toContain("Task reminders")
-    expect(h).toContain('data-testid="reminder-add"')
     expect(h).toContain("the Mac must be awake and online")
     expect(h.indexOf("alert-streak")).toBeLessThan(h.indexOf("alert-focus"))
     expect(h.indexOf("alert-focus")).toBeLessThan(h.indexOf("alert-goal"))
     expect(h.indexOf("alert-goal")).toBeLessThan(h.indexOf("alert-record"))
-    expect(h.indexOf("alert-record")).toBeLessThan(h.indexOf("Task reminders"))
+    expect(h.indexOf("alert-record")).toBeLessThan(h.indexOf("reminders-hint"))
   })
   it("says phone on the phone, shows the switch on and one refusal line", () => {
     const { store } = setup()
@@ -77,43 +74,23 @@ describe("the Notifications section", () => {
     expect(h).toContain('data-testid="alert-record" aria-pressed="true"')
     expect(h).toContain('data-testid="alert-goal" aria-pressed="false"')
   })
-  it("lists reminders with icon buttons only, escapes the task name and marks a task that is not active", () => {
+  it("has no task reminder list and no form, only one line that says where they are (Q-A 40.5)", () => {
     const { store, read } = setup()
-    const evil = store.addTask(null)
-    store.editTask(evil.id, { name: '<img src=x onerror="bad">', value: 5 })
-    const a = store.saveTaskReminder({ taskId: read.id, time: "21:00", days: [1, 2, 3, 4, 5], skip: true }) as TaskReminder
-    store.saveTaskReminder({ taskId: evil.id, time: "07:30", days: [0, 1, 2, 3, 4, 5, 6], skip: false })
-    let h = html(store)
-    expect(h).toContain("21:00 · Mon to Fri · skip if done today")
-    expect(h).toContain("07:30 · every day · always")
-    expect(h).not.toContain("<img")
-    expect(h).toContain("&lt;img")
-    expect(h.match(/data-testid="reminder-edit"/g)).toHaveLength(2)
-    expect(h.match(/data-testid="reminder-del"/g)).toHaveLength(2)
-    expect(h).toContain(`data-id="${a.id}"`)
-    expect(h).not.toMatch(/<button[^>]*>[A-Za-z]/)
-    store.setState(read.id, "archived")
-    h = html(store)
-    expect(h).toContain("task is not active, so no alerts")
-  })
-  it("opens the reminder form with the task, the time, the days and the skip switch", () => {
-    const { store, read } = setup()
-    const h = html(store, ui({ edit: { id: null, taskId: read.id, time: "09:00", days: [1, 3], skip: false, note: "Pick at least one day" } }))
-    expect(h).toContain('data-testid="reminder-form"')
-    expect(h).toContain(`<option value="${read.id}" selected>Read</option>`)
-    expect(h).toContain('data-testid="rem-time" aria-label="Reminder time" value="09:00"')
-    expect(h.match(/data-act="rem-day"/g)).toHaveLength(7)
-    expect(h.match(/data-act="rem-day"[^>]*aria-pressed="true"/g)).toHaveLength(2)
-    expect(h).toContain('data-testid="rem-skip" aria-pressed="false"')
-    expect(h).toContain('data-testid="rem-save"')
-    expect(h).toContain('data-testid="rem-cancel"')
-    expect(h).toContain("Pick at least one day")
-    expect(html(store)).not.toContain("reminder-form")
+    store.saveTaskReminder({ taskId: read.id, time: "21:00", days: [1, 2, 3, 4, 5], skip: true })
+    const h = html(store)
+    expect(h).toContain('data-testid="reminders-hint"')
+    expect(h).toContain("Task reminders are in each task's Edit panel.")
+    expect(h).not.toContain("reminder-add")
+    expect(h).not.toContain("reminder-edit")
+    expect(h).not.toContain("reminder-del")
+    expect(h).not.toContain("reminder-form")
+    expect(h).not.toContain("21:00 ·")
+    expect(h.match(/data-testid="reminders-hint"/g)).toHaveLength(1)
   })
   it("is found by the Settings search", () => {
     const { store } = setup()
     expect(html(store, ui(), "display", "streak")).toContain("Streak reminder")
-    expect(html(store, ui(), "display", "reminder")).toContain("Task reminders")
+    expect(html(store, ui(), "display", "reminder")).toContain("Edit panel")
     expect(html(store, ui(), "display", "pomodoro alerts")).toContain("Pomodoro: focus and break end")
     expect(html(store, ui(), "display", "notifications")).toContain("Alerts on this Mac")
     expect(matchesSetting("push", "Notifications alerts push permission")).toBe(true)

@@ -19,6 +19,7 @@ import { Panels } from "./panels"
 import { askOk } from "./ask-dialog"
 import { wireDrag } from "./drag"
 import { editSheet } from "./edit-sheet"
+import { newReminderDraft, reminderDraft, type ReminderDraft } from "./reminder-field"
 import { ibtn, ic } from "./icons"
 import { mainTab } from "./main-tab"
 import { cardMenu, fitMenu, wireCardMenu, type CardRef } from "./row-menu"
@@ -85,6 +86,8 @@ export class App {
   private readonly table: TaskTable
   // While a drag from Pending runs, the floating panel keeps its old rows so the touched row stays in the page.
   private dragging = false
+  // The reminder that is open in the Edit panel (Q-A 40.5). It belongs to the task of the open panel.
+  private remDraft: ReminderDraft | null = null
   private readonly tapDrag: { takeSuppress: () => boolean }
   // The folded groups of Pending (Q-A 21.4) and the text of the one-off field. Both survive a redraw.
   private readonly folds = loadPendingFolds()
@@ -208,7 +211,7 @@ export class App {
       else if (el.dataset["f"] === "oo-value" && this.oneOffEdit) this.oneOffEdit.value = el.value
       else if (el.dataset["f"] === "tap-time" && this.tapEdit) this.tapEdit.value = el.value
       else if (el.dataset["f"] === "tap-end" && this.tapEdit) this.tapEdit.to = el.value
-      else if (el.dataset["f"] === "rem-time" && this.settings.alertUi.edit) this.settings.alertUi.edit.time = el.value
+      else if (el.dataset["f"] === "rem-time" && this.remDraft) this.remDraft.time = el.value
       else this.onDayInput(e)
     })
     root.addEventListener("submit", (e) => {
@@ -393,7 +396,8 @@ export class App {
       this.view.querySelector<HTMLElement>(`.day-entry ${selector}`)?.focus({ preventScroll: true })
     }
     const sheetScroll = this.ovl.querySelector(".sheet")?.scrollTop ?? 0
-    this.ovl.innerHTML = menuHtml + editSheet(v)
+    if (this.remDraft && this.remDraft.taskId !== this.ui.editId) this.remDraft = null
+    this.ovl.innerHTML = menuHtml + editSheet(v, this.remDraft)
     const sheet = this.ovl.querySelector(".sheet")
     if (sheet) sheet.scrollTop = sheetScroll
     fitMenu(this.ovl.querySelector<HTMLElement>(".menu"))
@@ -1191,53 +1195,40 @@ export class App {
         }
         this.refresh()
         return
-      case "reminder-add": {
-        const first = snapshot(this.store.doc).tasks.find((t) => t.state === "active" && !t.oneOff)
-        this.settings.alertUi.edit = { id: null, taskId: first?.id ?? "", time: "09:00", days: [0, 1, 2, 3, 4, 5, 6], skip: true, note: "" }
-        this.settings.update()
+      // The Reminders group of the Edit panel (Q-A 40.5). The draft is the line that is open. The rules are saved in the shared setting.
+      case "reminder-add":
+        if (this.ui.editId) this.remDraft = newReminderDraft(this.ui.editId)
+        this.render()
+        this.ovl.querySelector(".reminder-form")?.scrollIntoView({ block: "nearest" })
         return
-      }
       case "reminder-edit": {
         const r = snapshot(this.store.doc).settings.alerts.tasks.find((x) => x.id === a?.dataset["id"])
-        if (r) this.settings.alertUi.edit = { id: r.id, taskId: r.taskId, time: r.time, days: [...r.days], skip: r.skip, note: "" }
-        this.settings.update()
+        if (r) this.remDraft = reminderDraft(r)
+        this.render()
         return
       }
       case "reminder-del":
         if (a?.dataset["id"]) this.store.removeTaskReminder(a.dataset["id"])
-        this.settings.alertUi.edit = null
+        this.remDraft = null
         this.refresh()
         return
       case "reminder-cancel":
-        this.settings.alertUi.edit = null
-        this.settings.update()
+        this.remDraft = null
+        this.render()
         return
       case "rem-day": {
-        const edit = this.settings.alertUi.edit
         const day = Number(v)
-        if (edit) edit.days = edit.days.includes(day) ? edit.days.filter((x) => x !== day) : [...edit.days, day].sort((x, y) => x - y)
-        this.settings.update()
+        if (this.remDraft) this.remDraft.days = this.remDraft.days.includes(day) ? this.remDraft.days.filter((x) => x !== day) : [...this.remDraft.days, day].sort((x, y) => x - y)
+        this.render()
         return
       }
-      case "rem-skip": {
-        const edit = this.settings.alertUi.edit
-        if (edit) edit.skip = !edit.skip
-        this.settings.update()
+      case "rem-skip":
+        if (this.remDraft) this.remDraft.skip = !this.remDraft.skip
+        this.render()
         return
-      }
-      case "reminder-save": {
-        const edit = this.settings.alertUi.edit
-        if (!edit) return
-        const saved = this.store.saveTaskReminder({ ...(edit.id ? { id: edit.id } : {}), taskId: edit.taskId, time: edit.time, days: edit.days, skip: edit.skip })
-        if (typeof saved === "string") {
-          edit.note = saved
-          this.settings.update()
-          return
-        }
-        this.settings.alertUi.edit = null
-        this.refresh()
+      case "reminder-save":
+        this.saveReminder()
         return
-      }
       case "pomo-switch":
         if (v === "autoBreak" || v === "sound") this.store.setPomodoro(v, !snapshot(this.store.doc).settings[v])
         this.refresh()
@@ -1356,10 +1347,6 @@ export class App {
       this.refresh()
       return
     }
-    if (f === "rem-task" && this.settings.alertUi.edit) {
-      this.settings.alertUi.edit.taskId = el.value
-      return
-    }
     if (f === "weather-place") {
       void this.findPlace(el.value)
       return
@@ -1414,6 +1401,20 @@ export class App {
   }
 
   // Enter in a field: a new tag is added, any other field is done.
+  // Save the open reminder. A refusal shows as one line under the form and keeps the draft (Q-A 40.5).
+  private saveReminder(): void {
+    const draft = this.remDraft
+    if (!draft) return
+    const saved = this.store.saveTaskReminder({ ...(draft.id ? { id: draft.id } : {}), taskId: draft.taskId, time: draft.time, days: draft.days, skip: draft.skip })
+    if (typeof saved === "string") {
+      draft.note = saved
+      this.render()
+      return
+    }
+    this.remDraft = null
+    this.refresh()
+  }
+
   private onFieldKey(e: KeyboardEvent): void {
     const el = e.target as HTMLInputElement
     if (el.dataset?.["f"] === "ui-zoom-num") {
@@ -1423,6 +1424,10 @@ export class App {
     if (el.matches?.('.chv[role="button"]') && (e.key === "Enter" || e.key === " ")) {
       e.preventDefault()
       el.click()
+      return
+    }
+    if (el.dataset["f"] === "rem-time") {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); this.remDraft && (this.remDraft.time = el.value); this.saveReminder() }
       return
     }
     if (el.dataset["f"] === "settings-search" || el.type === "range") return

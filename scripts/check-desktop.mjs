@@ -1506,7 +1506,14 @@ try {
   const p10Shot = (step) => page.screenshot({ path: path.join(LOG_DIR, `desktop-p10-${step}.png`) })
   const notes10 = () => desktop.evaluate(() => globalThis.__xhabitNotes ?? [])
   const pressed10 = async (id) => (await page.getByTestId(id).getAttribute("aria-pressed")) === "true"
-  const rows10 = () => page.locator('.settings-row[data-setting^="reminder-"]:not(.reminder-form)')
+  // Task reminders live in the Edit panel of their task (Q-A 40.5).
+  const lines10 = () => page.getByTestId("sheet").getByTestId("reminder-line")
+  const openEdit10 = async (name) => {
+    await tab(page, "tasks")
+    await page.locator(`.trow[data-name="${name}"]`).locator(".nm").click()
+    await page.getByTestId("sheet").waitFor()
+  }
+  const closeEdit10 = () => page.getByTestId("sheet").locator('[data-act="close"]').click()
   await settings(page, "notifications")
   const sections10 = (await page.locator('[data-act="settings-section"]').allTextContents()).map((x) => x.trim())
   expect(sections10.length === 9 && sections10.indexOf("Notifications") === sections10.indexOf("Pomodoro") + 1, "P10: Electron Settings has Notifications right after Pomodoro", sections10.join(", "))
@@ -1516,14 +1523,16 @@ try {
   const d10 = new Date()
   const m10 = Math.max(0, d10.getHours() * 60 + d10.getMinutes() - 1)
   const due10 = `${String(Math.floor(m10 / 60)).padStart(2, "0")}:${String(m10 % 60).padStart(2, "0")}`
+  await openEdit10("Push-ups")
   await page.getByTestId("reminder-add").click()
   await page.getByTestId("reminder-form").waitFor()
-  await page.getByTestId("rem-task").selectOption({ label: "Push-ups" })
   await page.getByTestId("rem-time").fill(due10)
   await page.getByTestId("rem-skip").click()
   await page.getByTestId("rem-save").click()
   await page.waitForTimeout(1200)
-  expect(await rows10().count() === 1 && (await rows10().first().textContent()).includes(due10) && (await notes10()).length === 0, "P10: a reminder is saved, and with the switch off it makes no alert")
+  expect(await lines10().count() === 1 && (await lines10().first().textContent()).includes(due10) && (await notes10()).length === 0, "P10: a reminder is saved in the Edit panel, and with the switch off it makes no alert")
+  await closeEdit10()
+  await settings(page, "notifications")
   await p10Shot("notifications-dark")
   await page.getByTestId("alerts-device").click()
   await page.waitForFunction(() => document.querySelector('[data-testid="alerts-device"]')?.getAttribute("aria-pressed") === "true")
@@ -1544,9 +1553,49 @@ try {
   await p10Shot("notifications-light")
   // Put the rules back.
   await page.getByTestId("alerts-device").click()
+  await openEdit10("Push-ups")
   await page.getByTestId("reminder-del").first().click()
+  const left10 = await lines10().count()
+  await closeEdit10()
+  await settings(page, "notifications")
   await page.getByTestId("alert-streak").click()
-  expect(!await pressed10("alerts-device") && await rows10().count() === 0 && await pressed10("alert-streak"), "P10: the switch, the reminder and the streak rule are back to the defaults")
+  expect(!await pressed10("alerts-device") && left10 === 0 && await pressed10("alert-streak"), "P10: the switch, the reminder and the streak rule are back to the defaults")
+  // ---- P35: the Reminders group of the Edit panel and the Notifications section without a task list, in Electron (Q-A 40.5) ----
+  {
+    const p35Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `desktop-p35-${name}.png`) })
+    const group = page.getByTestId("task-reminders")
+    await settings(page, "notifications")
+    const body = await page.locator(".settings-content").textContent()
+    expect((await page.getByTestId("reminders-hint").textContent()).trim() === "Task reminders are in each task's Edit panel." && await page.locator('[data-setting^="alert"]').count() === 5 && await page.locator('[data-testid="reminder-add"], [data-testid="reminder-edit"], [data-testid="reminder-del"]').count() === 0 && !body.includes("Time for this task"), "P35: Electron Settings, Notifications has the five app-wide rows, no task list and the line that points to the Edit panel")
+    await openEdit10("Push-ups")
+    await group.scrollIntoViewIfNeeded()
+    const placed = await page.evaluate(() => {
+      const top = (id) => document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect().top ?? -1
+      const g = document.querySelector('[data-testid="task-reminders"]')
+      return { after: top("task-reminders") > top("task-pomodoro") && top("task-pomodoro") > 0, bare: [...g.querySelectorAll("button")].every((b) => (b.textContent ?? "").trim() === ""), icon: g.querySelector('[data-testid="reminder-add"]')?.getBoundingClientRect().width }
+    })
+    expect(placed.after && placed.bare && await lines10().count() === 0, "P35: the Edit panel of a task in Electron has a Reminders group under Pomodoro with a plus icon and no text button", JSON.stringify(placed))
+    await page.getByTestId("reminder-add").click()
+    await page.getByTestId("rem-time").fill("22:40")
+    await page.getByTestId("rem-time").press("Enter")
+    await page.waitForTimeout(300)
+    const line = (await lines10().first().textContent().catch(() => "")) ?? ""
+    expect(await lines10().count() === 1 && line.includes("22:40") && line.includes("every day"), "P35: Enter in the time field saves a reminder as one line", line)
+    await group.scrollIntoViewIfNeeded()
+    await p35Shot("edit-reminders-light")
+    await closeEdit10()
+    await settings(page)
+    await page.locator('[data-act="theme"][data-v="dark"]').click()
+    await openEdit10("Push-ups")
+    await group.scrollIntoViewIfNeeded()
+    await p35Shot("edit-reminders-dark")
+    await page.getByTestId("reminder-del").first().click()
+    expect(await lines10().count() === 0, "P35: the trash deletes the reminder")
+    await closeEdit10()
+    await settings(page)
+    await page.locator('[data-act="theme"][data-v="light"]').click()
+    await tab(page, "main")
+  }
   // ---- P36: a Pending row drags from anywhere in Electron, docked and floating (Q-A 40.2) ----
   {
     const p36Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `desktop-p36-${name}.png`) })

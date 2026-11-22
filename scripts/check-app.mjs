@@ -89,6 +89,12 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
   const trow = (name) => page.locator(`.trow[data-name="${name}"]`)
   const toast = page.getByTestId("toast")
   const settle = () => page.waitForTimeout(120)
+  // A re-render can replace a row between the lookup and the scroll. Try again a few times so a race does not stop the run.
+  const bringIn = async (locator) => {
+    for (let i = 0; ; i++) {
+      try { await locator.scrollIntoViewIfNeeded({ timeout: 4000 }); return } catch (error) { if (i >= 3) throw error; await settle() }
+    }
+  }
   const tab = async (name) => {
     if (await page.getByTestId("settings-window").isVisible()) await press(page.locator('[data-act="settings-close"]'))
     await press(page.getByTestId(`tab-${name}`))
@@ -1018,7 +1024,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       const grip = root.locator(`.pending-row[data-task-id="${id}"]`).locator(phone ? ".nm" : ".pending-drag")
       if (await grip.count() === 0 || !await grip.boundingBox()) throw new Error(`no drag handle for ${id}: rows ${(await root.locator(".pending-row").evaluateAll((els) => els.map((el) => el.dataset.taskId))).join(",")} open ${await root.isVisible()}`)
       // The floating panel is short, so the row may sit below its visible part. Scroll it in first.
-      await grip.scrollIntoViewIfNeeded()
+      await bringIn(grip)
       const from = await center(grip)
       if (phone) {
         await touch("touchStart", [from])
@@ -2376,7 +2382,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       const openMenuOn = async (locator) => {
         await waitToast()
         // The floating panel of the phone is short, so the row may sit below its visible part. Scroll it in first.
-        await locator.scrollIntoViewIfNeeded()
+        await bringIn(locator)
         if (phone) {
           const p = await center(locator)
           await touch("touchStart", [p])
@@ -2487,9 +2493,9 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       const reorderDrag = async (id, targetId, place, held) => {
         await waitToast()
         const handle = pendingRoot().locator(`.pending-row[data-task-id="${id}"]`).locator(phone ? ".nm" : ".pending-drag")
-        await handle.scrollIntoViewIfNeeded()
+        await bringIn(handle)
         const from = await center(handle)
-        await pendingRoot().locator(`.pending-row[data-task-id="${targetId}"]`).scrollIntoViewIfNeeded()
+        await bringIn(pendingRoot().locator(`.pending-row[data-task-id="${targetId}"]`))
         const tb = await pendingRoot().locator(`.pending-row[data-task-id="${targetId}"]`).boundingBox()
         const to = { x: tb.x + tb.width / 2, y: tb.y + tb.height * (place === "before" ? 0.2 : 0.8) }
         if (phone) {
@@ -3297,17 +3303,30 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       const clockTo = async (iso) => { await page.clock.setFixedTime(new Date(iso)); await poke(); await settle() }
       const dev = page.getByTestId("alerts-device")
       const noteLine = page.getByTestId("alerts-note")
-      const remRows = () => page.locator('.settings-row[data-setting^="reminder-"]:not(.reminder-form)')
+      // Task reminders live in the Edit panel of the task (Q-A 40.5). Settings has no list.
+      const editSheetEl = page.getByTestId("sheet")
+      const remLines = () => editSheetEl.getByTestId("reminder-line")
       const form = page.getByTestId("reminder-form")
       const pressed = async (id) => (await page.getByTestId(id).getAttribute("aria-pressed")) === "true"
+      const openEditOf = async (taskName) => {
+        await tab("tasks")
+        await press(trow(taskName).locator(".nm"))
+        await editSheetEl.waitFor()
+        await settle()
+      }
+      const closeEdit = async () => {
+        await press(editSheetEl.locator('[data-act="close"]'))
+        await settle()
+      }
       const addReminder = async (taskName, time, off = []) => {
+        await openEditOf(taskName)
         await press(page.getByTestId("reminder-add"))
         await form.waitFor()
-        await page.getByTestId("rem-task").selectOption({ label: taskName })
         await page.getByTestId("rem-time").fill(time)
         for (const day of off) await press(form.locator(`[data-act="rem-day"][data-v="${day}"]`))
         await press(page.getByTestId("rem-save"))
         await settle()
+        await closeEdit()
       }
 
       // -- the section --
@@ -3315,16 +3334,16 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       const names = (await page.locator('[data-act="settings-section"]').allTextContents()).map((x) => x.trim())
       expect(names.length === 9 && names.indexOf("Notifications") === names.indexOf("Pomodoro") + 1, step("P10: Notifications is the ninth section, right after Pomodoro"), names.join(", "))
       expect((await text(page.locator('[data-setting="alerts-device"] .lab'))).startsWith(phone ? "Alerts on this phone" : "Alerts on this Mac") && !await pressed("alerts-device"), step("P10: the first row names this device and its switch is off"))
-      expect(await page.getByTestId("alert-streak-time").inputValue() === "20:00" && await pressed("alert-streak") && await pressed("alert-focus") && await pressed("alert-goal") && !await pressed("alert-record") && await remRows().count() === 0, step("P10: the defaults are streak 20:00 on, Pomodoro on, goal on, record off and no reminders"))
+      expect(await page.getByTestId("alert-streak-time").inputValue() === "20:00" && await pressed("alert-streak") && await pressed("alert-focus") && await pressed("alert-goal") && !await pressed("alert-record") && await page.getByTestId("reminders-hint").count() === 1 && await page.getByTestId("reminder-add").count() === 0, step("P10: the defaults are streak 20:00 on, Pomodoro on, goal on, record off and no reminder list in Settings"))
       expect((await text(page.locator(".alert-foot"))).includes("the Mac must be awake and online"), step("P10: the footnote says that the hub on the Mac sends alerts for a closed phone app"))
-      const bare = await page.locator('[data-setting="reminders"] button, [data-setting^="alert"] button.ib').evaluateAll((els) => els.every((el) => (el.textContent ?? "").trim() === ""))
+      const bare = await page.locator('[data-setting^="alert"] button.ib').evaluateAll((els) => els.every((el) => (el.textContent ?? "").trim() === ""))
       expect(bare, step("P10: the buttons of the section are icons with no text"))
       await p10Shot("notifications-defaults-light")
 
       // -- search --
       const search = page.locator('[data-f="settings-search"]')
       await search.fill("reminder")
-      expect(await page.locator('[data-setting="reminders"]').count() === 1 && await page.locator('[data-setting="alert-streak"]').count() === 1, step("P10: the Settings search finds the reminder rows"))
+      expect(await page.getByTestId("reminders-hint").count() === 1 && await page.locator('[data-setting="alert-streak"]').count() === 1, step("P10: the Settings search finds the streak reminder and the line about task reminders"))
       await search.fill("pomodoro alerts")
       expect(await page.locator('[data-setting="alert-focus"]').count() === 1, step("P10: the Settings search finds the Pomodoro alert row"))
       await search.fill("")
@@ -3349,27 +3368,35 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await clockTo("2026-11-15T20:20:00-05:00")
       expect((await notes()).length === 1, step("P10: the same alert never shows twice"))
 
-      // -- task reminders: add, refuse, edit, delete --
+      // -- task reminders in the Edit panel: add, refuse, edit, delete (Q-A 40.5) --
+      await openEditOf("Read")
       await press(page.getByTestId("reminder-add"))
       await form.waitFor()
       for (let day = 0; day < 7; day++) await press(form.locator(`[data-act="rem-day"][data-v="${day}"]`))
       await press(page.getByTestId("rem-save"))
-      expect((await text(page.getByTestId("rem-note"))) === "Pick at least one day" && await remRows().count() === 0, step("P10: a reminder with no day is refused with one line"))
+      expect((await text(page.getByTestId("rem-note"))) === "Pick at least one day" && await remLines().count() === 0, step("P10: a reminder with no day is refused with one line"))
       await press(page.getByTestId("rem-cancel"))
       expect(await form.count() === 0, step("P10: the cross closes the form"))
+      await closeEdit()
       await addReminder("Read", "21:00", [1])
-      expect(await remRows().count() === 1 && (await text(remRows().first())).includes("21:00 · Tue to Sun · skip if done today") && (await logKinds()).includes("setting"), step("P10: a saved reminder shows task, time, days and skip, and adds a Settings log row"), await text(remRows().first()))
-      await p10Shot("reminder-added-light")
-      await press(remRows().first().locator('[data-testid="reminder-edit"]'))
+      await openEditOf("Read")
+      expect(await remLines().count() === 1 && (await text(remLines().first())).includes("21:00") && (await text(remLines().first())).includes("Tue to Sun") && (await text(remLines().first())).includes("skip if done today") && (await logKinds()).includes("setting"), step("P10: a saved reminder shows time, days and skip in the Edit panel, and adds a Settings log row"), await text(remLines().first()))
+      await press(remLines().first().locator('[data-testid="reminder-edit"]'))
       await page.getByTestId("rem-time").fill("21:30")
       await press(page.getByTestId("rem-save"))
       await settle()
-      expect(await remRows().count() === 1 && (await text(remRows().first())).includes("21:30"), step("P10: the pencil edits the time of a reminder"))
+      expect(await remLines().count() === 1 && (await text(remLines().first())).includes("21:30"), step("P10: the pencil edits the time of a reminder"))
+      await closeEdit()
       await addReminder("Walk", "08:00")
-      expect(await remRows().count() === 2, step("P10: a second reminder is added"))
-      await press(remRows().nth(1).locator('[data-testid="reminder-del"]'))
+      await openEditOf("Walk")
+      expect(await remLines().count() === 1, step("P10: a second reminder is added to another task"))
+      await press(remLines().first().locator('[data-testid="reminder-del"]'))
       await settle()
-      expect(await remRows().count() === 1 && !(await text(page.locator(".settings-content"))).includes("Walk"), step("P10: the trash deletes a reminder"))
+      expect(await remLines().count() === 0, step("P10: the trash deletes a reminder"))
+      await closeEdit()
+      await openEditOf("Read")
+      expect(await remLines().count() === 1, step("P10: the reminder of Read is still there after the one of Walk is deleted"))
+      await closeEdit()
 
       // -- a task reminder at its time --
       await clockTo("2026-11-15T21:25:00-05:00")
@@ -3382,17 +3409,19 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await tab("main")
       await press(row("Walk").locator(".vb"))
       await settle()
-      await settings("notifications")
       await addReminder("Walk", "21:00")
       expect((await notes()).length === 2, step("P10: a reminder with skip on stays silent when the task is done today"))
-      await press(remRows().last().locator('[data-testid="reminder-edit"]'))
+      await openEditOf("Walk")
+      await press(remLines().last().locator('[data-testid="reminder-edit"]'))
       await press(page.getByTestId("rem-skip"))
       await press(page.getByTestId("rem-save"))
       await settle()
+      await closeEdit()
       const third = await notes()
       expect(third.length === 3 && third[2].title === "Walk", step("P10: with skip off the same reminder shows"), JSON.stringify(third[2]))
 
       // -- the other rules --
+      await settings("notifications")
       await press(page.getByTestId("alert-record"))
       await press(page.getByTestId("alert-streak"))
       expect(await pressed("alert-record") && !await pressed("alert-streak"), step("P10: the rule switches change at once"))
@@ -3430,11 +3459,6 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await p10Shot("notifications-light")
       await page.locator(".settings-content").evaluate((el) => { el.scrollTop = el.scrollHeight })
       await p10Shot("notifications-reminders-light")
-      await press(page.getByTestId("reminder-add"))
-      await form.waitFor()
-      await page.locator(".settings-content").evaluate((el) => { el.scrollTop = el.scrollHeight })
-      await p10Shot("reminder-form-light")
-      await press(page.getByTestId("rem-cancel"))
       await press(page.locator('[data-act="settings-section"][data-v="display"]'))
       await press(page.locator('[data-act="theme"][data-v="dark"]'))
       await press(page.locator('[data-act="settings-section"][data-v="notifications"]'))
@@ -3447,15 +3471,10 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         await press(page.locator('[data-act="settings-section"][data-v="display"]'))
         await setZoom(150)
         await press(page.locator('[data-act="settings-section"][data-v="notifications"]'))
-        await press(page.getByTestId("reminder-add"))
-        await form.waitFor()
         const narrow = await page.evaluate(() => { const pane = document.querySelector(".settings-content"); const box = pane.getBoundingClientRect(); const bad = [...pane.querySelectorAll(".settings-row, .rem-grid > *, .settings-control > *")].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && (r.left < box.left - 1 || r.right > box.right + 1) }).length; return { bad, over: pane.scrollWidth > pane.clientWidth + 1 } })
         expect(narrow.bad === 0 && !narrow.over, step("P10: at 360px with 150% nothing in Notifications is cut off sideways"), JSON.stringify(narrow))
         await page.locator(".settings-content").evaluate((el) => { el.scrollTop = 0 })
         await p10Shot("notifications-narrow-dark-150")
-        await page.locator(".settings-content").evaluate((el) => { el.scrollTop = el.scrollHeight })
-        await p10Shot("reminder-form-narrow-dark-150")
-        await press(page.getByTestId("rem-cancel"))
         await press(page.locator('[data-act="settings-section"][data-v="display"]'))
         await press(page.locator('[data-act="sizes-reset"]'))
         await page.setViewportSize({ width: 393, height: 851 })
@@ -3695,7 +3714,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         const holdDrop = async (id, point, held) => {
           await waitToast()
           const handle = rowOf(float, id).locator(".nm")
-          await handle.scrollIntoViewIfNeeded()
+          await bringIn(handle)
           const from = await center(handle)
           await touch("touchStart", [from])
           await page.waitForTimeout(520)
@@ -3935,6 +3954,144 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         await press(page.locator('[data-act="settings-close"]'))
         await page.setViewportSize({ width: 393, height: 851 })
       }
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+    }
+    // ---- P35: task reminders live in the Edit panel, Settings keeps the app-wide alerts (Q-A 39.3, Q-A 40.5) ----
+    {
+      const p35Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `p35-${label}-${name}.png`) })
+      const logKinds = () => page.evaluate(() => window.__xhabitCheck.logKinds())
+      await page.setViewportSize(phone ? { width: 393, height: 851 } : { width: 1280, height: 800 })
+      await page.clock.setFixedTime(new Date("2026-11-15T14:30:00-05:00"))
+      await settings()
+      await press(page.locator('[data-act="sizes-reset"]'))
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+      await page.evaluate(() => {
+        const start = new Date(2026, 10, 13).getTime()
+        const task = (id, name, value) => ({ id, name, value, parentId: null, state: "active", created: start, order: 0, icon: "book", color: id === "p35-read" ? "#1f4fbf" : "#16824b", goal: null, tags: [] })
+        window.__xhabitCheck.seedStats({
+          tasks: [task("p35-read", "Read", 20), task("p35-walk", "Walk", 10)],
+          taps: [], rounds: [{ id: "p35-round", number: 1, start, goal: 10000 }], tags: {}, log: [],
+        })
+      })
+      await settle()
+      const sheetEl = page.getByTestId("sheet")
+      const group = page.getByTestId("task-reminders")
+      const lines = () => sheetEl.getByTestId("reminder-line")
+      const form = page.getByTestId("reminder-form")
+      const openEditOf = async (taskName) => {
+        await tab("tasks")
+        await press(trow(taskName).locator(".nm"))
+        await sheetEl.waitFor()
+        await settle()
+      }
+      const closeEdit = async () => {
+        await press(sheetEl.locator('[data-act="close"]'))
+        await settle()
+      }
+      const showGroup = () => group.scrollIntoViewIfNeeded()
+
+      // -- the group in the panel --
+      await openEditOf("Read")
+      await showGroup()
+      const placed = await page.evaluate(() => {
+        const top = (id) => document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect().top ?? -1
+        const g = document.querySelector('[data-testid="task-reminders"]')
+        return { after: Boolean(document.querySelector('[data-testid="task-pomodoro"]')) && top("task-reminders") > top("task-pomodoro"), label: g?.querySelector("label")?.textContent?.trim(), bare: [...g.querySelectorAll("button")].every((b) => (b.textContent ?? "").trim() === "") }
+      })
+      expect(placed.after && placed.label === "Reminders" && placed.bare && await lines().count() === 0 && await page.getByTestId("reminder-add").count() === 1, step("P35: the Edit panel has a Reminders group under Pomodoro with one plus icon and no reminder yet"), JSON.stringify(placed))
+      await press(page.getByTestId("reminder-add"))
+      await form.waitFor()
+      const fresh = await page.evaluate(() => ({ time: document.querySelector('[data-testid="rem-time"]').value, days: [...document.querySelectorAll('[data-act="rem-day"]')].map((b) => b.getAttribute("aria-pressed")), skip: document.querySelector('[data-testid="rem-skip"]').getAttribute("aria-pressed"), select: document.querySelectorAll('[data-testid="task-reminders"] select').length }))
+      expect(fresh.time === "09:00" && fresh.days.length === 7 && fresh.days.every((x) => x === "true") && fresh.skip === "true" && fresh.select === 0 && await page.getByTestId("reminder-add").count() === 0, step("P35: the plus opens one form with 09:00, every day and skip on, with no task field"), JSON.stringify(fresh))
+      await showGroup()
+      await p35Shot("reminder-form-light")
+      await page.getByTestId("rem-time").fill("10:05")
+      await press(form.locator('[data-act="rem-day"][data-v="0"]'))
+      const kept = await page.evaluate(() => ({ time: document.querySelector('[data-testid="rem-time"]').value, sun: document.querySelector('[data-act="rem-day"][data-v="0"]').getAttribute("aria-pressed") }))
+      expect(kept.time === "10:05" && kept.sun === "false", step("P35: a typed time stays when a day chip redraws the panel"), JSON.stringify(kept))
+      await page.getByTestId("rem-time").press("Enter")
+      await settle()
+      const saved = await text(lines().first())
+      expect(await lines().count() === 1 && await form.count() === 0 && saved.includes("10:05") && saved.includes("Mon to Sat") && saved.includes("skip if done today") && (await logKinds()).includes("setting"), step("P35: Enter in the time field saves one line, and the log has one Settings row"), saved)
+      await showGroup()
+      await p35Shot("edit-reminders-light")
+      await closeEdit()
+      await openEditOf("Walk")
+      expect(await lines().count() === 0, step("P35: a reminder shows in the Edit panel of its own task only"))
+      await closeEdit()
+
+      // -- Settings keeps the app-wide alerts --
+      await settings("notifications")
+      const body = await text(page.locator(".settings-content"))
+      const rows = await page.locator('[data-setting^="alert"]').count()
+      expect((await text(page.getByTestId("reminders-hint"))) === "Task reminders are in each task's Edit panel." && !body.includes("10:05") && await page.locator('[data-testid="reminder-add"], [data-testid="reminder-edit"], [data-testid="reminder-del"], [data-testid="reminder-form"]').count() === 0 && rows === 5, step("P35: Settings, Notifications has no task list. It has the five app-wide rows and one line that points to the Edit panel"), `${rows} rows`)
+      await tab("tasks")
+
+      // -- the saved reminder survives a reload --
+      await page.reload()
+      await page.getByTestId("tab-main").waitFor()
+      await page.clock.setFixedTime(new Date("2026-11-15T14:30:00-05:00"))
+      await settle()
+      await openEditOf("Read")
+      expect(await lines().count() === 1 && (await text(lines().first())).includes("10:05"), step("P35: the reminder is still in the Edit panel after a reload"))
+
+      // -- the phone keyboard fix reaches the time field (Q-A 40.6) --
+      if (phone) {
+        await press(lines().first().locator('[data-testid="reminder-edit"]'))
+        await form.waitFor()
+        await sheetEl.evaluate((el) => { el.scrollTop = 0 })
+        await page.setViewportSize({ width: 393, height: 380 })
+        await settle()
+        const inView = () => page.evaluate(() => { const r = document.querySelector('[data-testid="rem-time"]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })
+        const before = await inView()
+        await page.getByTestId("rem-time").focus()
+        const after = await page.waitForFunction(() => { const r = document.querySelector('[data-testid="rem-time"]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }, null, { timeout: 4000 }).then(() => true, () => false)
+        expect(after, step("P35: with the keyboard up (a short window) the focused time field scrolls into view"), `in view before the focus: ${before}`)
+        await page.setViewportSize({ width: 393, height: 851 })
+        await settle()
+        await press(page.getByTestId("rem-cancel"))
+      }
+      await closeEdit()
+
+      // -- dark --
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="dark"]'))
+      await openEditOf("Read")
+      await showGroup()
+      await p35Shot("edit-reminders-dark")
+      await closeEdit()
+      await settings("notifications")
+      await page.locator(".settings-content").evaluate((el) => { el.scrollTop = 0 })
+      await p35Shot("notifications-dark")
+
+      // -- 360 px at 150% --
+      if (phone) {
+        await page.setViewportSize({ width: 360, height: 780 })
+        await settings()
+        await setZoom(150)
+        await openEditOf("Read")
+        await press(lines().first().locator('[data-testid="reminder-edit"]'))
+        await form.waitFor()
+        await showGroup()
+        const narrow = await page.evaluate(() => { const sheet = document.querySelector('[data-testid="sheet"]'); const box = sheet.getBoundingClientRect(); const bad = [...sheet.querySelectorAll(".reminder-form, .rem-grid > *, .rem-grid .day-chip")].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && (r.left < box.left - 1 || r.right > box.right + 1) }).length; return { bad, over: sheet.scrollWidth > sheet.clientWidth + 1 } })
+        expect(narrow.bad === 0 && !narrow.over, step("P35: at 360px with 150% the reminder form is not cut off sideways"), JSON.stringify(narrow))
+        await p35Shot("reminder-form-narrow-dark-150")
+        await press(page.getByTestId("rem-cancel"))
+        await closeEdit()
+        await settings()
+        await press(page.locator('[data-act="sizes-reset"]'))
+        await page.setViewportSize({ width: 393, height: 851 })
+      }
+
+      // -- the trash, and back to the light theme --
+      await openEditOf("Read")
+      await press(lines().first().locator('[data-testid="reminder-del"]'))
+      await settle()
+      expect(await lines().count() === 0, step("P35: the trash deletes the reminder in the Edit panel"))
+      await closeEdit()
       await settings()
       await press(page.locator('[data-act="theme"][data-v="light"]'))
       await tab("main")

@@ -768,17 +768,36 @@ try {
       const now = new Date()
       const minutes = Math.max(0, now.getHours() * 60 + now.getMinutes() - 1)
       const due = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`
-      await mac.press(mac.page.getByTestId("reminder-add"))
-      await mac.page.getByTestId("reminder-form").waitFor()
-      await mac.page.getByTestId("rem-task").selectOption({ label: "Remind me" })
-      await mac.page.getByTestId("rem-time").fill(due)
-      await mac.press(mac.page.getByTestId("rem-save"))
-      await mac.page.waitForTimeout(150)
-      await mac.shot("p10-rules")
+      // Task reminders are edited in the Edit panel of their task (Q-A 40.5).
+      const openEdit = async (device, name) => {
+        if (await device.page.getByTestId("settings-window").isVisible()) await device.press(device.page.locator('[data-act="settings-close"]'))
+        await device.tab("tasks")
+        await device.press(device.page.locator(`.trow[data-name="${name}"]`).locator(".nm"))
+        await device.page.getByTestId("sheet").waitFor()
+      }
+      const closeEdit = (device) => device.press(device.page.getByTestId("sheet").locator('[data-act="close"]'))
+      const addDue = async (shotName) => {
+        await openEdit(mac, "Remind me")
+        await mac.press(mac.page.getByTestId("reminder-add"))
+        await mac.page.getByTestId("reminder-form").waitFor()
+        await mac.page.getByTestId("rem-time").fill(due)
+        await mac.press(mac.page.getByTestId("rem-save"))
+        await mac.page.getByTestId("sheet").getByTestId("reminder-line").first().waitFor()
+        await mac.page.getByTestId("task-reminders").scrollIntoViewIfNeeded()
+        if (shotName) await mac.shot(shotName)
+        await closeEdit(mac)
+      }
+      await addDue("p10-rules")
+      await openEdit(phone, "Remind me")
+      const ruleLine = phone.page.getByTestId("sheet").getByTestId("reminder-line")
+      const sees = await ruleLine.first().waitFor({ timeout: 10_000 }).then(() => true, () => false)
+      const seenText = sees ? (await ruleLine.first().textContent()) ?? "" : ""
+      expect(sees && seenText.includes(due) && seenText.includes("every day"), phone.step("P35: a reminder added in the Edit panel on the Mac shows in the Edit panel of the same task on the phone"), seenText)
+      await phone.page.getByTestId("task-reminders").scrollIntoViewIfNeeded()
+      await phone.shot("p35-edit-reminders")
+      await closeEdit(phone)
       await settingsOn(phone)
-      const ruleRow = phone.page.locator('.settings-row[data-setting^="reminder-"]:not(.reminder-form)').filter({ hasText: "Remind me" })
-      const sees = await ruleRow.first().waitFor({ timeout: 10_000 }).then(() => true, () => false)
-      expect(sees && !await pressed(phone, "alert-streak") && (await ruleRow.first().textContent()).includes(due), phone.step("P10: a rule set on the Mac (streak off, a task reminder) shows in the Notifications section of the phone"), due)
+      expect(!await pressed(phone, "alert-streak") && await phone.page.locator('[data-testid="reminder-add"], [data-testid="reminder-edit"], [data-testid="reminder-del"]').count() === 0 && await phone.page.getByTestId("reminders-hint").count() === 1, phone.step("P10: a rule set on the Mac (streak off) shows in the Notifications section of the phone, and the section has no task list"), due)
       expect(!await pressed(phone, "alerts-device") && readSubs().length === 0, phone.step("P10: the phone switch is off at first and the hub has no subscription"))
 
       // The phone switches alerts on: it subscribes at the hub.
@@ -811,19 +830,19 @@ try {
       const gone = await waitFor(() => readSubs().length === 0)
       expect(gone && !await pressed(phone, "alerts-device"), phone.step("P10: switching alerts off removes the subscription at the hub"))
       const before = pushes.length
-      await mac.press(mac.page.getByTestId("reminder-add"))
-      await mac.page.getByTestId("reminder-form").waitFor()
-      await mac.page.getByTestId("rem-task").selectOption({ label: "Remind me" })
-      await mac.page.getByTestId("rem-time").fill(due)
-      await mac.press(mac.page.getByTestId("rem-save"))
+      await addDue()
       await mac.page.waitForTimeout(1500)
       expect(pushes.length === before, "P10: with no subscription the hub sends no push")
 
       // Put the rules back. Each rule change is one log row and no Undo step, so the later rows keep their totals.
-      for (let i = 0; i < 2; i++) await mac.press(mac.page.locator('[data-testid="reminder-del"]').first())
+      await openEdit(mac, "Remind me")
+      for (let i = 0; i < 2; i++) await mac.press(mac.page.getByTestId("sheet").getByTestId("reminder-del").first())
       await mac.page.waitForTimeout(150)
+      const linesLeft = await mac.page.getByTestId("sheet").getByTestId("reminder-line").count()
+      await closeEdit(mac)
+      await settingsOn(mac)
       await mac.press(mac.page.getByTestId("alert-streak"))
-      expect(await pressed(mac, "alert-streak") && await mac.page.locator('.settings-row[data-setting^="reminder-"]:not(.reminder-form)').count() === 0, mac.step("P10: the rules are back to the defaults"))
+      expect(await pressed(mac, "alert-streak") && linesLeft === 0, mac.step("P10: the rules are back to the defaults"))
       await mac.tab("main")
       await phone.tab("main")
     } finally {
