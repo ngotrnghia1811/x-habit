@@ -1077,6 +1077,87 @@ try {
   }
   expect(readFileSync(workerFile, "utf8") === workerText, "P38: the check puts the worker file of packages/app/dist back as it was")
 
+  // ---- P42: Erase forever on the Mac leaves no task name on the hub or on the phone, and Undo brings it back (Q-A 43.2) ----
+  {
+    const NAME = "Zebra Quartz Sync"
+    const counts = (device) => device.page.evaluate(() => window.__xhabitCheck.docCounts())
+    const mentions = (device, text) => device.page.evaluate((t) => window.__xhabitCheck.docMentions(t), text)
+    // Polls a read until the answer fits, for about 10 s.
+    const until = async (read, ok) => {
+      let last = await read()
+      for (let i = 0; i < 40 && !ok(last); i++) { await mac.page.waitForTimeout(250); last = await read() }
+      return last
+    }
+    // The saved updates of one device, as text.
+    const idbHas = (device, names) => device.page.evaluate(async (list) => {
+      const db = await new Promise((res, rej) => { const r = indexedDB.open("x-habit"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+      const rows = await new Promise((res, rej) => { const q = db.transaction("updates", "readonly").objectStore("updates").getAll(); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error) })
+      db.close()
+      const text = rows.map((u) => { let s = ""; for (const b of new Uint8Array(u)) s += String.fromCharCode(b); return s }).join("\n")
+      return Object.fromEntries(list.map((n) => [n, text.includes(n)]))
+    }, names)
+    const idbWithout = (device, name) => until(() => idbHas(device, [name]), (r) => r[name] === false)
+    const hubHas = (text) => existsSync(roomFile) && readFileSync(roomFile).includes(Buffer.from(text))
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+
+    await makeTask(phone, NAME)
+    await phone.tapTask(NAME, 2)
+    await phone.tab("main")
+    const taskId = await phone.page.locator(`.row[data-name="${NAME}"]`).getAttribute("data-id")
+    const before = await counts(phone)
+    const macBefore = await until(() => counts(mac), (c) => same(c, before))
+    expect(same(macBefore, before) && before.taps >= 2, "P42: a task with 2 taps made on the phone shows on the Mac", JSON.stringify({ phone: before, mac: macBefore }))
+    const hubBefore = await until(async () => hubHas(NAME), (v) => v === true)
+    const savedBefore = [await idbHas(phone, [NAME]), await idbHas(mac, [NAME])]
+    expect(hubBefore && savedBefore[0][NAME] && savedBefore[1][NAME], "P42: before the erase the name is in the hub file and in the saved updates of both devices", JSON.stringify({ hub: hubBefore, phone: savedBefore[0][NAME], mac: savedBefore[1][NAME] }))
+
+    // -- the erase, from the card menu on the Mac --
+    await mac.tab("main")
+    const menu = mac.page.getByTestId("row-menu")
+    await mac.page.locator(`.row[data-name="${NAME}"] .nm b`).click({ button: "right" })
+    await menu.waitFor({ timeout: 3000 })
+    expect(await menu.getByTestId("menu-erase").isVisible(), mac.step("P42: the card menu shows Erase forever"))
+    await mac.press(menu.getByTestId("menu-erase"))
+    const dialog = mac.page.getByTestId("erase-dialog")
+    await dialog.waitFor({ timeout: 3000 })
+    const title = (await mac.page.getByTestId("erase-title").textContent()) ?? ""
+    expect(title === `Erase "${NAME}" and all its data?`, mac.step("P42: the confirm window names the task"), title)
+    await mac.shot("p42-confirm")
+    await mac.press(mac.page.getByTestId("erase-ok"))
+    await dialog.waitFor({ state: "detached", timeout: 3000 })
+    const macAfter = await counts(mac)
+    expect(macAfter.tasks === before.tasks - 1 && macAfter.taps === before.taps - 2 && macAfter.log <= before.log, mac.step("P42: the Mac drops the task and its 2 taps"), JSON.stringify({ before, after: macAfter }))
+
+    // -- the phone, the hub file and the saved updates --
+    const phoneAfter = await until(() => counts(phone), (c) => same(c, macAfter))
+    expect(same(phoneAfter, macAfter) && await phone.page.locator(`.row[data-name="${NAME}"]`).count() === 0 && await mentions(phone, NAME) === false, phone.step("P42: the erase reaches the phone, which holds no record with the name"), JSON.stringify({ phone: phoneAfter, mac: macAfter }))
+    const hubGone = await until(async () => hubHas(NAME), (v) => v === false)
+    expect(hubGone === false, "P42: after the erase the hub file holds no copy of the task name", `file ${existsSync(roomFile) ? "found" : "missing"}`)
+    // The task id and the tap ids stay as empty keys in Yjs. This is information, not a pass or fail.
+    console.log(`INFO  P42: the task id ${hubHas(taskId) ? "stays" : "does not stay"} in the hub file as an empty key. It holds no name, no value and no time.`)
+    const savedMac = await idbWithout(mac, NAME)
+    const savedPhone = await idbWithout(phone, NAME)
+    expect(savedMac[NAME] === false, mac.step("P42: the saved updates of the erasing device hold no copy of the name"))
+    expect(savedPhone[NAME] === false, phone.step("P42: the saved updates of the other device hold no copy of the name after the delete arrives"))
+    await phone.tab("main")
+    await phone.shot("p42-after-erase")
+    await mac.shot("p42-after-erase")
+
+    // -- one Undo brings it all back on both devices and in the hub file --
+    await mac.press(mac.page.getByTestId("undo"))
+    await mac.page.waitForTimeout(200)
+    const macBack = await counts(mac)
+    expect(same(macBack, { ...before, log: macBack.log }) && macBack.log === before.log + 1, mac.step("P42: Undo restores the task and the 2 taps and adds one click-log row"), JSON.stringify({ before, back: macBack }))
+    const phoneBack = await until(() => counts(phone), (c) => same(c, macBack))
+    expect(same(phoneBack, macBack) && await phone.page.locator(`.row[data-name="${NAME}"]`).count() === 1, phone.step("P42: the restored task shows on the phone"), JSON.stringify({ phone: phoneBack, mac: macBack }))
+    const hubBack = await until(async () => hubHas(NAME), (v) => v === true)
+    expect(hubBack === true, "P42: after Undo the hub file holds the task again")
+    await phone.shot("p42-after-undo")
+    await mac.shot("p42-after-undo")
+    await phone.tab("main")
+    await mac.tab("main")
+  }
+
   for (const device of devicesOpen) expect(device.errors.length === 0, device.step("no page error and no console error"), device.errors.slice(0, 3).join(" | "))
 } catch (error) {
   report("FAIL", "the check could not finish", firstLine(error))

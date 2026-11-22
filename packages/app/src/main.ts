@@ -1,8 +1,8 @@
-import { IndexeddbPersistence } from "y-indexeddb"
+import { IndexeddbPersistence, storeState } from "y-indexeddb"
 import { Store } from "./data/actions"
-import { DOC_NAME, map, newDoc, randomId, logEntries } from "./data/doc"
+import { DOC_NAME, map, newDoc, randomId, logEntries, readSettings } from "./data/doc"
 import { deviceId, deviceName } from "./data/prefs"
-import type { FocusBlock, LogEntry, Round, Snapshot, Tap, Task, Timer } from "./data/types"
+import type { AlertRules, FocusBlock, LogEntry, Round, Snapshot, Tap, Task, Timer } from "./data/types"
 import { focusBeeps } from "./ui/focus-strip"
 import { addDays, currentRound, dayStart } from "./data/derive"
 import { hubUrl } from "./sync/hub-url"
@@ -20,7 +20,10 @@ interface TestHook {
   seedTaps(list: { task: string; value: number; daysAgo: number }[]): number
   logKinds(): string[]
   roundCount(): number
-  seedStats(fixture: Pick<Snapshot, "tasks" | "taps" | "rounds" | "tags"> & { log: LogEntry[]; focus?: FocusBlock[] }): void
+  seedStats(fixture: Pick<Snapshot, "tasks" | "taps" | "rounds" | "tags"> & { log: LogEntry[]; focus?: FocusBlock[]; alerts?: AlertRules; pending?: Record<string, string[]> }): void
+  // Erase forever (Q-A 43.2): the live records of each map, and whether any live record holds a text. A deleted record does not count.
+  docCounts(): Record<string, number>
+  docMentions(text: string): boolean
   // Pomodoro checks: the stored focus blocks, the beep count, and a jump of
   // the running phase toward its end, so a check does not wait 25 minutes.
   focusBlocks(): FocusBlock[]
@@ -35,6 +38,9 @@ interface TestHook {
 
 // WHY 4 s: a first start waits this long for the rounds of the hub.
 const FIRST_SYNC_WAIT_MS = 4000
+
+// A short wait, so one erase of many records (and the Undo that follows) compacts the store once.
+const COMPACT_DELAY_MS = 250
 
 // The service worker keeps the app shell for an offline start (Q-A 1.2).
 // WHY only a production build in a secure context: the dev server changes
@@ -54,6 +60,16 @@ async function start(): Promise<void> {
   const saved = new IndexeddbPersistence(DOC_NAME, doc)
   // WHY wait: the first screen must show the saved data, not an empty round.
   await saved.whenSynced
+  // Erase forever (Q-A 43.2): no copy of an erased task may stay on this device. y-indexeddb keeps every update until 500 pile up,
+  // so the old updates still hold the name. storeState writes one merged state, where the delete has dropped the content,
+  // and removes the old updates. It runs when a task key leaves the document. A delete from the hub counts too,
+  // so the other device compacts its store as well.
+  let compactTimer: ReturnType<typeof setTimeout> | undefined
+  map(doc, "tasks").observe((event) => {
+    if (![...event.keys.values()].some((change) => change.action === "delete")) return
+    clearTimeout(compactTimer)
+    compactTimer = setTimeout(() => void storeState(saved, true).catch(() => undefined), COMPACT_DELAY_MS)
+  })
   const url = hubUrl(location, import.meta.env.PROD)
   const link = url ? new RoomLink(doc, DOC_NAME, url) : null
   if (link) {
@@ -119,8 +135,17 @@ async function start(): Promise<void> {
         }
         for (const block of fixture.focus ?? []) map(doc, "focus").set(block.id, block)
         for (const [tag, color] of Object.entries(fixture.tags)) map(doc, "tags").set(tag, color)
+        if (fixture.alerts) map<unknown>(doc, "settings").set("alerts", fixture.alerts)
+        for (const [key, ids] of Object.entries(fixture.pending ?? {})) map<unknown>(doc, "pending").set(key, ids)
       }, "check-seed")
     },
+    docCounts() {
+      const out: Record<string, number> = {}
+      for (const name of ["tasks", "taps", "timers", "focus", "log", "pending"] as const) out[name] = map(doc, name).size
+      out["reminders"] = readSettings(doc).alerts.tasks.length
+      return out
+    },
+    docMentions: (text) => (["tasks", "taps", "timers", "focus", "log", "pending", "settings"] as const).some((name) => JSON.stringify(map(doc, name).toJSON()).includes(text)),
     focusBlocks: () => [...map<FocusBlock>(doc, "focus").values()],
     focusBeeps,
     // Only under browser automation. Moves the start of a running phase back by ms.

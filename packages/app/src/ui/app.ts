@@ -16,7 +16,8 @@ import { dateKey } from "../data/stats"
 import { pendingPanel, type OneOffEdit, type PanelMode } from "./pending-panel"
 import { wireTapDrag } from "./tap-drag"
 import { Panels } from "./panels"
-import { askOk } from "./ask-dialog"
+import { askErase, askOk } from "./ask-dialog"
+import { ERASE_WARNING, eraseLines } from "../data/erase"
 import { wireDrag } from "./drag"
 import { editSheet } from "./edit-sheet"
 import { newReminderDraft, reminderDraft, type ReminderDraft } from "./reminder-field"
@@ -811,6 +812,27 @@ export class App {
     else this.render()
   }
 
+  // Erase forever (Q-A 43.2): the window names the task and counts what goes. A cancel changes nothing.
+  // The erase is one Undo step. The toast offers it, because the window says that Undo brings it back.
+  private async eraseTask(id: string): Promise<void> {
+    const preview = this.store.erasePreview(id)
+    if (!preview) { this.render(); return }
+    if (!(await askErase(preview.name, eraseLines(preview.counts), ERASE_WARNING))) return
+    const plan = this.store.eraseTask(id)
+    if (!plan) { this.refresh("This task is gone already."); return }
+    // Nothing on the screen may point at an erased task or tap any more.
+    const gone = new Set(plan.ids)
+    if (this.ui.editId && gone.has(this.ui.editId)) this.ui.editId = null
+    if (this.oneOffEdit && gone.has(this.oneOffEdit.id)) this.oneOffEdit = null
+    if (this.dayEntry?.selectedId && gone.has(this.dayEntry.selectedId)) this.dayEntry = null
+    this.tapEdit = null
+    this.selTap = null
+    let closed = false
+    for (const x of plan.ids) if (this.ui.closed.delete(x)) closed = true
+    if (closed) saveClosedGroups(this.ui.closed)
+    this.refresh(`Erased ${plan.name} forever. Undo brings it back until you close the app.`, true)
+  }
+
   private startRound(): void {
     if (this.settings.open) this.settings.close()
     const r = this.store.newRound()
@@ -1094,6 +1116,13 @@ export class App {
         const mid = this.ui.menu?.id
         this.ui.menu = null
         if (mid) this.setState(mid, v as TaskState)
+        return
+      }
+      case "m-erase": {
+        const mid = this.ui.menu?.id ?? ""
+        this.ui.menu = null
+        this.render()
+        void this.eraseTask(mid)
         return
       }
       // Done on a one-off card: one tap at the press time, like the tick in Pending.

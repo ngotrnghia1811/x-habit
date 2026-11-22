@@ -10,7 +10,10 @@ import type { ViewData } from "./view-state"
 
 export type CardKind = "task" | "oneoff" | "tap"
 export interface CardRef { kind: CardKind; id: string }
-export interface MenuItem { act: string; label: string; icon: string; tone: string; v?: string; testid?: string; danger?: boolean }
+export interface MenuItem { act: string; label: string; icon: string; tone: string; v?: string; testid?: string; danger?: boolean; divider?: boolean }
+
+// The last item of every task menu, in red after a divider (Q-A 43.2). It asks first, so it is no accident.
+const ERASE: MenuItem = { act: "m-erase", label: "Erase forever\u2026", icon: "erase", tone: "bad", danger: true, divider: true, testid: "menu-erase" }
 
 // The text of the focus item, or "" for a task that has no value button.
 export function focusLabel(t: Pick<Task, "id" | "value">, timer: Timer | null): string {
@@ -33,12 +36,13 @@ export function menuItems(kind: CardKind, o: { state?: TaskState; focus?: string
       edit,
       { act: "m-done", label: "Done", icon: "tick", tone: "ok", testid: "menu-done" },
       { act: "m-state", label: "Delete", icon: "trash", tone: "bad", v: "deleted", danger: true, testid: "menu-delete" },
+      ERASE,
     ]
   }
   const state = o.state ?? "active"
   const set = (v: TaskState, label: string, icon: string, tone: string, danger = false): MenuItem => ({ act: "m-state", label, icon, tone, v, danger, ...(danger ? { testid: "menu-delete" } : {}) })
-  if (state === "deleted") return [edit, set("active", "Restore", "restore", "ok")]
-  if (state === "archived") return [edit, set("active", "Restore", "restore", "ok"), set("deleted", "Delete (keeps points)", "trash", "bad", true)]
+  if (state === "deleted") return [edit, set("active", "Restore", "restore", "ok"), ERASE]
+  if (state === "archived") return [edit, set("active", "Restore", "restore", "ok"), set("deleted", "Delete (keeps points)", "trash", "bad", true), ERASE]
   return [
     edit,
     ...(state === "active" ? [{ act: "m-sub", label: "Add subtask", icon: "plus", tone: "ok", testid: "menu-sub" }] : []),
@@ -46,6 +50,7 @@ export function menuItems(kind: CardKind, o: { state?: TaskState; focus?: string
     state === "hidden" ? set("active", "Show on Main", "restore", "ok") : set("hidden", "Hide from Main", "hide", "warn"),
     set("archived", "Archive", "archive", "pu"),
     set("deleted", "Delete (keeps points)", "trash", "bad", true),
+    ERASE,
   ]
 }
 
@@ -72,7 +77,7 @@ export function cardMenu(v: ViewData): string {
   const vh = typeof window === "undefined" ? 800 : window.innerHeight
   const x = Math.max(4, Math.min(m.x, vw - 200))
   const y = Math.max(4, Math.min(m.y, vh - (items.length * 34 + 46)))
-  const rows = items.map((i) => `<button type="button" role="menuitem" class="${i.danger ? "dz " : ""}t-${i.tone}" data-act="${i.act}"${i.v ? ` data-v="${i.v}"` : ""}${i.testid ? ` data-testid="${i.testid}"` : ""}>${ic(i.icon, 16)}<span>${esc(i.label)}</span></button>`).join("\n")
+  const rows = items.map((i) => `<button type="button" role="menuitem" class="${i.danger ? "dz " : ""}${i.divider ? "sep " : ""}t-${i.tone}" data-act="${i.act}"${i.v ? ` data-v="${i.v}"` : ""}${i.testid ? ` data-testid="${i.testid}"` : ""}>${ic(i.icon, 16)}<span>${esc(i.label)}</span></button>`).join("\n")
   return `<div class="menu" role="menu" data-testid="row-menu" data-kind="${m.kind}" aria-label="${esc(title)}" style="left:${x}px;top:${y}px"><div class="mh">${esc(title)}</div>\n${rows}</div>`
 }
 

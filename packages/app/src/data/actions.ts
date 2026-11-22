@@ -4,6 +4,7 @@ import { canMoveInto, currentRound, nextTagColor, placeTask, type DropPlace } fr
 import { dayEndOf, EDIT_DAYS_TEXT, editableDay, endCheck, endClock, TAP_LEN_RANGE, tapEnd } from "./day"
 import { cleanAlerts, daysText, MAX_REMINDERS, validTime } from "./alerts"
 import { cleanPlace, map, randomId, readSettings, snapshot } from "./doc"
+import { erasePlan, ERASE_LABEL, type ErasePlan } from "./erase"
 import { fmt, signed } from "./format"
 import { dateKey, roundHistory } from "./stats"
 import { applySide, History, type Change, type Step } from "./history"
@@ -57,19 +58,20 @@ export class Store {
     return map<Task>(this.doc, "tasks").get(id)
   }
 
-  private log(kind: LogKind, text: string, tapId?: string): void {
+  // taskId: the task that the row names. Erase forever finds new rows by it (Q-A 43.2).
+  private log(kind: LogKind, text: string, tapId?: string, taskId?: string): void {
     const id = randomId()
-    const entry = { id, time: this.now(), deviceId: this.device.id, device: this.device.name, kind, text, ...(tapId ? { tapId } : {}) }
+    const entry = { id, time: this.now(), deviceId: this.device.id, device: this.device.name, kind, text, ...(tapId ? { tapId } : {}), ...(taskId ? { taskId } : {}) }
     map(this.doc, "log").set(id, entry)
   }
 
-  private commit(kind: LogKind, text: string, build: (w: Writer) => void, opts: { undo?: boolean; tapId?: string } = {}): Step {
+  private commit(kind: LogKind, text: string, build: (w: Writer) => void, opts: { undo?: boolean; tapId?: string; taskId?: string } = {}): Step {
     const w = new Writer(this.doc)
     this.doc.transact(() => {
       build(w)
-      this.log(kind, text, opts.tapId)
+      this.log(kind, text, opts.tapId, opts.taskId)
     }, LOCAL)
-    const step = { label: text, changes: w.changes }
+    const step: Step = { label: text, changes: w.changes, ...(opts.taskId ? { taskId: opts.taskId } : {}) }
     if (opts.undo !== false && step.changes.length > 0) this.history.push(step)
     return step
   }
@@ -110,6 +112,7 @@ export class Store {
       w.set("taps", tap.id, tap, { ...tap, mark: "undone" })
     }, {
       tapId: tap.id,
+      taskId,
     })
     return tap
   }
@@ -144,7 +147,7 @@ export class Store {
       created: this.now(),
       oneOff: true,
     }
-    this.commit("add", `${task.name} (one-off, ${signed(parsed.value)})`, (w) => w.set("tasks", task.id, task))
+    this.commit("add", `${task.name} (one-off, ${signed(parsed.value)})`, (w) => w.set("tasks", task.id, task), { taskId: task.id })
     return task
   }
 
@@ -196,7 +199,7 @@ export class Store {
     if (typeof tap.end === "number") moved.end = Math.min(tap.end + (check.time - tap.time), dayEndOf(check.time))
     // A move between days names the day that is not today, so the row reads clearly (Q-A 30.7).
     const clock = (time: number): string => `${minuteText(new Date(time).getHours() * 60 + new Date(time).getMinutes())}${dateKey(time) === dateKey(this.now()) ? "" : " yesterday"}`
-    this.commit("tap-move", `Moved ${signed(tap.value)} ${this.task(tap.taskId)?.name ?? "task"} ${clock(tap.time)} \u2192 ${clock(check.time)}`, (w) => w.set("taps", tapId, moved), { tapId })
+    this.commit("tap-move", `Moved ${signed(tap.value)} ${this.task(tap.taskId)?.name ?? "task"} ${clock(tap.time)} \u2192 ${clock(check.time)}`, (w) => w.set("taps", tapId, moved), { tapId, taskId: tap.taskId })
     return moved
   }
 
@@ -209,7 +212,7 @@ export class Store {
     const check = endCheck(tap, tap.time, end)
     if (!check.ok) return check.reason
     const next: Tap = { ...tap, end }
-    this.commit("tap-end", `End ${signed(tap.value)} ${this.task(tap.taskId)?.name ?? "task"} ${endClock(tapEnd(tap), tap.time)} \u2192 ${endClock(end, tap.time)}`, (w) => w.set("taps", tapId, next, tap), { tapId })
+    this.commit("tap-end", `End ${signed(tap.value)} ${this.task(tap.taskId)?.name ?? "task"} ${endClock(tapEnd(tap), tap.time)} \u2192 ${endClock(end, tap.time)}`, (w) => w.set("taps", tapId, next, tap), { tapId, taskId: tap.taskId })
     return next
   }
 
@@ -226,14 +229,14 @@ export class Store {
     const tap = map<Tap>(this.doc, "taps").get(tapId)
     if (!tap || tap.mark !== "none") return false
     const name = this.task(tap.taskId)?.name ?? "task"
-    this.commit("tap-delete", `delete ${signed(tap.value)} ${name}`, (w) => w.set("taps", tapId, { ...tap, mark: "deleted" }), { tapId })
+    this.commit("tap-delete", `delete ${signed(tap.value)} ${name}`, (w) => w.set("taps", tapId, { ...tap, mark: "deleted" }), { tapId, taskId: tap.taskId })
     return true
   }
 
   setState(taskId: string, state: TaskState): boolean {
     const task = this.task(taskId)
     if (!task || task.state === state) return false
-    this.commit(STATE_KIND[state], `${task.name}: ${STATE_TEXT[state]}`, (w) => w.set("tasks", taskId, { ...task, state }))
+    this.commit(STATE_KIND[state], `${task.name}: ${STATE_TEXT[state]}`, (w) => w.set("tasks", taskId, { ...task, state }), { taskId })
     return true
   }
 
@@ -247,7 +250,7 @@ export class Store {
     )
     if (fields.length === 0) return false
     const next = { ...task, ...patch }
-    this.commit("edit", `${next.name}: ${fields.join(", ")}`, (w) => w.set("tasks", taskId, next))
+    this.commit("edit", `${next.name}: ${fields.join(", ")}`, (w) => w.set("tasks", taskId, next), { taskId })
     return true
   }
 
@@ -261,14 +264,14 @@ export class Store {
     this.commit("edit", `${task.name}: tag ${tag}`, (w) => {
       if (!tags.has(tag)) w.set("tags", tag, nextTagColor(known, COLORS))
       w.set("tasks", taskId, { ...task, tags: [...task.tags, tag] })
-    })
+    }, { taskId })
     return true
   }
 
   removeTag(taskId: string, tag: string): boolean {
     const task = this.task(taskId)
     if (!task || !task.tags.includes(tag)) return false
-    this.commit("edit", `${task.name}: remove tag ${tag}`, (w) => w.set("tasks", taskId, { ...task, tags: task.tags.filter((t) => t !== tag) }))
+    this.commit("edit", `${task.name}: remove tag ${tag}`, (w) => w.set("tasks", taskId, { ...task, tags: task.tags.filter((t) => t !== tag) }), { taskId })
     return true
   }
 
@@ -296,7 +299,7 @@ export class Store {
       state: "active",
       created: this.now(),
     }
-    this.commit("add", `${task.name}${parent ? ` in ${parent.name}` : ""}`, (w) => w.set("tasks", task.id, task))
+    this.commit("add", `${task.name}${parent ? ` in ${parent.name}` : ""}`, (w) => w.set("tasks", task.id, task), { taskId: task.id })
     return task
   }
 
@@ -309,7 +312,7 @@ export class Store {
     const to = task ? placeTask(s.tasks, id, targetId, place) : null
     if (!task || !to) return false
     const parent = to.parentId ? this.task(to.parentId)?.name : "top level"
-    this.commit("move", `${task.name} to ${parent ?? "top level"}`, (w) => w.set("tasks", id, { ...task, ...to }))
+    this.commit("move", `${task.name} to ${parent ?? "top level"}`, (w) => w.set("tasks", id, { ...task, ...to }), { taskId: id })
     return true
   }
 
@@ -320,7 +323,7 @@ export class Store {
     if (!task || task.oneOff || this.task(parentId ?? "")?.oneOff || task.parentId === parentId || !canMoveInto(s.tasks, id, parentId)) return false
     const order = s.tasks.filter((t) => t.parentId === parentId).reduce((m, t) => Math.max(m, t.order + 1), 0)
     const parent = parentId ? this.task(parentId)?.name : "top level"
-    this.commit("move", `${task.name} to ${parent ?? "top level"}`, (w) => w.set("tasks", id, { ...task, parentId, order }))
+    this.commit("move", `${task.name} to ${parent ?? "top level"}`, (w) => w.set("tasks", id, { ...task, parentId, order }), { taskId: id })
     return true
   }
 
@@ -334,7 +337,7 @@ export class Store {
     this.commit("edit", `${task.name}: tags`, (w) => {
       for (const tag of tags) if (!(tag in known)) { known[tag] = nextTagColor(known, COLORS); w.set("tags", tag, known[tag]!) }
       w.set("tasks", taskId, { ...task, tags: [...tags] })
-    })
+    }, { taskId })
     return true
   }
 
@@ -409,11 +412,12 @@ export class Store {
 
   // The alert rules of Settings, Notifications (Q-A 5.3). All are shared settings with one log entry and no Undo step.
   // They add no points. The alerts themselves leave no trace here. WHY one object: like the place, the last write wins.
-  private writeAlerts(text: string, change: (rules: AlertRules) => AlertRules): boolean {
+  // taskId: a task reminder row names its task, so Erase forever finds it (Q-A 43.2).
+  private writeAlerts(text: string, change: (rules: AlertRules) => AlertRules, taskId?: string): boolean {
     const now = readSettings(this.doc).alerts
     const next = cleanAlerts(change(structuredClone(now)))
     if (JSON.stringify(next) === JSON.stringify(now)) return false
-    this.commit("setting", text, (w) => w.set("settings", "alerts", next), { undo: false })
+    this.commit("setting", text, (w) => w.set("settings", "alerts", next), { undo: false, ...(taskId ? { taskId } : {}) })
     return true
   }
 
@@ -449,14 +453,14 @@ export class Store {
     this.writeAlerts(`Task reminder ${old ? "changed" : "added"}: ${what}`, (r) => {
       r.tasks = old ? r.tasks.map((x) => x.id === old.id ? saved : x) : [...r.tasks, saved]
       return r
-    })
+    }, task.id)
     return saved
   }
 
   removeTaskReminder(id: string): boolean {
     const old = readSettings(this.doc).alerts.tasks.find((r) => r.id === id)
     if (!old) return false
-    return this.writeAlerts(`Task reminder removed: ${this.task(old.taskId)?.name ?? "Deleted task"} ${old.time}`, (r) => { r.tasks = r.tasks.filter((x) => x.id !== id); return r })
+    return this.writeAlerts(`Task reminder removed: ${this.task(old.taskId)?.name ?? "Deleted task"} ${old.time}`, (r) => { r.tasks = r.tasks.filter((x) => x.id !== id); return r }, old.taskId)
   }
 
   // Pomodoro lengths and switches of Settings (Q-A 15.1). Shared, with a log entry, no Undo step.
@@ -488,7 +492,7 @@ export class Store {
     blocks.set(key, block)
     const id = `focus-${key}`
     const text = `Focus ${minutes} min, ${this.task(t.taskId)?.name ?? "Missing task"}${how === "done" ? "" : ` (${how})`}`
-    map(this.doc, "log").set(id, { id, time: end, deviceId: this.device.id, device: this.device.name, kind: "focus", text })
+    map(this.doc, "log").set(id, { id, time: end, deviceId: this.device.id, device: this.device.name, kind: "focus", text, taskId: t.taskId })
   }
 
   // ⏱ on a task. The screen asks before it replaces a running timer.
@@ -563,12 +567,33 @@ export class Store {
     return ended
   }
 
+  // Erase forever (Q-A 42.8, Q-A 43.2): the task, the tasks inside it, and every record that belongs to them, in one transaction.
+  // That is the taps of every round, the focus blocks, the timer, the reminders, the Pending places and the log rows.
+  // It writes no log row, so no row names the task. One Undo step holds the old values in memory only,
+  // so Undo brings back the same ids until the app restarts. Delete (keeps points) stays as it is (Q-A 2.4).
+  // null: the task does not exist.
+  eraseTask(taskId: string): ErasePlan | null {
+    const plan = erasePlan(this.doc, taskId)
+    if (!plan) return null
+    const w = new Writer(this.doc)
+    this.doc.transact(() => {
+      for (const e of plan.entries) w.set(e.map, e.key, e.after)
+    }, LOCAL)
+    this.history.push({ label: ERASE_LABEL, changes: w.changes })
+    return plan
+  }
+
+  // What the confirm window shows. It writes nothing.
+  erasePreview(taskId: string): ErasePlan | null {
+    return erasePlan(this.doc, taskId)
+  }
+
   undo(): Step | null {
     const step = this.history.takeUndo()
     if (!step) return null
     this.doc.transact(() => {
       applySide(this.doc, step.changes, "before")
-      this.log("undo", `Undo: ${step.label}`)
+      this.log("undo", `Undo: ${step.label}`, undefined, step.taskId)
     }, LOCAL)
     return step
   }
@@ -578,7 +603,7 @@ export class Store {
     if (!step) return null
     this.doc.transact(() => {
       applySide(this.doc, step.changes, "after")
-      this.log("redo", `Redo: ${step.label}`)
+      this.log("redo", `Redo: ${step.label}`, undefined, step.taskId)
     }, LOCAL)
     return step
   }

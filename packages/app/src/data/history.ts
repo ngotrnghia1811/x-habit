@@ -18,6 +18,8 @@ export interface Change {
 export interface Step {
   label: string
   changes: Change[]
+  // The task that the step names. The Undo and Redo rows of the step carry it too.
+  taskId?: string
 }
 
 export const HISTORY_LIMIT = 100

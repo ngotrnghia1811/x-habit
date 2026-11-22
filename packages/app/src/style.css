@@ -1221,6 +1221,16 @@ button {
   gap: 0.5rem;
   justify-content: flex-end;
 }
+/* Erase forever (Q-A 43.2): a divider above the red menu item, and the confirm window. */
+.menu button.sep { position: relative; margin-top: .375rem; }
+.menu button.sep::before { content: ""; position: absolute; left: .5rem; right: .5rem; top: -.1875rem; border-top: 1px solid var(--ln); }
+.erase-dialog { width: min(24rem, calc(100vw - 2rem)); }
+.erase-title { margin: 0 0 .5rem; font-size: 1rem; font-weight: 800; line-height: 1.3; overflow-wrap: anywhere; }
+.erase-list { margin: 0 0 .5rem; padding-left: 1.125rem; line-height: 1.5; }
+.erase-warn { margin: 0 0 .75rem; font-weight: 800; color: var(--neg); line-height: 1.35; }
+.erase-dialog .ask-buttons { justify-content: space-between; }
+:root .ib.solid, :root .ib.solid:hover:not(:disabled) { background: var(--neg); border-color: var(--neg); color: #fff; }
+:root[data-theme="dark"] .ib.solid, :root[data-theme="dark"] .ib.solid:hover:not(:disabled) { color: #07101f; }
 
 /* Wider edit sheets retain their existing right-side placement. */
 

@@ -253,7 +253,7 @@ try {
   expect(await row.locator(".row-actions").evaluate((el) => getComputedStyle(el).opacity) === "1", "Electron hover reveals row actions")
   await row.getByRole("button", { name: "Actions for Push-ups" }).focus()
   await page.keyboard.press("Enter")
-  expect(await page.getByRole("menuitem").count() === 6, "Electron keyboard row menu keeps all existing actions and adds Start focus")
+  expect(await page.getByRole("menuitem").count() === 7, "Electron keyboard row menu keeps all existing actions, adds Start focus and ends with Erase forever")
   await page.keyboard.press("Escape")
   await row.locator(".nm b").click({ button: "right" })
   expect(await page.getByTestId("row-menu").isVisible(), "Electron right-click opens task actions")
@@ -1254,13 +1254,13 @@ try {
   if (!await p29Panel.isVisible()) await page.getByTestId("pending-square").click()
   await p29Panel.waitFor()
   await page.locator('.row[data-name="Push-ups"] .nm b').click({ button: "right" })
-  expect(await p29Menu.isVisible() && JSON.stringify(await p29Labels()) === JSON.stringify(["Edit", "Add subtask", "Start focus", "Hide from Main", "Archive", "Delete (keeps points)"]), "P29: a right-click on a Main row opens the card menu in Electron", (await p29Labels()).join(", "))
+  expect(await p29Menu.isVisible() && JSON.stringify(await p29Labels()) === JSON.stringify(["Edit", "Add subtask", "Start focus", "Hide from Main", "Archive", "Delete (keeps points)", "Erase forever\u2026"]), "P29: a right-click on a Main row opens the card menu in Electron", (await p29Labels()).join(", "))
   await p29Shot("main-menu-dark")
   await page.keyboard.press("Escape")
   expect(await p29Menu.count() === 0, "P29: Esc closes the card menu")
   const pRow = p29Panel.locator(".pending-row[data-task-id]").filter({ hasText: "Push-ups" }).first()
   await pRow.locator(".nm b").click({ button: "right" })
-  expect(await p29Menu.isVisible() && (await p29Labels()).length === 6, "P29: a right-click on a Pending row opens the same menu")
+  expect(await p29Menu.isVisible() && (await p29Labels()).length === 7, "P29: a right-click on a Pending row opens the same menu")
   await p29Shot("pending-menu-dark")
   await p29Menu.locator('[data-act="m-edit"]').click()
   expect(await page.getByTestId("sheet-title").textContent() === "Edit: Push-ups" && await page.locator('[data-f="name"]').isVisible(), "P29: Edit from Pending opens the Edit panel in Electron")
@@ -1274,7 +1274,7 @@ try {
   const p29Ids = () => p29Panel.locator('[data-group="oneoff"] .pending-row').evaluateAll((els) => els.map((el) => el.dataset.taskId))
   const p29Before = await p29Ids()
   await p29Panel.locator('[data-group="oneoff"] .pending-row').first().locator(".nm b").click({ button: "right" })
-  expect(JSON.stringify(await p29Labels()) === JSON.stringify(["Edit", "Done", "Delete"]), "P29: a one-off card in Electron has Edit, Done and Delete", (await p29Labels()).join(", "))
+  expect(JSON.stringify(await p29Labels()) === JSON.stringify(["Edit", "Done", "Delete", "Erase forever\u2026"]), "P29: a one-off card in Electron has Edit, Done, Delete and Erase forever", (await p29Labels()).join(", "))
   await page.keyboard.press("Escape")
   const grip = await p29Panel.locator(`.pending-row[data-task-id="${p29Before.at(-1)}"] .pending-drag`).boundingBox()
   const topRow = await p29Panel.locator(`.pending-row[data-task-id="${p29Before[0]}"]`).boundingBox()
@@ -1906,6 +1906,119 @@ try {
     await p40Shot("bar-calendar-dark")
     await tab(page, "tasks")
     await p40Shot("bar-tasks-dark")
+    await settings(page)
+    await page.locator('[data-act="theme"][data-v="light"]').click()
+    await tab(page, "main")
+  }
+
+  // ---- P42: Erase forever in Electron: the card menu, the confirm window, the erase and one Undo (Q-A 42.8, Q-A 43.2) ----
+  // The block leaves the data as it found it, so the later rows still see the total 20.
+  {
+    const NAME = "Zebra Quartz Desk"
+    const p42Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `desktop-p42-${name}.png`) })
+    const counts = () => page.evaluate(() => window.__xhabitCheck.docCounts())
+    const total = async () => Number(((await page.getByTestId("total").textContent()) ?? "").trim())
+    const row = page.locator(`.row[data-name="${NAME}"]`)
+    const menu = page.getByTestId("row-menu")
+    const dialog = page.getByTestId("erase-dialog")
+    await settings(page)
+    await page.locator('[data-act="sizes-reset"]').click()
+    await page.locator('[data-act="theme"][data-v="light"]').click()
+    await tab(page, "main")
+    const base = await counts()
+    const total0 = await total()
+    // A task with two taps, made in the app.
+    await tab(page, "tasks")
+    await page.locator('.topbar [data-act="addtask"]').click()
+    const nameField = page.locator('[data-f="name"]')
+    await nameField.fill(NAME)
+    await nameField.press("Enter")
+    const sheet = page.getByTestId("sheet")
+    await sheet.locator('[data-act="quick"][data-v="20"]').click()
+    await sheet.locator('[data-act="close"]').click()
+    await tab(page, "main")
+    await row.locator(".vb").click()
+    await page.waitForTimeout(150)
+    await row.locator(".vb").click()
+    await page.waitForTimeout(150)
+    const before = await counts()
+    expect(await total() === total0 + 40 && before.tasks === base.tasks + 1 && before.taps === base.taps + 2, "P42: Electron makes a test task with 2 taps and adds 40 points", JSON.stringify({ total0, total: await total(), base, before }))
+
+    // The card menu ends with the red Erase forever, after a divider.
+    await row.locator(".nm b").click({ button: "right" })
+    await menu.waitFor({ timeout: 3000 })
+    const items = (await menu.locator('[role="menuitem"]').allTextContents()).map((t) => t.trim())
+    const look = await page.evaluate(() => {
+      const e = document.querySelector('[data-testid="menu-erase"]'), d = document.querySelector('[data-testid="menu-delete"]')
+      return { color: getComputedStyle(e).color === getComputedStyle(d).color, sep: e.classList.contains("sep"), last: e === e.parentElement.lastElementChild, icon: e.querySelectorAll("svg").length }
+    })
+    expect(items.length === 7 && items[6] === "Erase forever\u2026" && look.color && look.sep && look.last && look.icon === 1, "P42: Electron card menu ends with Erase forever, in red, after a divider, with an icon", JSON.stringify({ items, look }))
+    await p42Shot("menu-light")
+
+    // The confirm window.
+    await menu.getByTestId("menu-erase").click()
+    await dialog.waitFor({ timeout: 3000 })
+    const lines = await dialog.locator("li").allTextContents()
+    const win = await page.evaluate(() => {
+      const d = document.querySelector('[data-testid="erase-dialog"]'), b = d.getBoundingClientRect()
+      const ok = document.querySelector('[data-testid="erase-ok"]'), cancel = document.querySelector('[data-testid="erase-cancel"]')
+      const size = (el) => { const r = el.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}` }
+      return {
+        title: document.querySelector('[data-testid="erase-title"]').textContent, warning: document.querySelector('[data-testid="erase-warning"]').textContent,
+        focus: document.activeElement?.dataset?.testid, cancel: size(cancel), ok: size(ok), noText: cancel.textContent.trim() === "" && ok.textContent.trim() === "",
+        cancelFirst: cancel.getBoundingClientRect().right <= ok.getBoundingClientRect().left, fits: b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight, modal: d.matches(":modal"),
+      }
+    })
+    const logLine = lines.find((l) => /click-log rows?$/.test(l)) ?? ""
+    expect(win.title === `Erase "${NAME}" and all its data?` && lines[0] === "2 taps, worth +40 points in 1 round" && lines[1] === "0 focus blocks, 0 reminders" && Number.parseInt(logLine, 10) >= 3, "P42: Electron confirm window names the task, counts 2 taps, +40 points, no focus block, no reminder and the click-log rows", JSON.stringify({ title: win.title, lines }))
+    expect(win.focus === "erase-cancel" && win.cancelFirst && win.noText && win.cancel === "24x24" && win.ok === "24x24" && win.fits && win.modal && win.warning === "Round totals change. Undo brings it back until you close the app.", "P42: Electron window has two 24px icon buttons, cancel first with the focus, and the Undo warning", JSON.stringify(win))
+    await p42Shot("confirm-light")
+
+    // Esc keeps everything.
+    await page.keyboard.press("Escape")
+    await dialog.waitFor({ state: "detached", timeout: 3000 })
+    expect(JSON.stringify(await counts()) === JSON.stringify(before) && await total() === total0 + 40, "P42: Electron Esc in the window erases nothing")
+
+    // Erase.
+    await row.locator(".nm b").click({ button: "right" })
+    await menu.waitFor({ timeout: 3000 })
+    await menu.getByTestId("menu-erase").click()
+    await dialog.waitFor({ timeout: 3000 })
+    await page.getByTestId("erase-ok").click()
+    await dialog.waitFor({ state: "detached", timeout: 3000 })
+    await page.waitForTimeout(200)
+    const after = await counts()
+    const gone = await page.evaluate((n) => window.__xhabitCheck.docMentions(n), NAME)
+    expect(await row.count() === 0 && await total() === total0 && JSON.stringify(after) === JSON.stringify(base) && gone === false, "P42: Electron erase removes the task, its taps and its click-log rows, and the total goes back", JSON.stringify({ total: await total(), total0, after, base, gone }))
+    expect(((await page.getByTestId("toast").textContent()) ?? "").includes(`Erased ${NAME} forever`), "P42: Electron shows a toast that says Undo brings it back")
+    await p42Shot("after-erase-light")
+
+    // One Undo step brings it all back, with one Undo row in the click log.
+    await page.getByTestId("undo").click()
+    await page.waitForTimeout(200)
+    const back = await counts()
+    expect(await row.count() === 1 && await total() === total0 + 40 && JSON.stringify({ ...back, log: 0 }) === JSON.stringify({ ...before, log: 0 }) && back.log === before.log + 1, "P42: Electron one Undo brings back the task, 2 taps and the click-log rows, plus one Undo row", JSON.stringify({ before, back }))
+    await p42Shot("after-undo-light")
+
+    // Redo erases again. Dark confirm window, then the final erase.
+    await page.getByTestId("redo").click()
+    await page.waitForTimeout(200)
+    expect(await row.count() === 0 && await total() === total0, "P42: Electron Redo erases the task again")
+    await page.getByTestId("undo").click()
+    await page.waitForTimeout(200)
+    await settings(page)
+    await page.locator('[data-act="theme"][data-v="dark"]').click()
+    await tab(page, "main")
+    await row.locator(".nm b").click({ button: "right" })
+    await menu.waitFor({ timeout: 3000 })
+    await p42Shot("menu-dark")
+    await menu.getByTestId("menu-erase").click()
+    await dialog.waitFor({ timeout: 3000 })
+    await p42Shot("confirm-dark")
+    await page.getByTestId("erase-ok").click()
+    await dialog.waitFor({ state: "detached", timeout: 3000 })
+    await page.waitForTimeout(200)
+    expect(await row.count() === 0 && await total() === total0, "P42: Electron dark theme: the erase works and the total is back")
     await settings(page)
     await page.locator('[data-act="theme"][data-v="light"]').click()
     await tab(page, "main")

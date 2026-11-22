@@ -134,6 +134,9 @@ export interface LogEntry {
   text: string
   // Links an action to its tap. Saved log rows never change (Q-A 7.2).
   tapId?: string
+  // Links a row to the task that it names. New rows only. Erase forever (Q-A 43.2) finds them by this id.
+  // An old row has none, so Erase forever reads the task name in its text.
+  taskId?: string
 }
 
 export interface Settings {

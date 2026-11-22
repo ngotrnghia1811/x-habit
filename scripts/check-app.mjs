@@ -965,7 +965,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       const menuButton = desktopRow.getByRole("button", { name: "Actions for Read", exact: true })
       await menuButton.focus()
       await menuButton.press("Enter")
-      expect(await page.getByTestId("row-menu").isVisible() && await page.getByRole("menuitem").count() === 6 && await page.getByRole("menuitem").first().evaluate((el) => el === document.activeElement), step("keyboard task actions open the existing menu with focus"))
+      expect(await page.getByTestId("row-menu").isVisible() && await page.getByRole("menuitem").count() === 7 && await page.getByRole("menuitem").first().evaluate((el) => el === document.activeElement), step("keyboard task actions open the existing menu with focus"))
       await page.keyboard.press("Escape")
       expect(!await page.getByTestId("row-menu").count() && await menuButton.evaluate((el) => el === document.activeElement), step("Esc returns task-menu focus to its row button"))
       await desktopRow.locator(".nm b").click({ button: "right" })
@@ -2449,11 +2449,12 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       const undoFromHeader = async () => { await closePendingOnPhone(); await press(page.getByTestId("undo")); await settle() }
       const oneIds = () => pendingRoot().locator('[data-group="oneoff"] .pending-row').evaluateAll((els) => els.map((el) => el.dataset.taskId))
       const sectionTop = (g) => pendingRoot().locator(`[data-group="${g}"]`).evaluate((el) => el.getBoundingClientRect().top)
-      const ITEMS6 = ["Edit", "Add subtask", "Start focus", "Hide from Main", "Archive", "Delete (keeps points)"]
+      // P42 (Q-A 43.2): Erase forever is the last item of every task menu.
+      const ITEMS6 = ["Edit", "Add subtask", "Start focus", "Hide from Main", "Archive", "Delete (keeps points)", "Erase forever\u2026"]
 
       // -- Main --
       expect(await openMenuOn(row("Read").locator(".nm b")) && JSON.stringify(await labels()) === JSON.stringify(ITEMS6) && await menu.getAttribute("data-kind") === "task", step("P29: a card menu on Main lists Edit, Add subtask, Start focus, Hide, Archive and Delete in this order"), JSON.stringify(await labels()))
-      expect(await menu.locator('[role="menuitem"] svg').count() === 6 && await menu.locator("button").evaluateAll((els) => els.every((el) => !el.matches(".btn") && el.querySelector("span").textContent.trim().length > 2)), step("P29: menu items are text with a small icon at the left"))
+      expect(await menu.locator('[role="menuitem"] svg').count() === 7 && await menu.locator("button").evaluateAll((els) => els.every((el) => !el.matches(".btn") && el.querySelector("span").textContent.trim().length > 2)), step("P29: menu items are text with a small icon at the left"))
       await p29Shot("main-menu-light")
       await press(menu.locator('[data-act="m-edit"]'))
       expect(await page.getByTestId("sheet-title").textContent() === "Edit: Read", step("P29: Edit in the Main menu opens the Edit panel of that task"))
@@ -2512,7 +2513,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         await oneOffRow(text.replace(/ [+-]\d+$/, "")).waitFor()
       }
       const tapsBefore = (await logKinds()).filter((k) => k === "tap").length
-      expect(await openMenuOn(oneOffRow("Return parcel").locator(".nm b")) && JSON.stringify(await labels()) === JSON.stringify(["Edit", "Done", "Delete"]) && await menu.getAttribute("data-kind") === "oneoff", step("P29: a one-off card menu has Edit, Done and Delete only"), JSON.stringify(await labels()))
+      expect(await openMenuOn(oneOffRow("Return parcel").locator(".nm b")) && JSON.stringify(await labels()) === JSON.stringify(["Edit", "Done", "Delete", "Erase forever\u2026"]) && await menu.getAttribute("data-kind") === "oneoff", step("P29: a one-off card menu has Edit, Done, Delete and Erase forever"), JSON.stringify(await labels()))
       await p29Shot("pending-oneoff-menu-light")
       await press(menu.locator('[data-act="m-done"]'))
       await settle()
@@ -2637,7 +2638,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await closeSheet()
       expect(await page.locator(".trow.oneoff").count() === countBefore + 1 && (await text(head)).includes(`One-off tasks (${countBefore + 1})`), step("P29: the new one-off shows in the One-off group of Tasks"))
       await p29Shot("tasks-oneoff-plus-light")
-      expect(await openMenuOn(page.locator('.trow.oneoff[data-name="Pay later"] .nm b')) && JSON.stringify(await labels()) === JSON.stringify(["Edit", "Done", "Delete"]), step("P29: a one-off row in Tasks has the one-off menu"))
+      expect(await openMenuOn(page.locator('.trow.oneoff[data-name="Pay later"] .nm b')) && JSON.stringify(await labels()) === JSON.stringify(["Edit", "Done", "Delete", "Erase forever\u2026"]), step("P29: a one-off row in Tasks has the one-off menu"))
       await page.keyboard.press("Escape").catch(() => {})
       if (await menu.count()) await press(page.locator(".topbar .sp"))
       expect(await openMenuOn(page.locator('.trow[data-name="Read"] .nm b')) && JSON.stringify(await labels()) === JSON.stringify(ITEMS6), step("P29: a task row in Tasks has the same menu as Main"), JSON.stringify(await labels()))
@@ -4628,6 +4629,305 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
           await p40Shot(`narrow-daily-${theme}-150`)
           await tab("calendar")
           await p40Shot(`narrow-calendar-${theme}-150`)
+        }
+        await settings()
+        await press(page.locator('[data-act="sizes-reset"]'))
+        await press(page.locator('[data-act="settings-close"]'))
+        await page.setViewportSize({ width: 393, height: 851 })
+      }
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+    }
+
+    // ---- P42: Erase forever from the card menu, with one Undo step (Q-A 42.8, Q-A 43.2) ----
+    {
+      const p42Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `p42-${label}-${name}.png`) })
+      await page.clock.setFixedTime(new Date("2026-11-15T14:30:00-05:00"))
+      await page.setViewportSize(phone ? { width: 393, height: 851 } : { width: 1280, height: 800 })
+      await settings()
+      await press(page.locator('[data-act="sizes-reset"]'))
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+      const NAME = "Zebra Quartz Test", GROUP = "Zebra Quartz Group", KID = "Zebra Quartz Kid", GONE = "Zebra Quartz Gone", ONE = "Zebra Quartz Parcel"
+      // Two rounds. Round 2 starts today at 06:00. Today the Main total is 40: Test +20, Keeper +10, Gone +5, Kid +5.
+      const seed = () => page.evaluate(([NAME, GROUP, KID, GONE, ONE]) => {
+        const at = (back, h, m) => new Date(2026, 10, 15 - back, h, m, 0).getTime()
+        const r1 = at(10, 8, 0)
+        const task = (id, name, value, extra = {}) => ({ id, name, value, parentId: null, state: "active", created: r1, order: 0, icon: "spark", color: "#1f4fbf", goal: null, tags: [], ...extra })
+        const tap = (id, taskId, value, time) => ({ id, taskId, value, time, deviceId: "check-mac", device: "Mac", mark: "none" })
+        const row = (id, kind, text, time, extra = {}) => ({ id, time, deviceId: "check-mac", device: "Mac", kind, text, ...extra })
+        window.__xhabitCheck.seedStats({
+          tasks: [task("p42-test", NAME, 20, { order: 1 }), task("p42-keep", "Keeper", 10, { order: 2 }), task("p42-grp", GROUP, null, { order: 3 }), task("p42-kid", KID, 5, { parentId: "p42-grp" }), task("p42-gone", GONE, 5, { state: "deleted", order: 4 }), task("p42-one", ONE, 0, { oneOff: true, order: 5 })],
+          taps: [tap("p42-ta", "p42-test", 20, at(5, 9, 0)), tap("p42-tb", "p42-test", 20, at(4, 9, 0)), tap("p42-tc", "p42-test", 20, at(0, 9, 0)), tap("p42-ka", "p42-keep", 10, at(0, 10, 0)), tap("p42-ga", "p42-gone", 5, at(0, 11, 0)), tap("p42-kida", "p42-kid", 5, at(3, 9, 0)), tap("p42-kidb", "p42-kid", 5, at(0, 12, 0))],
+          rounds: [{ id: "p42-r1", number: 1, start: r1, goal: 10000 }, { id: "p42-r2", number: 2, start: at(0, 6, 0), goal: 10000 }], tags: {},
+          focus: [{ id: "p42-f1", taskId: "p42-test", minutes: 25, end: at(0, 9, 30), how: "done", deviceId: "check-mac", device: "Mac" }],
+          alerts: { streak: { on: true, time: "20:00" }, focus: true, goal: true, record: false, tasks: [{ id: "p42-rem-a", taskId: "p42-test", time: "21:00", days: [1, 2, 3, 4, 5], skip: true }, { id: "p42-rem-k", taskId: "p42-keep", time: "08:00", days: [1], skip: false }] },
+          pending: { "rows:p:root": ["p42-test", "p42-keep"], "rows:p:p42-grp": ["p42-kid"], "rows:oneoff": ["p42-one"] },
+          // The rows of Test: 3 tap rows by tap id, 2 old rows by name, 1 new row by task id, 1 focus row, 1 reminder row = 8.
+          log: [
+            row("p42-l-ta", "tap", "+20 " + NAME, at(5, 9, 0), { tapId: "p42-ta" }), row("p42-l-tb", "tap", "+20 " + NAME, at(4, 9, 0), { tapId: "p42-tb" }), row("p42-l-tc", "tap", "+20 " + NAME, at(0, 9, 0), { tapId: "p42-tc" }),
+            row("p42-l-old1", "edit", NAME + ": value", at(0, 9, 5)), row("p42-l-old2", "tap", "+20 " + NAME, at(0, 9, 6)),
+            row("p42-l-new", "hide", NAME + ": hidden", at(0, 9, 7), { taskId: "p42-test" }), row("focus-p42-f1", "focus", "Focus 25 min, " + NAME, at(0, 9, 30)),
+            row("p42-l-rem", "setting", "Task reminder added: " + NAME + " 21:00 Mon to Fri, skip if done", at(0, 9, 8), { taskId: "p42-test" }),
+            // Rows that stay.
+            row("p42-l-k1", "edit", "Keeper: value", at(0, 9, 9)), row("p42-l-k2", "tap", "+10 Keeper", at(0, 10, 0), { tapId: "p42-ka" }), row("p42-l-w", "setting", "Weather place Zebra City", at(0, 9, 10)),
+            // Gone (deleted task): 2 rows. Group and Kid: 4 rows.
+            row("p42-l-ga", "tap", "+5 " + GONE, at(0, 11, 0), { tapId: "p42-ga" }), row("p42-l-g2", "delete", GONE + ": deleted", at(0, 11, 1), { taskId: "p42-gone" }),
+            row("p42-l-kida", "tap", "+5 " + KID, at(3, 9, 0), { tapId: "p42-kida" }), row("p42-l-kidb", "tap", "+5 " + KID, at(0, 12, 0), { tapId: "p42-kidb" }), row("p42-l-kadd", "add", KID + " in " + GROUP, at(0, 12, 1)), row("p42-l-grp", "add", GROUP, at(0, 12, 2)),
+          ],
+        })
+      }, [NAME, GROUP, KID, GONE, ONE])
+      await seed()
+      await settle()
+      const menu = page.getByTestId("row-menu")
+      const dialog = page.getByTestId("erase-dialog")
+      const counts = () => page.evaluate(() => window.__xhabitCheck.docCounts())
+      const mentions = (text) => page.evaluate((t) => window.__xhabitCheck.docMentions(t), text)
+      // Right-click on the Mac. A hold of 520 ms and a lift on the phone (Q-A 30.2).
+      const openMenuOn = async (locator) => {
+        await waitToast()
+        await bringIn(locator)
+        if (phone) {
+          const p = await center(locator)
+          await touch("touchStart", [p])
+          await page.waitForTimeout(520)
+          await touch("touchEnd", [])
+        } else await locator.click({ button: "right" })
+        await menu.waitFor({ timeout: 3000 }).catch(() => {})
+        return menu.isVisible()
+      }
+      const labels = async () => (await menu.locator('[role="menuitem"]').allTextContents()).map((t) => t.trim())
+      // The saved updates of this device, as text. A name in any update shows up in it.
+      const idbHas = (names) => page.evaluate(async (list) => {
+        const db = await new Promise((res, rej) => { const r = indexedDB.open("x-habit"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+        const rows = await new Promise((res, rej) => { const q = db.transaction("updates", "readonly").objectStore("updates").getAll(); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error) })
+        db.close()
+        const text = rows.map((u) => { let s = ""; for (const b of new Uint8Array(u)) s += String.fromCharCode(b); return s }).join("\n")
+        return { records: rows.length, ...Object.fromEntries(list.map((n) => [n, text.includes(n)])) }
+      }, names)
+      // The store is compacted a moment after the erase. Wait until the names are gone, or give up after 6 s.
+      const idbGone = async (names) => {
+        let last = await idbHas(names)
+        for (let i = 0; i < 24 && names.some((n) => last[n]); i++) { await page.waitForTimeout(250); last = await idbHas(names) }
+        return last
+      }
+      const askDialog = async (locator, from) => {
+        if (!await openMenuOn(locator)) throw new Error(`no menu on ${from}`)
+        await press(menu.locator('[data-act="m-erase"]'))
+        await dialog.waitFor({ timeout: 3000 })
+      }
+      const confirmLines = () => dialog.locator("li").evaluateAll((els) => els.map((el) => `${el.dataset.count}=${el.textContent.trim()}`))
+      const outside = async () => { if (phone) await page.touchscreen.tap(3, 3); else await page.mouse.click(3, 3); await settle() }
+      const closePendingOnPhone = async () => { if (phone && await pendingRoot().isVisible()) await press(pendingRoot().locator('[data-act="pending-close"]')) }
+      const mainTotal = async () => { await tab("main"); return total() }
+      // The rows of one task in the Pending panel. The panel is docked on a wide Mac and floats on the phone.
+      const pendingCount = async (id) => {
+        await tab("main")
+        await openPending()
+        const n = await pendingRoot().locator(`.pending-row[data-task-id="${id}"]`).count()
+        await closePendingOnPhone()
+        return n
+      }
+
+      // -- the menu item --
+      await tab("main")
+      expect(await total() === "40", step("P42: the seeded Main total is 40"), await total())
+      // Start focus on the task, so that the erase also has a running timer to remove.
+      expect(await openMenuOn(row(NAME).locator(".nm b")), step("P42: a card menu opens on a Main row"))
+      await press(menu.locator('[data-act="m-focus"]'))
+      await page.getByTestId("focus-strip").waitFor()
+      const before = await counts()
+      expect(before.tasks === 6 && before.taps === 7 && before.timers === 1 && before.focus === 1 && before.reminders === 2 && before.pending === 3 && before.log === 17, step("P42: the seeded data holds 6 tasks, 7 taps, 1 timer, 1 focus block, 2 reminders, 3 Pending lists and 17 log rows"), JSON.stringify(before))
+      expect(await openMenuOn(row(NAME).locator(".nm b")), step("P42: the menu opens again"))
+      const items = await labels()
+      const erase = menu.locator('[data-testid="menu-erase"]')
+      const look = await page.evaluate(() => {
+        const e = document.querySelector('[data-testid="menu-erase"]'), d = document.querySelector('[data-testid="menu-delete"]')
+        return { color: getComputedStyle(e).color === getComputedStyle(d).color, sep: e.classList.contains("sep") && getComputedStyle(e, "::before").borderTopWidth === "1px", last: e === e.parentElement.lastElementChild }
+      })
+      expect(JSON.stringify(items) === JSON.stringify(["Edit", "Add subtask", "Pause focus", "Hide from Main", "Archive", "Delete (keeps points)", "Erase forever\u2026"]) && look.color && look.sep && look.last && await erase.locator("svg").count() === 1, step("P42: Erase forever is the last item of the card menu, in red, after a divider, with an icon"), JSON.stringify({ items, look }))
+      await p42Shot("menu-light")
+
+      // -- the confirm window --
+      await press(erase)
+      await dialog.waitFor()
+      const win = await page.evaluate(() => {
+        const d = document.querySelector('[data-testid="erase-dialog"]'), b = d.getBoundingClientRect()
+        const ok = document.querySelector('[data-testid="erase-ok"]'), cancel = document.querySelector('[data-testid="erase-cancel"]')
+        const box = (el) => { const r = el.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}` }
+        const inside = (el) => { const r = el.getBoundingClientRect(); return r.left >= b.left && r.right <= b.right && r.top >= b.top && r.bottom <= b.bottom }
+        return {
+          title: document.querySelector('[data-testid="erase-title"]').textContent, warning: document.querySelector('[data-testid="erase-warning"]').textContent,
+          focus: document.activeElement?.dataset?.testid, cancel: box(cancel), ok: box(ok), noText: cancel.textContent.trim() === "" && ok.textContent.trim() === "", named: ok.getAttribute("aria-label") === "Erase forever" && cancel.getAttribute("aria-label") === "Cancel",
+          cancelFirst: cancel.getBoundingClientRect().right <= ok.getBoundingClientRect().left, pos: [cancel, ok].map((el) => `${Math.round(el.getBoundingClientRect().left)}-${Math.round(el.getBoundingClientRect().right)}`).join(" "), inside: inside(ok) && inside(cancel), fits: b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight,
+          okRed: getComputedStyle(ok).backgroundColor === getComputedStyle(document.documentElement).getPropertyValue("--neg").trim() || getComputedStyle(ok).backgroundColor !== getComputedStyle(cancel).backgroundColor, modal: document.querySelector("dialog.erase-dialog").matches(":modal"),
+        }
+      })
+      const lines = await confirmLines()
+      const ib = phone ? 28 : 24
+      expect(win.title === `Erase "${NAME}" and all its data?` && JSON.stringify(lines) === JSON.stringify(["taps=3 taps, worth +60 points in 2 rounds", "focus=1 focus block, 1 reminder", "log=8 click-log rows"]), step("P42: the confirm window names the task and counts the taps (all rounds), points, rounds, focus blocks, reminders and log rows"), JSON.stringify({ title: win.title, lines }))
+      expect(win.warning === "Round totals change. Undo brings it back until you close the app." && win.modal, step("P42: the confirm window warns that totals change and says that Undo brings it back"), win.warning)
+      expect(win.focus === "erase-cancel" && win.cancelFirst && win.noText && win.named && win.inside && win.fits && win.cancel === `${ib}x${ib}` && win.ok === `${ib}x${ib}` && win.okRed, step(`P42: the window has two ${ib}px icon buttons, cancel at the left with the focus and a red erase at the right, no text`), JSON.stringify(win))
+      await p42Shot("confirm-light")
+
+      // -- cancel, Esc and a click outside keep everything --
+      await press(page.getByTestId("erase-cancel"))
+      await settle()
+      const afterCancel = [await dialog.count(), JSON.stringify(await counts()) === JSON.stringify(before), await row(NAME).count(), await total()]
+      await askDialog(row(NAME).locator(".nm b"), "Esc")
+      await page.keyboard.press("Escape")
+      await settle()
+      const afterEsc = [await dialog.count(), JSON.stringify(await counts()) === JSON.stringify(before), await row(NAME).count()]
+      await askDialog(row(NAME).locator(".nm b"), "outside")
+      await outside()
+      const afterOutside = [await dialog.count(), JSON.stringify(await counts()) === JSON.stringify(before), await row(NAME).count()]
+      expect(afterCancel.join() === "0,true,1,40" && afterEsc.join() === "0,true,1" && afterOutside.join() === "0,true,1", step("P42: Cancel, Esc and a click outside the window close it and change nothing"), JSON.stringify({ afterCancel, afterEsc, afterOutside }))
+
+      // -- what the screens show before the erase --
+      await tab("stats")
+      const roundsBefore = await text(page.getByTestId("round-history"))
+      const logBefore = await page.getByTestId("click-log").locator(".log-row").filter({ hasText: NAME }).count()
+      await tab("calendar")
+      const netBefore = await text(page.getByTestId("calendar-net"))
+      const pendingBefore = await pendingCount("p42-test")
+      const savedBefore = await idbHas([NAME, GROUP])
+      expect(logBefore === 6 && netBefore === "+40" && pendingBefore === 1 && savedBefore[NAME] === true, step("P42: before the erase the name shows in the Stats log (6 rows in this round), Calendar (+40), Pending and the saved updates"), JSON.stringify({ logBefore, netBefore, pendingBefore, savedBefore }))
+
+      // -- erase --
+      await tab("main")
+      await askDialog(row(NAME).locator(".nm b"), "erase")
+      await press(page.getByTestId("erase-ok"))
+      await settle()
+      const toastNow = await text(toast)
+      const after = await counts()
+      const stillThere = await page.evaluate(() => document.querySelector('[data-testid="focus-strip"]') !== null)
+      expect(await dialog.count() === 0 && await row(NAME).count() === 0 && await total() === "20" && toastNow.includes(`Erased ${NAME} forever`) && await page.getByTestId("toast-undo").isVisible(), step("P42: Erase removes the row from Main, the total goes from 40 to 20 and the message offers Undo"), JSON.stringify({ toastNow, total: await total() }))
+      expect(after.tasks === 5 && after.taps === 4 && after.timers === 0 && after.focus === 0 && after.reminders === 1 && after.pending === 3 && after.log === 9 && !stillThere, step("P42: the document lost the task, 3 taps, the timer, the focus block, 1 reminder and 8 log rows, and the focus strip is gone"), JSON.stringify({ after, stillThere }))
+      expect(!await mentions(NAME) && !await mentions("p42-test") && !await mentions("p42-tc") && await mentions("Keeper") && await mentions("p42-ka"), step("P42: no live record holds the name, the task id or a tap id of the erased task, and the other task is untouched"))
+      await p42Shot("after-erase-light")
+
+      // -- every screen --
+      await tab("tasks")
+      const shown = {}
+      for (const f of ["active", "hidden", "archived", "deleted"]) {
+        await press(page.locator(`[data-act="filter"][data-v="${f}"]`))
+        shown[f] = await page.locator(`.trow[data-name="${NAME}"]`).count()
+      }
+      await press(page.locator('[data-act="filter"][data-v="active"]'))
+      await tab("day")
+      const dayBlocks = [await page.locator('.day-event[data-tap-id="p42-tc"]').count(), await page.locator('.day-event[data-tap-id="p42-ka"]').count()]
+      await tab("calendar")
+      const netAfter = await text(page.getByTestId("calendar-net"))
+      const pendingAfter = await pendingCount("p42-test")
+      await tab("stats")
+      const roundsAfter = await text(page.getByTestId("round-history"))
+      const logAfter = await page.getByTestId("click-log").locator(".log-row").filter({ hasText: NAME }).count()
+      const statsText = await page.locator(".view").innerText()
+      expect(Object.values(shown).every((n) => n === 0) && dayBlocks.join() === "0,1" && netAfter === "+20" && pendingAfter === 0 && logAfter === 0 && roundsAfter !== roundsBefore && !statsText.includes(NAME), step("P42: after the erase the task shows in no Tasks filter, Daily, Calendar (+20), Pending or Stats, and the round list changed"), JSON.stringify({ shown, dayBlocks, netAfter, pendingAfter, logAfter, sameRounds: roundsAfter === roundsBefore }))
+      await p42Shot("stats-after-erase-light")
+
+      // -- no copy in the app storage --
+      const savedAfter = await idbGone([NAME])
+      expect(savedAfter[NAME] === false, step("P42: after the erase the saved updates of this device hold no copy of the task name"), JSON.stringify(savedAfter))
+
+      // -- Undo --
+      // The message with its Undo button leaves after 5 seconds, so Undo is the button of the top bar. The message itself was checked above.
+      await tab("main")
+      await press(page.getByTestId("undo"))
+      await settle()
+      const undone = await counts()
+      const same = Object.keys(before).every((k) => k === "log" ? undone.log === before.log + 1 : undone[k] === before[k])
+      const kindsUndo = await page.evaluate(() => window.__xhabitCheck.logKinds().slice(-1)[0])
+      expect(await row(NAME).count() === 1 && await row(NAME).getAttribute("data-id") === "p42-test" && await total() === "40" && same && kindsUndo === "undo" && await mentions(NAME) && await page.getByTestId("focus-strip").isVisible(), step("P42: Undo brings back the same task id, its taps, timer, focus block, reminder, Pending place and log rows, the total is 40, and one Undo row is added"), JSON.stringify({ before, undone, kindsUndo }))
+      await p42Shot("after-undo-light")
+      await tab("stats")
+      const undoRow = await page.getByTestId("click-log").locator('.log-row[data-kind="undo"]').first().textContent()
+      expect(undoRow.includes("Undo: Erase forever") && !undoRow.includes(NAME) && await page.getByTestId("click-log").locator(".log-row").filter({ hasText: NAME }).count() === 6, step("P42: the Undo row reads Undo: Erase forever with no task name, and the 6 log rows of this round are back"), undoRow.replace(/\s+/g, " ").trim())
+      expect((await idbHas([NAME]))[NAME] === true, step("P42: the restored task is saved on this device again"))
+
+      // -- Redo --
+      await tab("main")
+      await press(page.getByTestId("redo"))
+      await settle()
+      const redone = await counts()
+      const lastKind = await page.evaluate(() => window.__xhabitCheck.logKinds().slice(-1)[0])
+      const redoRow = await page.evaluate((n) => window.__xhabitCheck.docMentions(n), NAME)
+      expect(await row(NAME).count() === 0 && await total() === "20" && redone.tasks === 5 && redone.taps === 4 && redone.timers === 0 && redone.log === after.log + 2 && lastKind === "redo" && !redoRow, step("P42: Redo erases the task again, and the log gets one Redo row that names no task"), JSON.stringify({ redone, after, lastKind }))
+      expect((await idbGone([NAME]))[NAME] === false, step("P42: after Redo the saved updates hold no copy of the name again"))
+
+      // -- a deleted task --
+      await tab("tasks")
+      await press(page.locator('[data-act="filter"][data-v="deleted"]'))
+      await askDialog(page.locator(`.trow[data-name="${GONE}"] .nm b`), "deleted")
+      const goneLines = await confirmLines()
+      expect(JSON.stringify(goneLines) === JSON.stringify(["taps=1 tap, worth +5 points in 1 round", "focus=0 focus blocks, 0 reminders", "log=2 click-log rows"]), step("P42: the menu of a deleted task has Erase forever, and the window counts its tap and rows"), JSON.stringify(goneLines))
+      await press(page.getByTestId("erase-ok"))
+      await settle()
+      await press(page.locator('[data-act="filter"][data-v="active"]'))
+      const afterGone = await counts()
+      expect(await page.locator(`.trow[data-name="${GONE}"]`).count() === 0 && afterGone.tasks === 4 && afterGone.taps === 3 && await mainTotal() === "15", step("P42: Erase on a deleted task removes it and its points (the Main total goes 20 to 15)"), JSON.stringify({ afterGone, total: await total() }))
+
+      // -- a group --
+      await tab("tasks")
+      await askDialog(page.locator(`.trow[data-name="${GROUP}"] .nm b`), "group")
+      const groupLines = await confirmLines()
+      expect(JSON.stringify(groupLines) === JSON.stringify(["children=1 task inside it", "taps=2 taps, worth +10 points in 2 rounds", "focus=0 focus blocks, 0 reminders", "log=4 click-log rows"]), step("P42: the window of a group also counts the tasks inside it"), JSON.stringify(groupLines))
+      await press(page.getByTestId("erase-ok"))
+      await settle()
+      const afterGroup = await counts()
+      expect(await page.locator(`.trow[data-name="${GROUP}"], .trow[data-name="${KID}"]`).count() === 0 && afterGroup.tasks === 2 && afterGroup.taps === 1 && afterGroup.pending === 2 && await mainTotal() === "10" && !await mentions(GROUP) && !await mentions(KID), step("P42: Erase on a group removes it, its item, their taps, rows and Pending list (the Main total goes 15 to 10)"), JSON.stringify(afterGroup))
+
+      // -- a one-off task --
+      await tab("tasks")
+      await askDialog(page.locator(`.trow.oneoff[data-name="${ONE}"] .nm b`), "one-off")
+      const oneLines = await confirmLines()
+      await press(page.getByTestId("erase-ok"))
+      await settle()
+      const afterOne = await counts()
+      expect(oneLines[0] === "taps=0 taps, worth +0 points in 0 rounds" && await page.locator(`.trow[data-name="${ONE}"]`).count() === 0 && afterOne.tasks === 1 && afterOne.pending === 1, step("P42: Erase on a one-off task works and drops its Pending list"), JSON.stringify({ oneLines, afterOne }))
+      const savedAll = await idbGone([NAME, GROUP, KID, GONE, ONE])
+      expect([NAME, GROUP, KID, GONE, ONE].every((n) => savedAll[n] === false), step("P42: after all erases the saved updates of this device hold none of the five erased names"), JSON.stringify(savedAll))
+
+      // -- dark --
+      await seed()
+      await settle()
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="dark"]'))
+      await tab("main")
+      await openMenuOn(row(NAME).locator(".nm b"))
+      await p42Shot("menu-dark")
+      await press(menu.locator('[data-act="m-erase"]'))
+      await dialog.waitFor()
+      await p42Shot("confirm-dark")
+      await press(page.getByTestId("erase-cancel"))
+      await settle()
+
+      // -- the narrow phone: 360 px and 150% zoom --
+      if (phone) {
+        await page.setViewportSize({ width: 360, height: 780 })
+        await settings()
+        await setZoom(150)
+        await press(page.locator('[data-act="settings-close"]'))
+        for (const theme of ["dark", "light"]) {
+          await settings()
+          await press(page.locator(`[data-act="theme"][data-v="${theme}"]`))
+          await press(page.locator('[data-act="settings-close"]'))
+          await tab("main")
+          await openMenuOn(row(NAME).locator(".nm b"))
+          const menuBox = await menu.evaluate((el) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight })
+          await p42Shot(`narrow-menu-${theme}-150`)
+          await press(menu.locator('[data-act="m-erase"]'))
+          await dialog.waitFor()
+          const narrow = await page.evaluate(() => {
+            const d = document.querySelector('[data-testid="erase-dialog"]').getBoundingClientRect()
+            const ok = document.querySelector('[data-testid="erase-ok"]').getBoundingClientRect(), cancel = document.querySelector('[data-testid="erase-cancel"]').getBoundingClientRect()
+            return { fits: d.left >= 0 && d.right <= innerWidth && d.top >= 0 && d.bottom <= innerHeight, buttons: ok.right <= d.right && cancel.left >= d.left && ok.bottom <= d.bottom, page: document.body.scrollWidth <= innerWidth, size: `${Math.round(ok.width)}x${Math.round(ok.height)}` }
+          })
+          await p42Shot(`narrow-confirm-${theme}-150`)
+          expect(menuBox && narrow.fits && narrow.buttons && narrow.page && narrow.size === "42x42", step(`P42: at 360 px and 150% the ${theme} menu and confirm window fit the screen`), JSON.stringify({ menuBox, narrow }))
+          await press(page.getByTestId("erase-cancel"))
+          await settle()
         }
         await settings()
         await press(page.locator('[data-act="sizes-reset"]'))
