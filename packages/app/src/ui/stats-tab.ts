@@ -76,6 +76,7 @@ export function statsTab(v: ViewData, log: readonly LogEntry[], now: number): st
   const scored = { ...s, taps: d.points }
   const stats = statsData(scored, now, ui.statsTag)
   const today = dailyPointsToday(d.points, now)
+  const days = (n: number): string => `${n} ${n === 1 ? "day" : "days"}`
   const card = (icon: string, title: string, value: string, note: string, tone: string, id: string): string => `<div class="stat-card ${tone}"><h3>${ic(icon, 14)} ${title}</h3><b class="stat-big" data-testid="stats-${id}">${value}</b><small>${note}</small></div>`
   const tags = [...new Set([...Object.keys(s.tags), ...[...stats.taskTags.values()].flat()])].sort()
   const chips = ["all", ...tags].map((tag) => `<button class="chip" data-act="stats-tag" data-v="${esc(tag)}" aria-pressed="${ui.statsTag === tag}">${tag === "all" ? ic("tag", 14) + " All tags" : esc(tag)}</button>`).join("")
@@ -83,9 +84,9 @@ export function statsTab(v: ViewData, log: readonly LogEntry[], now: number): st
   const streaks = s.tasks.filter((task) => ui.statsTag === "all" || stats.taskTags.get(task.id)?.includes(ui.statsTag)).map((task) => {
     const info = d.info.get(task.id)
     const clean = info?.clean
-    return `<div class="task-streak-row"><span>${esc(task.name)}${task.state !== "active" ? `<small class="mu"> · ${task.state}</small>` : ""}</span><b class="${clean !== null && clean !== undefined ? "cln" : "stk"}">${ic(clean !== null && clean !== undefined ? "shield" : "flame", 14)} ${clean ?? info?.streak ?? 0}${clean !== null && clean !== undefined ? " days clean" : " days"}</b></div>`
+    return `<div class="task-streak-row"><span>${esc(task.name)}${task.state !== "active" ? `<small class="mu"> · ${task.state}</small>` : ""}</span><b class="${clean !== null && clean !== undefined ? "cln" : "stk"}">${ic(clean !== null && clean !== undefined ? "shield" : "flame", 14)} ${days(clean ?? info?.streak ?? 0)}${clean !== null && clean !== undefined ? " clean" : ""}</b></div>`
   }).join("")
-  return `<div class="stat-cards">${card("clock", "Today", signed(today.net), `+${fmt(today.positive)} good · −${fmt(today.negative)} bad`, "blue-card", "today")}${card("flame", "Streak", `${stats.streak} days`, `Best ${stats.best} days`, "orange-card", "streak")}${card("trophy", `Round ${d.round?.number ?? 1}`, fmt(d.total), "Only you start a new round", "gold-card", "round")}${card("stats", "This round", fmt(stats.all), `${s.rounds.length} ${s.rounds.length === 1 ? "round" : "rounds"} started`, "purple-card", "all")}</div>
+  return `<div class="stat-cards">${card("clock", "Today", signed(today.net), `+${fmt(today.positive)} good · −${fmt(today.negative)} bad`, "blue-card", "today")}${card("flame", "Streak", days(stats.streak), `Best ${days(stats.best)}`, "orange-card", "streak")}${card("trophy", `Round ${d.round?.number ?? 1}`, fmt(d.total), "Only you start a new round", "gold-card", "round")}</div>
   <div class="chips stats-chips">${chips}</div><p class="scope-note" data-testid="stats-scope">Charts and breakdowns: ${ui.statsTag === "all" ? "all tags" : esc(ui.statsTag)}. Cards, rounds and log: all tags. Only the round list shows older rounds.</p>
   <section class="stat-panel"><div class="panel-head"><h3>${ic("stats", 16)} Points</h3><div class="seg stats-range" aria-label="Points range">${([["day", "30 days"], ["week", "12 weeks"], ["month", "6 months"]] as const).map(([range, label]) => `<button data-act="stats-range" data-v="${range}" aria-pressed="${ui.statsRange === range}">${label}</button>`).join("")}</div></div>${chart(pointBins(stats.days, ui.statsRange, now))}<p class="scope-note">Good points above zero. Bad points below. Weeks start Monday.</p></section>
   <section class="stat-panel"><h3>${ic("flame", 16)} Activity · 21 weeks</h3>${heatmap(stats.days, now)}</section>

@@ -1752,8 +1752,8 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-testid="total"]')?.textContent?.trim() === "0", null, { timeout: 5000 }).catch(() => {})
     await tab(page, "stats")
     const cards = (await page.locator(".stat-card h3").allTextContents()).join(" | ")
-    const now = { today: await read("stats-today"), round: await read("stats-round"), all: await read("stats-all"), streak: await read("stats-streak") }
-    expect(zero(now.today) && zero(now.round) && zero(now.all) && now.streak === "0 days" && cards.includes("This round") && !cards.includes("All time"), "P37: after the New round, the Stats cards show 0 and the card says This round", `${JSON.stringify(now)} ${cards}`)
+    const now = { today: await read("stats-today"), round: await read("stats-round"), twin: await page.getByTestId("stats-all").count(), streak: await read("stats-streak") }
+    expect(zero(now.today) && zero(now.round) && now.twin === 0 && now.streak === "0 days" && !cards.includes("This round") && !cards.includes("All time"), "P37: after the New round, the Stats cards show 0 and the twin This round card is gone (Q-A 42.4)", `${JSON.stringify(now)} ${cards}`)
     const logRows = await page.getByTestId("click-log").locator(".log-row").allTextContents()
     expect(await page.locator(".round-row").count() === rounds0 + 1 && logRows.length === 1 && logRows[0].includes("ended at"), "P37: after the New round, the round list keeps the old round and the click log starts with the New round row", `${await page.locator(".round-row").count()} ${logRows.length}`)
     await page.locator(".view").evaluate((el) => { el.scrollTop = 0 })

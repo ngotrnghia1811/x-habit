@@ -449,7 +449,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     await tab("stats")
     await page.waitForFunction(() => !document.querySelector('[data-testid="toast"]')?.classList.contains("on"))
     expect(
-      await text(page.getByTestId("stats-today")) === "+140" && await text(page.getByTestId("stats-round")) === "172" && await text(page.getByTestId("stats-all")) === "172" && await text(page.getByTestId("stats-streak")) === "5 days",
+      await text(page.getByTestId("stats-today")) === "+140" && await text(page.getByTestId("stats-round")) === "172" && await text(page.getByTestId("stats-streak")) === "5 days",
       step("Stats cards derive today 140, round 172, this round 172 and five good days"),
       (await page.locator(".stat-big").allTextContents()).join(", "),
     )
@@ -475,7 +475,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     expect(await text(page.getByTestId("task-points").filter({ hasText: "Exercise" }).locator("b")) === "+5", step("task breakdown counts own group taps without child double-counting"))
     await press(page.locator('[data-act="stats-tag"][data-v="health"]'))
     const filteredTasks = await page.getByTestId("task-points").allTextContents()
-    expect(filteredTasks.length === 3 && !filteredTasks.join().includes("Read") && await text(page.getByTestId("stats-all")) === "172" && (await text(page.getByTestId("stats-scope"))).includes("health"), step("tag chips filter inherited point breakdowns and leave global cards clear"))
+    expect(filteredTasks.length === 3 && !filteredTasks.join().includes("Read") && await text(page.getByTestId("stats-round")) === "172" && (await text(page.getByTestId("stats-scope"))).includes("health"), step("tag chips filter inherited point breakdowns and leave global cards clear"))
     await press(page.locator('[data-act="stats-tag"][data-v="all"]'))
     await page.getByTestId("task-points").last().scrollIntoViewIfNeeded()
     await shot("stats-breakdowns-light")
@@ -4331,7 +4331,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await pickDay("2026-11-14")
       expect(await page.getByTestId("calendar-tap").count() === 1 && await page.locator('.cal-day[data-date="2026-11-14"] .stk').count() === 1, step("P37: before New round, Calendar shows the tap and the flame of yesterday"))
       await tab("stats")
-      expect(await text(page.getByTestId("stats-all")) === "65" && await text(page.getByTestId("stats-streak")) === "4 days", step("P37: before New round, Stats shows 65 points and a 4 day streak"), (await page.locator(".stat-big").allTextContents()).join(", "))
+      expect(await text(page.getByTestId("stats-round")) === "65" && await text(page.getByTestId("stats-streak")) === "4 days", step("P37: before New round, Stats shows 65 points and a 4 day streak"), (await page.locator(".stat-big").allTextContents()).join(", "))
 
       // -- New round --
       await press(page.getByTestId("round-history").locator('[data-act="newround"]'))
@@ -4344,7 +4344,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await settle()
       const cards = (await page.locator(".stat-card h3").allTextContents()).join(" | ")
       const big = (await page.locator(".stat-big").allTextContents()).join(", ")
-      expect(zero(await text(page.getByTestId("stats-today"))) && zero(await text(page.getByTestId("stats-round"))) && zero(await text(page.getByTestId("stats-all"))) && await text(page.getByTestId("stats-streak")) === "0 days" && cards.includes("This round") && !cards.includes("All time"), step("P37: after New round, the Stats cards show 0 and the card says This round"), `${cards} :: ${big}`)
+      expect(zero(await text(page.getByTestId("stats-today"))) && zero(await text(page.getByTestId("stats-round"))) && await page.getByTestId("stats-all").count() === 0 && await page.locator(".stat-card").count() === 3 && await text(page.getByTestId("stats-streak")) === "0 days" && !cards.includes("This round") && !cards.includes("All time"), step("P37: after New round, the three Stats cards show 0 and the twin This round card is gone (Q-A 42.4)"), `${cards} :: ${big}`)
       expect(await page.locator(".heat-cell svg").count() === 0 && (await page.locator('.heat-cell[data-date="2026-11-14"]').getAttribute("class")).includes("empty-day") && await page.getByTestId("task-points").count() === 0, step("P37: after New round, the heat map and the breakdowns are empty"))
       const history = await text(page.getByTestId("round-history"))
       expect(await page.locator(".round-row").count() === 2 && history.includes("Round 2 · Current") && history.includes("Round 1") && history.includes("+65"), step("P37: after New round, the round list keeps Round 1 with its total"), history)
@@ -4387,7 +4387,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await waitToast()
       await tab("stats")
       const history2 = await text(page.getByTestId("round-history"))
-      expect(await text(page.getByTestId("stats-all")) === "45" && history2.includes("Round 1") && history2.includes("+65") && history2.includes("+45") && await page.getByTestId("click-log").locator(".log-row").count() === 3, step("P37: Stats shows 45 for this round, keeps +65 for Round 1 and 3 log rows"), history2)
+      expect(await text(page.getByTestId("stats-round")) === "45" && history2.includes("Round 1") && history2.includes("+65") && history2.includes("+45") && await page.getByTestId("click-log").locator(".log-row").count() === 3, step("P37: Stats shows 45 for this round, keeps +65 for Round 1 and 3 log rows"), history2)
 
       // -- dark, and the phone at 360 px with 150% zoom --
       await settings()
@@ -4403,7 +4403,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         await settle()
         await page.locator(".view").evaluate((el) => { el.scrollTop = 0 })
         const narrow = await page.evaluate(() => { const view = document.querySelector(".view").getBoundingClientRect(); const cards = [...document.querySelectorAll(".stat-card")].map((c) => c.getBoundingClientRect()); return { over: document.body.scrollWidth > innerWidth, inside: cards.every((r) => r.left >= view.left - 1 && r.right <= view.right + 1), cards: cards.length } })
-        expect(!narrow.over && narrow.inside && narrow.cards === 4, step("P37: at 360px with 150% the Stats cards of Round 2 fit"), JSON.stringify(narrow))
+        expect(!narrow.over && narrow.inside && narrow.cards === 3, step("P37: at 360px with 150% the three Stats cards of Round 2 fit"), JSON.stringify(narrow))
         await p37Shot("stats-narrow-dark-150")
         await settings()
         await press(page.locator('[data-act="sizes-reset"]'))

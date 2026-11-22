@@ -989,6 +989,7 @@ button {
   margin: 0 0 .5rem;
 }
 .stat-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .375rem; }
+.stat-cards > .stat-card:last-child { grid-column: 1 / -1; }
 .stat-card h3 { font-size: .75rem; color: var(--mu); margin-bottom: .25rem; }
 .stat-big { display: block; font-size: 1.5rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .stat-card small { display: block; color: var(--mu); font-size: .75rem; margin-top: .125rem; }
@@ -1067,7 +1068,8 @@ button {
 .tab span { font-size: min(.7188rem, 3.1vw); }
 .view { min-width: 0; }
 @media (min-width: 720px) {
-  .stat-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .stat-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stat-cards > .stat-card:last-child { grid-column: auto; }
   .stats-range { margin-left: auto; }
   .cal-day { min-height: 5rem; }
   .cal-day > b { font-size: .8125rem; }

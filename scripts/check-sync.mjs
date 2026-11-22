@@ -1015,7 +1015,7 @@ try {
     expect(Number(t0) !== 0 && (await phone.waitTotal(t0)) === t0, mac.step("P37: both devices show the total of Round 1 before the New round"), t0)
     const phoneStats = async () => {
       await phone.tab("stats")
-      return { all: ((await phone.page.getByTestId("stats-all").textContent()) ?? "").trim(), streak: ((await phone.page.getByTestId("stats-streak").textContent()) ?? "").trim(), rows: await phone.page.getByTestId("click-log").locator(".log-row").count(), rounds: await phone.page.locator(".round-row").count() }
+      return { all: ((await phone.page.getByTestId("stats-round").textContent()) ?? "").trim(), streak: ((await phone.page.getByTestId("stats-streak").textContent()) ?? "").trim(), rows: await phone.page.getByTestId("click-log").locator(".log-row").count(), rounds: await phone.page.locator(".round-row").count() }
     }
     const before = await phoneStats()
     expect(before.all === t0 && before.rounds === 1 && before.rows > 1, phone.step("P37: before the New round, the phone Stats shows Round 1 and a click log of more than one row"), JSON.stringify(before))
