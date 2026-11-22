@@ -1158,6 +1158,47 @@ try {
     await mac.tab("main")
   }
 
+  // ---- P41: a tap on one device shows in the Main cards of the other device (Q-A 43.4) ----
+  {
+    const num = (text) => Number(String(text).replace(/\s*today$/, "").replace("\u2212", "-").replace("+", "").replace(/,/g, ""))
+    const cardsOf = (device) => device.page.evaluate(() => ({
+      blocks: document.querySelectorAll('[data-testid="mini-block"]').length,
+      pill: document.querySelector('[data-testid="mini-points"]')?.textContent ?? null,
+      today: document.querySelector('[data-testid="today"]')?.textContent ?? "",
+      cell: document.querySelector('[data-testid="mini-week-day"][aria-current="date"] b')?.textContent ?? "",
+    }))
+    const until = async (device, ok) => {
+      let last = await cardsOf(device)
+      for (let i = 0; i < 40 && !ok(last); i++) { await device.page.waitForTimeout(250); last = await cardsOf(device) }
+      return last
+    }
+    await mac.tab("main")
+    await phone.tab("main")
+    const m0 = await cardsOf(mac)
+    const p0 = await cardsOf(phone)
+    expect(m0.blocks === p0.blocks && num(m0.cell) === num(p0.cell) && num(m0.today) === num(m0.cell) && m0.pill === `${num(m0.cell) < 0 ? "\u2212" : "+"}${Math.abs(num(m0.cell))}`, "P41: before the tap both devices show the same blocks and the same points of today in the cards", JSON.stringify({ mac: m0, phone: p0 }))
+    await phone.tapTask("Push-ups", 1)
+    const m1 = await until(mac, (c) => c.blocks === m0.blocks + 1)
+    const p1 = await cardsOf(phone)
+    expect(m1.blocks === m0.blocks + 1 && p1.blocks === m0.blocks + 1 && num(m1.cell) === num(m0.cell) + 20 && num(p1.cell) === num(m1.cell) && num(m1.today) === num(m1.cell) && m1.pill === `+${num(m1.cell)}`, mac.step("P41: a tap on the phone adds a block and 20 points to the Today strip and the Week card of the Mac"), JSON.stringify({ before: m0, mac: m1, phone: p1 }))
+    await mac.shot("p41-after-phone-tap")
+    await mac.tapTask("Push-ups", 1)
+    const p2 = await until(phone, (c) => c.blocks === m0.blocks + 2)
+    const m2 = await cardsOf(mac)
+    expect(p2.blocks === m0.blocks + 2 && m2.blocks === m0.blocks + 2 && num(p2.cell) === num(m0.cell) + 40 && num(m2.cell) === num(p2.cell), phone.step("P41: a tap on the Mac shows in the Today strip and the Week card of the phone"), JSON.stringify({ mac: m2, phone: p2 }))
+    await phone.shot("p41-after-mac-tap")
+    // Undo works on its own device. The phone undoes its tap and the cards of the Mac follow.
+    await phone.tab("main")
+    await phone.press(phone.page.getByTestId("undo"))
+    const m3 = await until(mac, (c) => c.blocks === m0.blocks + 1)
+    expect(m3.blocks === m0.blocks + 1 && num(m3.cell) === num(m0.cell) + 20, mac.step("P41: Undo of the phone tap takes its block and its points out of the cards of the Mac"), JSON.stringify(m3))
+    await mac.press(mac.page.getByTestId("undo"))
+    const p4 = await until(phone, (c) => c.blocks === m0.blocks)
+    expect(p4.blocks === m0.blocks && num(p4.cell) === num(m0.cell), phone.step("P41: Undo of the Mac tap takes the cards of the phone back to where they started"), JSON.stringify(p4))
+    await phone.tab("main")
+    await mac.tab("main")
+  }
+
   for (const device of devicesOpen) expect(device.errors.length === 0, device.step("no page error and no console error"), device.errors.slice(0, 3).join(" | "))
 } catch (error) {
   report("FAIL", "the check could not finish", firstLine(error))

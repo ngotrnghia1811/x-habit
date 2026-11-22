@@ -7,7 +7,7 @@ import { esc, ibtn, ic } from "./icons"
 import type { ViewData } from "./view-state"
 
 const timeText = (time: number): string => new Date(time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })
-const minuteTime = (time: number): string => new Date(time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })
+export const minuteTime = (time: number): string => new Date(time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })
 const zoneText = (time: number): string => new Date(time).toLocaleTimeString("en-GB", { timeZoneName: "short", hour: "2-digit", minute: "2-digit", hour12: false })
 
 export function entryOptions(v: ViewData, entry: DayEntry): string {

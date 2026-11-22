@@ -1842,3 +1842,54 @@ html.tap-dragging .pending-float.phone { pointer-events: none; opacity: .55; }
 .rem-add { margin-top: .375rem; }
 .sheet .reminder-form { margin: 0; }
 .sheet .rem-grid input[type="time"] { width: 7rem; }
+
+/* Unit P41 (Q-A 42.7, Q-A 43.4): small cards of Daily, Calendar and Stats under the header of Main.
+   The Mac shows three in one row. The phone layout shows a Today strip and a Week strip, one under the other. */
+.mini-wrap { container: mini / inline-size; margin-top: .5rem; }
+.mini-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: .375rem; }
+.mini-card { --mc: var(--ac); display: flex; flex-direction: column; gap: .25rem; min-width: 0; padding: .3125rem .5rem .375rem; border: 1px solid var(--ln); border-radius: .625rem; background: var(--sf); box-shadow: var(--sh); cursor: pointer; }
+.mini-day { --mc: #0e7490; }
+.mini-calendar { --mc: #c26c00; }
+.mini-stats { --mc: #8b4fe0; }
+.mini-card:hover { border-color: color-mix(in srgb, var(--mc) 55%, var(--ln)); }
+.mini-head { display: flex; align-items: center; gap: .375rem; min-width: 0; padding: 0; border: 0; background: none; color: var(--tx); font: inherit; font-size: calc(.75rem * var(--text-scale)); font-weight: 800; text-align: left; cursor: pointer; }
+.mini-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 800; }
+.mini-sub { color: var(--mu); font-weight: 650; }
+.mini-ic { display: grid; place-items: center; flex: none; width: 1.25rem; height: 1.25rem; border-radius: .375rem; background: var(--mc); color: #fff; }
+.mini-head .go { display: grid; place-items: center; flex: none; color: var(--ac); }
+.mini-head .pill { height: 1.25rem; padding: 0 .375rem; font-size: calc(.6875rem * var(--text-scale)); }
+.mini-head:focus-visible, .mini-wd:focus-visible { outline: 2px solid var(--ac); outline-offset: 1px; }
+/* The Today strip: 06:00 to 24:00. A block runs from the start to the end of a tap, in the color of its task. */
+.mini-strip { position: relative; height: 1.125rem; overflow: hidden; border-radius: .3125rem; background-color: var(--sf2); background-image: linear-gradient(90deg, transparent calc(33.333% - 1px), var(--ln) calc(33.333% - 1px) 33.333%, transparent 33.333% calc(66.667% - 1px), var(--ln) calc(66.667% - 1px) 66.667%, transparent 66.667%); }
+.mini-block { position: absolute; top: .1875rem; bottom: .1875rem; min-width: 3px; border-radius: .1875rem; background: var(--c); box-shadow: 0 0 0 1px var(--sf); }
+.mini-block.bad { box-shadow: 0 0 0 1px var(--sf), inset 0 -2px 0 var(--neg); }
+.mini-now { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--neg); }
+.mini-hours { display: flex; justify-content: space-between; color: var(--mu); font-size: calc(.625rem * var(--text-scale)); font-variant-numeric: tabular-nums; line-height: 1; }
+/* The Week card: seven days, Monday first. The state classes are the ones of the Calendar cells. */
+.mini-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .1875rem; }
+.mini-wd { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; padding: .125rem 0; border: 1px solid transparent; border-radius: .3125rem; font: inherit; line-height: 1.15; cursor: pointer; }
+.mini-wd.empty-day, .mini-wd.zero-day { background: var(--sf2); }
+.mini-wd.empty-day { color: var(--mu); }
+.mini-wd small { font-size: calc(.625rem * var(--text-scale)); font-weight: 700; }
+.mini-wd b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(.75rem * var(--text-scale)); font-weight: 800; font-variant-numeric: tabular-nums; }
+.mini-wd.zero-day { border-style: dashed; border-color: var(--mu); color: var(--tx); }
+.mini-wd.today { outline: 2px solid var(--ac); outline-offset: -2px; }
+.mini-wx { display: inline-flex; }
+.mini-wx.wx-clear { color: var(--wx-clear); } .mini-wx.wx-partly { color: var(--wx-partly); } .mini-wx.wx-cloudy { color: var(--wx-cloudy); } .mini-wx.wx-fog { color: var(--wx-fog); }
+.mini-wx.wx-drizzle { color: var(--wx-drizzle); } .mini-wx.wx-rain { color: var(--wx-rain); } .mini-wx.wx-snow { color: var(--wx-snow); } .mini-wx.wx-thunder { color: var(--wx-thunder); }
+/* The Stats card: the best streak and the tags with the most points. */
+.mini-line, .mini-tag { display: flex; align-items: center; gap: .375rem; min-width: 0; font-size: calc(.75rem * var(--text-scale)); }
+.mini-row.phone .mini-card { gap: .1875rem; padding-block: .25rem .3125rem; }
+.mini-row.phone .mini-strip { height: 1rem; }
+.mini-line b { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mini-ln { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-tn { flex: 0 1 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
+.mini-tag .break-track { flex: 1; min-width: .5rem; height: .375rem; }
+.mini-tag b { min-width: 2.5rem; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (min-width: 1000px) and (hover: hover) and (pointer: fine) {
+  .mini-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr); }
+  /* A room under 40rem drops the words after the card name. Under 29rem Calendar takes its own row, under 14rem each card does. */
+  @container mini (max-width: 40rem) { .mini-sub { display: none; } }
+  @container mini (max-width: 29rem) { .mini-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .mini-calendar { grid-column: 1 / -1; order: 3; } .mini-head .go { display: none; } .mini-head b { flex: none; } }
+  @container mini (max-width: 14rem) { .mini-row { grid-template-columns: minmax(0, 1fr); } }
+}

@@ -1031,7 +1031,13 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await p25Shot(name)
     }
     // The phone has two openers when Pending is folded: the toolbar button and the square. The button is the one to press.
-    const openPending = async () => { if (!await pendingRoot().isVisible()) await press(floatLayout() ? page.getByTestId("pending-toolbar-btn") : page.locator('[data-act="pending-toggle"]')) }
+    // WHY the wait: after a window resize the app draws the narrow layout a moment later. The button of the top bar exists only in that layout,
+    // and the panel state is drawn in the same pass. A press before that pass can fold a panel that is open and not drawn yet.
+    const openPending = async () => {
+      if (await pendingRoot().isVisible()) return
+      if (floatLayout()) await page.getByTestId("pending-toolbar-btn").waitFor({ state: "attached" })
+      if (!await pendingRoot().isVisible()) await press(floatLayout() ? page.getByTestId("pending-toolbar-btn") : page.locator('[data-act="pending-toggle"]'))
+    }
     const pendingRow = (id) => pendingRoot().locator(`.pending-row[data-task-id="${id}"]`)
     const oneOffRow = (name) => pendingRoot().locator('[data-group="oneoff"] .pending-row').filter({ hasText: name })
     const events = (name) => page.locator('[data-testid="day-event"]').filter({ hasText: new RegExp(`^${name}`) })
@@ -1371,10 +1377,11 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     await page.locator('[data-f="text-size"]').selectOption("large")
     await tab("day")
     await page.setViewportSize({ width: 360, height: 780 })
-    // The narrow window draws the floating panel after the resize. Wait for it, so that openPending does not toggle it closed.
-    await page.waitForFunction(() => Boolean(document.querySelector(".pending-float") && !document.querySelector(".pending-float").hidden) || !document.querySelector('[data-testid="pending-toolbar-btn"]'), null, { timeout: 3000 }).catch(() => {})
+    // The narrow window draws the floating panel after the resize. Wait for that pass, so that openPending does not fold an open panel.
+    // The old wait also passed when the top bar still had the Mac layout (no toolbar button yet), so a slow redraw closed the panel (P41).
+    await page.waitForFunction(() => Boolean(document.querySelector('[data-testid="pending-toolbar-btn"]')), null, { timeout: 8000 })
     await openPending()
-    const narrowPending = await page.evaluate(() => { const f = document.querySelector(".pending-float"); const r = f?.getBoundingClientRect(); return { hidden: f ? f.hidden : "none", rect: r ? [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)] : null, bodySW: document.body.scrollWidth, iw: innerWidth, ih: innerHeight, docked: Boolean(document.querySelector(".pending-panel.is-open")), tab: document.querySelector('.tab[aria-current="page"]')?.dataset.v, wide: [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 4).map((e) => `${e.tagName}.${String(e.className).slice(0, 24)}:${Math.round(e.getBoundingClientRect().right)}`) } })
+    const narrowPending = await page.evaluate(() => { const f = document.querySelector(".pending-float"); const r = f?.getBoundingClientRect(); return { hidden: f ? f.hidden : "none", saved: localStorage.getItem("x-habit.pending-open"), button: document.querySelector('[data-testid="pending-toolbar-btn"]')?.getAttribute("aria-expanded") ?? "none", rect: r ? [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)] : null, bodySW: document.body.scrollWidth, iw: innerWidth, ih: innerHeight, docked: Boolean(document.querySelector(".pending-panel.is-open")), tab: document.querySelector('.tab[aria-current="page"]')?.dataset.v, wide: [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 4).map((e) => `${e.tagName}.${String(e.className).slice(0, 24)}:${Math.round(e.getBoundingClientRect().right)}`) } })
     expect(await pendingRoot().isVisible() && await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth), step("360px at 150% keeps pending controls in the floating panel without page overflow"), JSON.stringify(narrowPending))
     await settle()
     const smallPending = await pendingRoot().locator("button").evaluateAll((nodes) => nodes.map((el) => { const b = el.getBoundingClientRect(); return { act: el.dataset.act ?? el.className.slice(0, 20), w: Math.round(b.width), h: Math.round(b.height) } }).filter((x) => x.h < 26 || x.w < 26))
@@ -1613,10 +1620,11 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       expect(names.length >= 3 && names.every((n) => n.ok), step("P19: at 360px and 150% every row name shows in full or at least 4 characters"), JSON.stringify(names))
       expect(await timerOf("Write report").isHidden() && await timerOf("Read").isHidden(), step("P19: at 360px and 150% the timer button is hidden on narrow rows"))
       const tabs150 = await page.locator(".tabs .tab").evaluateAll((els) => els.map((el) => { const b = el.getBoundingClientRect(); const label = el.querySelector(":scope > span:not(.nav-icon)"); return { w: Math.round(b.width), h: Math.round(b.height), active: el.getAttribute("aria-current") === "page", labelShown: label.clientWidth > 1, inside: b.left >= 0 && b.right <= innerWidth + 1 } }))
-      expect(tabs150.length === 5 && tabs150.every((t) => t.w >= 44 && t.h >= 44 && t.inside && t.labelShown === t.active) && await page.getByRole("button", { name: /Calendar/ }).count() === 1, step("P19: at 360px and 150% five tabs keep 44px targets and only the active tab shows its label"), JSON.stringify(tabs150))
+      expect(tabs150.length === 5 && tabs150.every((t) => t.w >= 44 && t.h >= 44 && t.inside && t.labelShown === t.active) && await page.locator(".tabs").getByRole("button", { name: /Calendar/ }).count() === 1, step("P19: at 360px and 150% five tabs keep 44px targets and only the active tab shows its label"), JSON.stringify(tabs150))
       await p19Shot("narrow-150-rows-tabs")
       // A bottom message covers the row, so wait until it is gone.
       await page.waitForFunction(() => { const el = document.querySelector('[data-testid="toast"]'); return !el || (!el.classList.contains("on") && getComputedStyle(el).opacity === "0") })
+      await row("Write report").scrollIntoViewIfNeeded()
       const pressAt = await center(row("Write report").locator(".nm"))
       await touch("touchStart", [{ x: pressAt.x, y: pressAt.y }])
       await page.waitForTimeout(700)
@@ -1628,6 +1636,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await strip.waitFor()
       expect(await strip.getAttribute("data-status") === "running" && await timeLeft() === "25:00" && (await text(page.getByTestId("focus-task"))).includes("Write report") && await row("Write report").evaluate((el) => el.classList.contains("focus-on")), step("P19: Start focus in the row menu starts the timer"), await timeLeft())
       await page.waitForFunction(() => { const el = document.querySelector('[data-testid="toast"]'); return !el || (!el.classList.contains("on") && getComputedStyle(el).opacity === "0") })
+      // The small cards and the timer strip push the rows down at 150%, so bring the row on the screen before the touch.
+      await row("Write report").scrollIntoViewIfNeeded()
       const pressAgain = await center(row("Write report").locator(".nm"))
       await touch("touchStart", [{ x: pressAgain.x, y: pressAgain.y }])
       await page.waitForTimeout(700)
@@ -1782,7 +1792,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         window.__xhabitCheck.seedStats({ tasks: [task("p26-read", "Read", 20), task("p26-walk", "Walk", 10)], taps: [{ id: "p26-tap", taskId: "p26-read", value: 20, time: at, deviceId: "mac", device: "Mac", mark: "none" }], rounds: [{ id: "p26-round", number: 1, start, goal: 10000 }], tags: {}, log: [{ id: "p26-log", kind: "tap", text: "+20 Read", tapId: "p26-tap", time: at, deviceId: "mac", device: "Mac" }] })
       })
       const textButtons = () => page.evaluate(() => {
-        const skip = ".tab, .top-sync, .seg button, .chip, .pending-fold, .day-now, .day-option, .cal-day, .vb, .pending-square, .menu button, .settings-sections button, .settings-nav button"
+        // .mini-head is the title of a small card on Main ("Daily · today"), as in the approved picture (Q-A 43.4).
+        const skip = ".tab, .top-sync, .seg button, .chip, .pending-fold, .day-now, .day-option, .cal-day, .vb, .pending-square, .menu button, .settings-sections button, .settings-nav button, .mini-head"
         return [...document.querySelectorAll("button")].filter((el) => el.getBoundingClientRect().width > 0 && !el.matches(skip) && /[A-Za-z]{3,}/.test(el.textContent)).map((el) => `${el.dataset.act || el.dataset.testid || el.className}:${el.textContent.trim().slice(0, 20)}`)
       })
       for (const name of ["main", "day", "tasks", "calendar", "stats"]) {
@@ -4933,6 +4944,271 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         await press(page.locator('[data-act="sizes-reset"]'))
         await press(page.locator('[data-act="settings-close"]'))
         await page.setViewportSize({ width: 393, height: 851 })
+      }
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+    }
+    // ---- P41: Main shows small cards of Daily, Calendar and Stats (Q-A 42.7, Q-A 43.4) ----
+    {
+      const p41Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `p41-${label}-${name}.png`) })
+      const num = (text) => Number(String(text).replace("\u2212", "-").replace("+", "").replace(/,/g, ""))
+      const pressAt = (locator, position) => (phone ? locator.tap({ position }) : locator.click({ position }))
+      await page.clock.setFixedTime(new Date("2026-11-18T14:30:00-05:00"))
+      await page.setViewportSize(phone ? { width: 393, height: 851 } : { width: 1280, height: 800 })
+      await settings()
+      await press(page.locator('[data-act="sizes-reset"]'))
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+      // Wednesday 18 Nov. Round 1 holds three old taps (Sat to Mon). Round 2 starts on Tuesday 00:00.
+      // Tuesday: +20 -30 = -10. Today: +10 +20 +30 -5 +15 = +70. Best streak 2 days (Tue, Wed). Tags: mind +45, health +30.
+      await page.evaluate(() => {
+        const at = (day, h, m) => new Date(2026, 10, 18 + day, h, m, 0).getTime()
+        const start = at(-9, 8, 0)
+        const task = (id, name, value, color, tags) => ({ id, name, value, parentId: null, state: "active", created: start, order: 0, icon: "spark", color, goal: null, tags })
+        const tap = (id, taskId, value, time, end) => ({ id, taskId, value, time, ...(end ? { end } : {}), deviceId: "check-mac", device: "Mac", mark: "none" })
+        window.__xhabitCheck.seedStats({
+          tasks: [task("p41-run", "Run", 20, "#16824b", ["health"]), task("p41-read", "Read", 30, "#1f4fbf", ["mind"]), task("p41-sugar", "Sugar", -5, "#d0222f", ["health"]), task("p41-walk", "Walk", 15, "#c26c00", ["health", "mind"])],
+          taps: [
+            tap("p41-o1", "p41-run", 20, at(-4, 9, 0)), tap("p41-o2", "p41-run", 20, at(-3, 9, 0)), tap("p41-o3", "p41-run", 20, at(-2, 9, 0)),
+            tap("p41-t1", "p41-run", 20, at(-1, 9, 0)), tap("p41-t2", "p41-sugar", -30, at(-1, 12, 0)),
+            tap("p41-a", "p41-run", 10, at(0, 4, 30)), tap("p41-b", "p41-run", 20, at(0, 8, 15), at(0, 8, 35)), tap("p41-c", "p41-read", 30, at(0, 10, 0), at(0, 11, 0)), tap("p41-d", "p41-sugar", -5, at(0, 12, 40), at(0, 12, 50)), tap("p41-e", "p41-walk", 15, at(0, 13, 10), at(0, 13, 40)),
+          ],
+          rounds: [{ id: "p41-r1", number: 1, start, goal: 10000 }, { id: "p41-r2", number: 2, start: at(-1, 0, 0), goal: 10000 }],
+          tags: { health: "#0f8a3c", mind: "#8b4fe0" }, log: [],
+        })
+      })
+      await settle()
+      const cards = page.getByTestId("main-cards")
+      const counts = () => page.evaluate(() => window.__xhabitCheck.docCounts())
+      const geom = () => page.evaluate(() => {
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+        const r = (el) => el.getBoundingClientRect()
+        const wrap = document.querySelector('[data-testid="main-cards"]')
+        const view = document.querySelector(".view"), vr = r(view), w = r(wrap)
+        const cs = [...wrap.children].map((c) => ({ id: c.dataset.testid, box: r(c), sw: c.scrollWidth - c.clientWidth, el: c }))
+        const parts = cs.flatMap((c) => [...c.el.querySelectorAll(".mini-head, .mini-strip, .mini-hours, .mini-week, .mini-wd, .mini-line, .mini-tag")].map((el) => ({ card: c.box, box: r(el) })))
+        const row = document.querySelector(".main-list .row")
+        return {
+          ids: cs.map((c) => c.id).join(),
+          inside: cs.every((c) => c.box.left >= vr.left - 0.5 && c.box.right <= vr.right + 0.5),
+          partsInside: parts.every((p) => p.box.left >= p.card.left - 0.5 && p.box.right <= p.card.right + 0.5 && p.box.top >= p.card.top - 0.5 && p.box.bottom <= p.card.bottom + 0.5),
+          noScroll: cs.every((c) => c.sw <= 1),
+          page: document.documentElement.scrollWidth <= innerWidth + 1,
+          below: r(document.querySelector(".hd")).bottom <= w.top + 0.5,
+          above: w.bottom <= r(document.querySelector(".main-list")).top + 0.5,
+          rows: document.querySelectorAll(".main-list .row").length,
+          wrapRem: +(w.height / rem).toFixed(2), cardRem: cs.map((c) => +(c.box.height / rem).toFixed(2)).join("/"),
+          rowBottom: row ? Math.round(r(row).bottom) : -1, innerH: innerHeight, innerW: innerWidth, bodySW: document.documentElement.scrollWidth,
+        }
+      })
+
+      // -- where the cards sit, and what they leave as it was --
+      const g = await geom()
+      expect(g.ids === (phone ? "mini-day,mini-calendar" : "mini-day,mini-calendar,mini-stats") && g.below && g.above && g.rows === 4 && g.page, step(`P41: Main shows ${phone ? "a Today strip and a Week strip" : "the Daily, Calendar and Stats cards"} between the header and the task table, and the four task rows stay`), JSON.stringify(g))
+      expect(g.inside && g.partsInside && g.noScroll, step("P41: every part of each card sits inside the card and the card never scrolls sideways"), JSON.stringify(g))
+      await p41Shot("main-light")
+
+      // -- Daily: the strip of today --
+      const daily = await page.evaluate(() => {
+        const strip = document.querySelector('[data-testid="mini-strip"]'), sr = strip.getBoundingClientRect()
+        const blocks = [...document.querySelectorAll('[data-testid="mini-block"]')].map((b) => { const r = b.getBoundingClientRect(); return { id: b.dataset.tapId, left: (r.left - sr.left) / sr.width * 100, color: getComputedStyle(b).backgroundColor, tip: b.title } })
+        const now = document.querySelector('[data-testid="mini-now"]').getBoundingClientRect()
+        const pill = document.querySelector('[data-testid="mini-points"]')
+        return { blocks, now: (now.left + now.width / 2 - sr.left) / sr.width * 100, points: pill ? pill.textContent : null, hdToday: document.querySelector('[data-testid="today"]').textContent, hours: document.querySelector(".mini-hours")?.textContent ?? "", total: document.querySelector('[data-testid="total"]').textContent, streak: document.querySelector('[data-testid="streak"]').textContent }
+      })
+      const near = (a, b, d = 1.5) => Math.abs(a - b) <= d
+      const lefts = daily.blocks.map((b) => b.left)
+      expect(daily.blocks.map((b) => b.id).join() === "p41-a,p41-b,p41-c,p41-d,p41-e" && near(lefts[0], 0) && near(lefts[1], 12.5) && near(lefts[2], 22.2) && near(lefts[3], 37) && near(lefts[4], 39.8), step("P41: the Today strip draws one block for each tap of today, from 06:00 to 24:00, and nothing for the old round or yesterday"), JSON.stringify(daily.blocks.map((b) => [b.id, Math.round(b.left * 10) / 10])))
+      expect(daily.blocks[1].color === "rgb(22, 130, 75)" && daily.blocks[2].color === "rgb(31, 79, 191)" && daily.blocks[3].color === "rgb(208, 34, 47)" && daily.blocks[2].tip.startsWith("Read 10:00"), step("P41: each block has the color of its task and a tip with the name and the time"), JSON.stringify(daily.blocks.map((b) => [b.color, b.tip])))
+      expect(near(daily.now, 47.2), step("P41: the Now line stands at 14:30 on the strip"), String(daily.now))
+      expect(daily.hdToday === "+70 today" && daily.total === "60" && (phone ? daily.points === null && daily.hours === "" : daily.points === "+70" && daily.hours === "06121824"), step(`P41: ${phone ? "the phone strip has no pill and no hours" : "the Daily card shows +70 and the hours 06 12 18 24"}, and the header says +70 today`), JSON.stringify({ pill: daily.points, hours: daily.hours, today: daily.hdToday }))
+
+      // -- Calendar: the week --
+      const week = await page.evaluate(() => [...document.querySelectorAll('[data-testid="mini-week-day"]')].map((e) => ({ date: e.dataset.date, num: e.querySelector("b").textContent, today: e.getAttribute("aria-current") === "date", cls: e.className, letter: e.querySelector("small")?.textContent ?? null, wx: e.querySelectorAll('[data-testid="mini-wx"]').length })))
+      const nums = week.map((c) => c.num).join(" ")
+      expect(week.map((c) => c.date).join() === "2026-11-16,2026-11-17,2026-11-18,2026-11-19,2026-11-20,2026-11-21,2026-11-22" && nums === (phone ? "0 \u221210 70 \u00b7 \u00b7 \u00b7 \u00b7" : "0 \u221210 +70 \u00b7 \u00b7 \u00b7 \u00b7"), step("P41: the Week card lists Monday to Sunday with the points of each day, 0 before the round start and a dot for days to come"), `${nums} | ${week.map((c) => c.date.slice(8)).join()}`)
+      expect(week.map((c) => c.today).join() === "false,false,true,false,false,false,false" && week[1].cls.includes("negative-day") && week[2].cls.includes("positive-day") && week[0].cls.includes("empty-day") && week[3].cls.includes("future") && (phone ? week.every((c) => c.letter === null) : week.map((c) => c.letter).join("") === "MTWTFSS"), step("P41: today is marked, the days use the Calendar colors, and the Mac shows the weekday letters"), JSON.stringify(week.map((c) => [c.today, c.cls.replace("mini-wd ", ""), c.letter])))
+      // The same numbers as Calendar and Daily.
+      await tab("calendar")
+      await press(page.locator('[data-act="calendar-today"]'))
+      await press(page.locator('[data-act="calendar-view"][data-v="week"]'))
+      const calNet = {}
+      for (const date of ["2026-11-16", "2026-11-17", "2026-11-18"]) {
+        await press(page.locator(`.cal-day[data-date="${date}"]`))
+        await settle()
+        calNet[date] = await text(page.getByTestId("calendar-net"))
+      }
+      await press(page.locator('[data-act="calendar-view"][data-v="month"]'))
+      expect(num(calNet["2026-11-16"]) === num(week[0].num) && num(calNet["2026-11-17"]) === num(week[1].num) && num(calNet["2026-11-18"]) === num(week[2].num), step("P41: each day of the Week card shows the same net as the Calendar day panel"), JSON.stringify(calNet))
+      await tab("day")
+      await press(page.locator('[data-act="day-today"]'))
+      await settle()
+      const dayPill = await page.getByTestId("day-points").evaluate((el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(""))
+      expect(num(dayPill) === 70, step("P41: the card number of today equals the points pill of Daily"), dayPill)
+      await tab("main")
+
+      // -- Stats: the best streak and the top tags (Mac) --
+      if (phone) {
+        expect(await page.getByTestId("mini-stats").count() === 0 && (await text(page.getByTestId("streak"))).includes("2 day streak"), step("P41: the phone has no Stats card, the header card keeps the streak"))
+      } else {
+        const mini = await page.evaluate(() => ({ best: document.querySelector('[data-testid="mini-best"]').textContent, tags: [...document.querySelectorAll('[data-testid="mini-tag"]')].map((e) => [e.dataset.key, e.querySelector("b").textContent, Math.round(parseFloat(e.querySelector("i").style.width))]) }))
+        await tab("stats")
+        const stats = await page.evaluate(() => ({ best: document.querySelector(".orange-card small").textContent, tags: [...document.querySelectorAll('[data-testid="tag-points"]')].map((e) => [e.dataset.key, e.querySelector("b").textContent]) }))
+        expect(mini.best === "2 days" && stats.best === "Best 2 days" && mini.tags.map((t) => `${t[0]} ${t[1]}`).join() === "mind +45,health +30" && stats.tags.map((t) => `${t[0]} ${t[1]}`).join() === "mind +45,health +30", step("P41: the Stats card shows the best streak and the two top tags, the same as the Stats tab, and not the old round"), JSON.stringify({ mini, stats }))
+        expect(mini.tags[0][2] === 100 && mini.tags[1][2] === 67, step("P41: the tag bars have the size of their points"), JSON.stringify(mini.tags))
+        await tab("main")
+      }
+
+      // -- clicks: a card opens its tab, a day opens Calendar on that day, a card writes nothing --
+      const before = await counts()
+      await pressAt(page.getByTestId("mini-calendar"), { x: 3, y: 3 })
+      await settle()
+      expect(await page.getByTestId("tab-calendar").getAttribute("aria-current") === "page" && await page.getByTestId("calendar-label").isVisible(), step("P41: a click on the Calendar card opens Calendar"))
+      await tab("main")
+      await press(page.locator('[data-testid="mini-week-day"][data-date="2026-11-16"]'))
+      await settle()
+      const onMonday = await page.evaluate(() => ({ tab: document.querySelector('[data-testid="tab-calendar"]').getAttribute("aria-current"), pressed: document.querySelector('.cal-day[aria-pressed="true"]')?.dataset.date, head: document.querySelector('[data-testid="calendar-detail"] h3')?.textContent }))
+      expect(onMonday.tab === "page" && onMonday.pressed === "2026-11-16" && onMonday.head === "Monday, 16 Nov 2026", step("P41: a click on a day of the Week card opens Calendar on that day"), JSON.stringify(onMonday))
+      await p41Shot("calendar-day-opened")
+      await tab("main")
+      await press(page.getByTestId("mini-strip"))
+      await settle()
+      const onDaily = await page.evaluate(() => ({ tab: document.querySelector('[data-testid="tab-day"]').getAttribute("aria-current"), head: [...document.querySelectorAll('[data-testid="day-head"]')].map((e) => e.textContent).join("|") }))
+      expect(onDaily.tab === "page" && onDaily.head.includes("Today, Wed 18 Nov"), step("P41: a click on the Daily card opens Daily on today, even after Calendar showed another day"), JSON.stringify(onDaily))
+      await tab("main")
+      // The head is a real button: the keys reach it.
+      const keyed = phone ? "mini-day" : "mini-stats"
+      await page.locator(`[data-testid="${keyed}"] .mini-head`).focus()
+      await page.keyboard.press("Enter")
+      await settle()
+      expect(await page.getByTestId(`tab-${phone ? "day" : "stats"}`).getAttribute("aria-current") === "page", step(`P41: the head of the ${phone ? "Today" : "Stats"} card opens its tab with the Enter key`))
+      await tab("main")
+      const after = await counts()
+      expect(JSON.stringify(before) === JSON.stringify(after) && await page.locator(".mini-card [draggable], .mini-card [data-drop], .mini-card input").count() === 0, step("P41: the cards write nothing, take no drops and hold no field"), JSON.stringify({ before, after }))
+      const others = []
+      for (const key of ["day", "calendar", "stats", "tasks"]) { await tab(key); others.push(await cards.count()) }
+      await tab("main")
+      expect(others.every((n) => n === 0), step("P41: the cards show on Main only"), others.join())
+
+      // -- a tap changes the cards at once, and Undo changes them back --
+      await press(page.locator('.row[data-name="Run"] [data-act="tap"]'))
+      await settle()
+      const tapped = await page.evaluate(() => ({ blocks: document.querySelectorAll('[data-testid="mini-block"]').length, wed: document.querySelector('[data-testid="mini-week-day"][data-date="2026-11-18"] b').textContent, hd: document.querySelector('[data-testid="today"]').textContent, pill: document.querySelector('[data-testid="mini-points"]')?.textContent ?? null }))
+      expect(tapped.blocks === 6 && num(tapped.wed) === 90 && tapped.hd === "+90 today" && (phone || tapped.pill === "+90"), step("P41: a tap on Main adds a block and moves the points of today in the cards"), JSON.stringify(tapped))
+      await press(page.getByTestId("undo"))
+      await settle()
+      const undone = await page.evaluate(() => ({ blocks: document.querySelectorAll('[data-testid="mini-block"]').length, wed: document.querySelector('[data-testid="mini-week-day"][data-date="2026-11-18"] b').textContent }))
+      expect(undone.blocks === 5 && num(undone.wed) === 70, step("P41: Undo takes the block and the points back"), JSON.stringify(undone))
+
+      // -- the Now line moves on the tick of 15 seconds, without a redraw of the table --
+      // The first tick after the date jump of this block redraws the screen once, because the day changed. The second tick only moves the line.
+      await page.waitForFunction(() => !document.querySelector('[data-testid="toast"]').classList.contains("on"), null, { timeout: 9000 })
+      await page.clock.setFixedTime(new Date("2026-11-18T16:30:00-05:00"))
+      await page.waitForFunction(() => document.querySelector('[data-testid="mini-now"]')?.style.left === "58.33%", null, { timeout: 25000 }).catch(() => {})
+      await page.evaluate(() => { document.querySelector(".main-list").dataset.p41 = "same" })
+      await page.clock.setFixedTime(new Date("2026-11-18T17:30:00-05:00"))
+      await page.waitForFunction(() => document.querySelector('[data-testid="mini-now"]')?.style.left === "63.89%", null, { timeout: 25000 }).catch(() => {})
+      const moved = await page.evaluate(() => ({ left: document.querySelector('[data-testid="mini-now"]')?.style.left, same: document.querySelector(".main-list")?.dataset.p41 }))
+      expect(moved.left === "63.89%" && moved.same === "same", step("P41: the Now line moves to 17:30 on the next tick and the task table is not redrawn"), JSON.stringify(moved))
+      await page.clock.setFixedTime(new Date("2026-11-18T14:30:00-05:00"))
+      await tab("day")
+      await tab("main")
+
+      // -- weather: icons from the forecast that Calendar holds, no extra request --
+      await settings("calendar")
+      if (await page.getByTestId("weather-switch").getAttribute("aria-pressed") === "true") await press(page.getByTestId("weather-switch"))
+      await tab("main")
+      expect(await page.locator('[data-testid="mini-wx"]').count() === 0, step("P41: with the weather off the Week card shows no weather icon"))
+      await page.evaluate(() => {
+        const real = window.fetch.bind(window)
+        window.__p41wx = { forecast: 0 }
+        window.fetch = async (input, init) => {
+          const u = new URL(typeof input === "string" ? input : input.url, location.href)
+          const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } })
+          // Da Nang, not Hue: the P32 block saved a forecast for Hue, and a saved forecast for the same place means no request.
+          if (u.hostname === "geocoding-api.open-meteo.com") return json({ results: [{ name: "Da Nang", latitude: 16.05, longitude: 108.2, timezone: "Asia/Ho_Chi_Minh" }] })
+          if (u.hostname === "api.open-meteo.com") {
+            window.__p41wx.forecast++
+            const days = [18, 19, 20, 21, 22, 23, 24].map((d) => `2026-11-${d}`)
+            return json({ daily: { time: days, weather_code: [61, 0, 3, 2, 71, 95, 45], temperature_2m_max: [18, 19, 20, 17, 2, 21, 22], temperature_2m_min: [12, 11, 10, 9, -3, 14, 15], precipitation_probability_max: [60, 10, 29, 30, 80, 30, null] }, hourly: { time: [], weather_code: [], temperature_2m: [], precipitation_probability: [] } })
+          }
+          return real(input, init)
+        }
+      })
+      await settings("calendar")
+      await page.getByTestId("weather-place").fill("Da Nang")
+      await page.getByTestId("weather-place").press("Enter")
+      await page.waitForFunction(() => document.querySelector('[data-testid="weather-place-note"]')?.textContent !== "Looking up\u2026")
+      // A found place turns the weather on only when nobody chose the switch before. An earlier block chose it, so press it.
+      if (await page.getByTestId("weather-switch").getAttribute("aria-pressed") !== "true") await press(page.getByTestId("weather-switch"))
+      await page.waitForFunction(() => document.querySelector('[data-testid="weather-switch"]')?.getAttribute("aria-pressed") === "true")
+      await tab("main")
+      await page.waitForFunction((isPhone) => isPhone || document.querySelectorAll('[data-testid="mini-wx"]').length === 5, phone).catch(() => {})
+      const wx = await page.evaluate(() => ({ icons: [...document.querySelectorAll('[data-testid="mini-wx"]')].map((e) => e.className.replace("mini-wx ", "")), labels: [...document.querySelectorAll('[data-testid="mini-week-day"]')].map((e) => e.getAttribute("aria-label")), requests: window.__p41wx.forecast }))
+      expect(phone ? wx.icons.length === 0 : wx.icons.join() === "wx-rain,wx-clear,wx-cloudy,wx-partly,wx-snow", step(`P41: with the weather on the Week card ${phone ? "keeps the phone strip free of icons" : "shows one colored icon for today and each day to come, and none for the days before"}`), wx.icons.join())
+      expect(wx.labels[2].includes("Light rain, high 18\u00b0, low 12\u00b0, rain 60%") && wx.labels[3].includes("Clear sky, high 19\u00b0, low 11\u00b0"), step("P41: the name of a day gives the weather words"), wx.labels[2])
+      await p41Shot("weather-light")
+      await tab("calendar")
+      await press(page.locator('[data-act="calendar-view"][data-v="week"]'))
+      const calLabels = await page.evaluate(() => ["2026-11-18", "2026-11-19", "2026-11-20"].map((d) => document.querySelector(`.cal-day[data-date="${d}"]`)?.getAttribute("aria-label")))
+      expect(calLabels.join("|") === wx.labels.slice(2, 5).join("|"), step("P41: the weather words of the cards are the ones of the Calendar cells"), JSON.stringify(calLabels))
+      await tab("main")
+      await tab("calendar")
+      await tab("main")
+      const requests = await page.evaluate(() => window.__p41wx.forecast)
+      expect(requests === 1, step("P41: the cards make no weather request of their own"), String(requests))
+      await settings("calendar")
+      await press(page.getByTestId("weather-switch"))
+      await tab("main")
+
+      // -- dark --
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="dark"]'))
+      await tab("main")
+      const dark = await geom()
+      expect(dark.inside && dark.partsInside && dark.noScroll && dark.page, step("P41: the cards fit in the dark theme"), JSON.stringify(dark))
+      await p41Shot("main-dark")
+
+      // -- Mac sizes: Compact, Normal and Large keep the cards low --
+      if (!phone) {
+        for (const size of ["compact", "large", "normal"]) {
+          await settings()
+          await press(page.locator(`[data-act="row-size"][data-v="${size}"]`))
+          await tab("main")
+          const s = await geom()
+          expect(s.ids === "mini-day,mini-calendar,mini-stats" && s.inside && s.partsInside && s.noScroll && s.page && s.wrapRem <= 6.5 && s.rowBottom > 0 && s.rowBottom <= s.innerH, step(`P41: at the ${size} size the three cards fit, stay under 6.5 rem and leave the first task row on the screen`), JSON.stringify(s))
+          await p41Shot(`main-${size}-dark`)
+        }
+      }
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+
+      // -- narrow rooms: the phone at 360 px and 150%, the Mac at its smallest window with Pending open --
+      for (const theme of ["light", "dark"]) {
+        await settings()
+        await press(page.locator(`[data-act="theme"][data-v="${theme}"]`))
+        await press(page.locator('[data-act="settings-close"]'))
+        if (phone) await page.setViewportSize({ width: 360, height: 780 })
+        else await page.setViewportSize({ width: 1060, height: 800 })
+        await settings()
+        await setZoom(150)
+        await press(page.locator('[data-act="settings-close"]'))
+        await tab("main")
+        if (!phone) {
+          if (await page.locator(".pending-square:not([hidden])").count()) await press(page.locator(".pending-square:not([hidden])"))
+          await settle()
+        }
+        const n = await geom()
+        expect(n.inside && n.partsInside && n.noScroll && n.page, step(`P41: at ${phone ? "360 px" : "1060 px with Pending open"} and 150% the ${theme} cards fit with no overflow`), JSON.stringify(n))
+        if (phone) expect(n.cardRem.split("/").every((h) => Number(h) <= 3.9) && n.wrapRem <= 8, step(`P41: at 360 px and 150% the ${theme} strips stay low`), JSON.stringify(n))
+        await p41Shot(`narrow-${theme}-150`)
+        if (!phone && await page.getByTestId("pending-fold-square").count()) await press(page.getByTestId("pending-fold-square").first())
+        await settings()
+        await press(page.locator('[data-act="sizes-reset"]'))
+        await press(page.locator('[data-act="settings-close"]'))
+        await page.setViewportSize(phone ? { width: 393, height: 851 } : { width: 1280, height: 800 })
       }
       await settings()
       await press(page.locator('[data-act="theme"][data-v="light"]'))

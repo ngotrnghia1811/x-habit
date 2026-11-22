@@ -5,6 +5,7 @@ import { fmt, signed } from "../data/format"
 import type { Task, Timer } from "../data/types"
 import { focusStrip } from "./focus-strip"
 import { esc, ibtn, ic } from "./icons"
+import { mainCards, type CardLook } from "./main-cards"
 import { matchesTag, tagChips } from "./tags"
 import type { ViewData } from "./view-state"
 
@@ -84,7 +85,8 @@ function row(v: ViewData, t: Task, depth: number, group: boolean, open: boolean,
  <span class="chv" ${group ? `role="button" tabindex="0" data-act="toggle" aria-label="${open ? "Collapse" : "Expand"} ${esc(t.name)}" aria-expanded="${open}"` : ""}>${group ? ic("chev", 16) : ""}</span><span class="ico">${ic(t.icon, 18)}</span><span class="nm"><b title="${esc(t.name)}">${esc(t.name)}</b><small>${meta(v, t)}</small><span class="row-progress"><span class="desktop-streak">${streak}${chain(v, t, "chain-text")}</span>${taskBar(v, t)}</span></span>${btn}<span class="row-subtotal ${(info?.subtotal ?? 0) < 0 ? "neg" : ""}">${fmt(info?.subtotal ?? 0)}</span><span class="row-actions"><button class="pen" data-act="edit" aria-label="Edit ${esc(t.name)}" title="Edit">${ic("edit", 16)}</button><button class="pen" data-act="row-menu" aria-label="Actions for ${esc(t.name)}" aria-haspopup="menu" title="Task actions">${ic("more", 16)}</button></span>${focusCell(t, timer, minutes)}</div>`
 }
 
-export function mainTab(v: ViewData, now = Date.now()): { html: string; pct: number } {
+// look: the small cards of Daily, Calendar and Stats under the header (Q-A 43.4). Without it, no cards draw.
+export function mainTab(v: ViewData, now = Date.now(), look?: CardLook): { html: string; pct: number } {
   const h = header(v)
   const { d, ui } = v
   const timer = currentTimer(v.s.timers ?? [])
@@ -107,5 +109,6 @@ export function mainTab(v: ViewData, now = Date.now()): { html: string; pct: num
     ? out.join("") || '<p class="empty">No task with this tag.</p>'
     : `<div class="empty" data-testid="empty"><p>No tasks yet. Add the first habit that you want to count.</p>${ibtn("addtask", "plus", "New task", { tone: "ac" })}</div>`
   const strip = focusStrip(timer, d.byId, v.s.settings, now)
-  return { html: `<div class="main-workspace">${h.html}${strip}${tagChips(v.s.tags, ui.tag)}<div class="main-table-scroll"><div class="list main-list"><div class="main-table-head" aria-hidden="true"><span>Name</span><span>Value</span><span>This round</span><span>Streak / goal</span><span>Actions</span><span>Focus</span></div>${body}</div></div></div>`, pct: h.pct }
+  const cards = look ? mainCards(v, look, now) : ""
+  return { html: `<div class="main-workspace">${h.html}${strip}${cards}${tagChips(v.s.tags, ui.tag)}<div class="main-table-scroll"><div class="list main-list"><div class="main-table-head" aria-hidden="true"><span>Name</span><span>Value</span><span>This round</span><span>Streak / goal</span><span>Actions</span><span>Focus</span></div>${body}</div></div></div>`, pct: h.pct }
 }

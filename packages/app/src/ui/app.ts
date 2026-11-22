@@ -3,6 +3,7 @@ import { LOCAL, type Store } from "../data/actions"
 import { derive, roundChains, type Derived } from "../data/derive"
 import { logEntries, snapshot } from "../data/doc"
 import { addDays, dayStart } from "../data/derive"
+import { stripPercent } from "../data/main-cards"
 import { moveMonth, type ChartRange } from "../data/stats"
 import { clampHour, editableDay, EDIT_DAYS_TEXT, endCheck, endClock, endFromText, entryTask, fitHourRem, HEAD_REM, hourRemFor, loadDayView, RULER_PAD_REM, saveDayView, tapEnd, TAP_LEN_RANGE, taskChoices, type DayEntry } from "../data/day"
 import { fmt, signed } from "../data/format"
@@ -326,7 +327,8 @@ export class App {
     const scroll = this.view.scrollTop
     let pct: number | null = null
     if (this.ui.tab === "main") {
-      const m = mainTab(v)
+      // The small cards of Daily, Calendar and Stats (Q-A 43.4). The weather is the cache that Calendar uses. No extra request.
+      const m = mainTab(v, Date.now(), { desktop: matchMedia(DESKTOP_LAYOUT).matches, weather: this.weather.view() })
       this.view.innerHTML = m.html
       pct = m.pct
     } else if (this.ui.tab === "tasks") {
@@ -582,6 +584,11 @@ export class App {
     if (changed) this.dayEntry = null
     if (this.pointerDown && !changed) return
     if (changed || this.ui.tab === "day") this.render()
+    // Main only moves the Now line of its Today strip. A full redraw would drop a hover or an open field (Q-A 43.4).
+    else if (this.ui.tab === "main") {
+      const percent = `${stripPercent(Date.now(), today)}%`
+      for (const line of this.view.querySelectorAll<HTMLElement>(".mini-now")) line.style.left = percent
+    }
   }
 
   // The Daily box takes the free height of the view. Fit day sets the hour height from that box,
@@ -1021,6 +1028,24 @@ export class App {
       case "stats-range":
         this.ui.statsRange = v as ChartRange
         this.render()
+        return
+      // A small card of Main opens its tab (Q-A 43.4). Daily and Calendar open on today, like the card shows.
+      case "mini-open":
+        if (v === "day" || v === "calendar" || v === "stats") {
+          if (v !== "stats") this.ui.calendarDay = dayStart(Date.now())
+          this.ui.tab = v
+          this.ui.menu = null
+          this.render()
+          this.view.scrollTop = 0
+        }
+        return
+      // A day of the Week card opens Calendar on that day (Q-A 43.4).
+      case "mini-day":
+        this.ui.calendarDay = dayStart(Number(v))
+        this.ui.tab = "calendar"
+        this.ui.menu = null
+        this.render()
+        this.view.scrollTop = 0
         return
       case "calendar-view":
         this.ui.calendarView = v === "week" ? "week" : "month"

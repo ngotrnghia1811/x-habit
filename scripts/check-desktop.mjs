@@ -734,7 +734,8 @@ try {
   // ---- P26: small icon buttons, edit taps on Daily, edit one-off tasks (Q-A 25.1, Q-A 26.2 to 26.5) ----
   const p26Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `desktop-p26-${name}.png`) })
   const textButtons = () => page.evaluate(() => {
-    const skip = ".tab, .top-sync, .seg button, .chip, .pending-fold, .day-now, .day-option, .cal-day, .vb, .pending-square, .menu button, .settings-sections button, .settings-nav button"
+    // .mini-head is the title of a small card on Main ("Daily · today"), as in the approved picture (Q-A 43.4).
+    const skip = ".tab, .top-sync, .seg button, .chip, .pending-fold, .day-now, .day-option, .cal-day, .vb, .pending-square, .menu button, .settings-sections button, .settings-nav button, .mini-head"
     return [...document.querySelectorAll("button")].filter((el) => el.getBoundingClientRect().width > 0 && !el.matches(skip) && /[A-Za-z]{3,}/.test(el.textContent)).map((el) => `${el.dataset.act || el.dataset.testid || el.className}:${el.textContent.trim().slice(0, 20)}`)
   })
   const iconButtons = () => page.evaluate(() => [...document.querySelectorAll(".ib:not(.side-toggle), .pen")].filter((el) => el.getBoundingClientRect().width > 0).map((el) => ({ w: Math.round(el.getBoundingClientRect().width), h: Math.round(el.getBoundingClientRect().height), label: el.getAttribute("aria-label") || el.title })))
@@ -2019,6 +2020,133 @@ try {
     await dialog.waitFor({ state: "detached", timeout: 3000 })
     await page.waitForTimeout(200)
     expect(await row.count() === 0 && await total() === total0, "P42: Electron dark theme: the erase works and the total is back")
+    await settings(page)
+    await page.locator('[data-act="theme"][data-v="light"]').click()
+    await tab(page, "main")
+  }
+
+  // ---- P41: Main shows the three small cards of Daily, Calendar and Stats in Electron (Q-A 42.7, Q-A 43.4) ----
+  // The block only reads and clicks. It leaves the data as it found it.
+  {
+    const p41Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `desktop-p41-${name}.png`) })
+    const num = (text) => Number(String(text).replace("\u2212", "-").replace("+", "").replace(/,/g, "").replace(/ points$/, ""))
+    const counts = () => page.evaluate(() => window.__xhabitCheck.docCounts())
+    await settings(page)
+    await page.locator('[data-act="sizes-reset"]').click()
+    await page.locator('[data-act="theme"][data-v="light"]').click()
+    await tab(page, "main")
+    const geom = () => page.evaluate(() => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+      const r = (el) => el.getBoundingClientRect()
+      const wrap = document.querySelector('[data-testid="main-cards"]')
+      const vr = r(document.querySelector(".view")), w = r(wrap)
+      const cs = [...wrap.children].map((c) => ({ id: c.dataset.testid, box: r(c), sw: c.scrollWidth - c.clientWidth, el: c }))
+      const parts = cs.flatMap((c) => [...c.el.querySelectorAll(".mini-head, .mini-strip, .mini-hours, .mini-week, .mini-wd, .mini-line, .mini-tag")].map((el) => ({ card: c.box, box: r(el) })))
+      const row = document.querySelector(".main-list .row")
+      return {
+        ids: cs.map((c) => c.id).join(),
+        inside: cs.every((c) => c.box.left >= vr.left - 0.5 && c.box.right <= vr.right + 0.5),
+        partsInside: parts.every((p) => p.box.left >= p.card.left - 0.5 && p.box.right <= p.card.right + 0.5 && p.box.top >= p.card.top - 0.5 && p.box.bottom <= p.card.bottom + 0.5),
+        noScroll: cs.every((c) => c.sw <= 1),
+        page: document.documentElement.scrollWidth <= innerWidth + 1,
+        below: r(document.querySelector(".hd")).bottom <= w.top + 0.5,
+        above: w.bottom <= r(document.querySelector(".main-list")).top + 0.5,
+        sameRow: cs.every((c) => Math.abs(c.box.top - cs[0].box.top) < 1),
+        rows: document.querySelectorAll(".main-list .row").length,
+        wrapRem: +(w.height / rem).toFixed(2),
+        rowBottom: row ? Math.round(r(row).bottom) : -1, innerH: innerHeight,
+      }
+    })
+    const g = await geom()
+    expect(g.ids === "mini-day,mini-calendar,mini-stats" && g.sameRow && g.below && g.above && g.rows > 0 && g.page, "P41: Electron Main shows the Daily, Calendar and Stats cards in one row between the header and the task table", JSON.stringify(g))
+    expect(g.inside && g.partsInside && g.noScroll && g.wrapRem <= 6.5 && g.rowBottom > 0 && g.rowBottom <= g.innerH, "P41: Electron every part sits inside its card, the cards stay under 6.5 rem and the first task row stays on the screen", JSON.stringify(g))
+    await p41Shot("main-light")
+
+    // The Today card, the Week card and the Stats card show what the other tabs show.
+    const mini = await page.evaluate(() => {
+      const strip = document.querySelector('[data-testid="mini-strip"]')
+      const pill = document.querySelector('[data-testid="mini-points"]')
+      const week = [...document.querySelectorAll('[data-testid="mini-week-day"]')].map((e) => ({ date: e.dataset.date, num: e.querySelector("b").textContent, today: e.getAttribute("aria-current") === "date", letter: e.querySelector("small")?.textContent ?? "" }))
+      const d = new Date(), pad = (n) => String(n).padStart(2, "0")
+      return {
+        blocks: strip.querySelectorAll('[data-testid="mini-block"]').length, now: document.querySelectorAll('[data-testid="mini-now"]').length,
+        pill: pill ? pill.textContent : null, hours: document.querySelector(".mini-hours")?.textContent ?? "", week, todayKey: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+        best: document.querySelector('[data-testid="mini-best"]').textContent,
+        tags: [...document.querySelectorAll('[data-testid="mini-tag"]')].map((e) => [e.dataset.key, e.querySelector("b").textContent]),
+        header: document.querySelector('[data-testid="today"]').textContent,
+      }
+    })
+    const mondayFirst = new Date(`${mini.week[0].date}T12:00:00`).getDay() === 1
+    const todayCells = mini.week.filter((c) => c.today)
+    expect(mini.week.length === 7 && mondayFirst && todayCells.length === 1 && todayCells[0].date === mini.todayKey && mini.week.map((c) => c.letter).join("") === "MTWTFSS" && mini.hours === "06121824" && mini.now === 1, "P41: Electron the Week card lists seven days from Monday with today marked, and the Today strip has the hours and the Now line", JSON.stringify({ week: mini.week.map((c) => [c.date.slice(5), c.num, c.today]), hours: mini.hours, now: mini.now }))
+    await tab(page, "day")
+    await page.locator('[data-act="day-today"]').click()
+    await page.waitForTimeout(150)
+    const dayPill = await page.getByTestId("day-points").evaluate((el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(""))
+    // Daily may show yesterday above today, so count the events of the section of today only.
+    const blocksOnDaily = await page.locator(`.day-sec[data-day="${mini.todayKey}"] .day-event[data-tap-id]`).count()
+    expect(num(dayPill) === num(mini.pill) && (num(mini.pill) === num(mini.header.replace(" today", ""))), "P41: Electron the points of the Daily card equal the Daily pill and the header of Main", JSON.stringify({ card: mini.pill, pill: dayPill, header: mini.header }))
+    expect(mini.blocks === blocksOnDaily, "P41: Electron the Today strip draws one block for each tap that Daily shows for today", JSON.stringify({ blocks: mini.blocks, daily: blocksOnDaily }))
+    await tab(page, "calendar")
+    await page.locator('[data-act="calendar-today"]').click()
+    await page.locator('[data-act="calendar-view"][data-v="week"]').click()
+    const calNet = []
+    for (const c of mini.week) {
+      await page.locator(`.cal-day[data-date="${c.date}"]`).click()
+      await page.waitForTimeout(80)
+      calNet.push((await page.getByTestId("calendar-net").textContent()).trim())
+    }
+    await page.locator('[data-act="calendar-view"][data-v="month"]').click()
+    expect(mini.week.every((c, i) => c.num === "\u00b7" || num(c.num) === num(calNet[i])), "P41: Electron each day of the Week card shows the net of the Calendar day panel", JSON.stringify({ week: mini.week.map((c) => c.num), calendar: calNet }))
+    await tab(page, "stats")
+    const stats = await page.evaluate(() => ({ best: document.querySelector(".orange-card small").textContent, tags: [...document.querySelectorAll('[data-testid="tag-points"]')].map((e) => [e.dataset.key, e.querySelector("b").textContent]) }))
+    const topTags = stats.tags.slice(0, 2)
+    expect(stats.best.replace(/^Best /, "") === mini.best && JSON.stringify(topTags.map((t) => t.join(" "))) === JSON.stringify(mini.tags.map((t) => t.join(" "))), "P41: Electron the Stats card shows the best streak and the top tags of the Stats tab", JSON.stringify({ mini: [mini.best, mini.tags], stats: [stats.best, topTags] }))
+    await tab(page, "main")
+
+    // A click opens the tab, a click on a day opens Calendar on that day, the cards write nothing.
+    const before = await counts()
+    await page.getByTestId("mini-calendar").click({ position: { x: 3, y: 3 } })
+    await page.waitForTimeout(150)
+    expect(await page.getByTestId("tab-calendar").getAttribute("aria-current") === "page" && await page.getByTestId("calendar-label").isVisible(), "P41: Electron a click on the Calendar card opens Calendar")
+    await tab(page, "main")
+    const target = mini.week[0].date
+    await page.locator(`[data-testid="mini-week-day"][data-date="${target}"]`).click()
+    await page.waitForTimeout(150)
+    const onDay = await page.evaluate(() => ({ tab: document.querySelector('[data-testid="tab-calendar"]').getAttribute("aria-current"), pressed: document.querySelector('.cal-day[aria-pressed="true"]')?.dataset.date }))
+    expect(onDay.tab === "page" && onDay.pressed === target, "P41: Electron a click on a day of the Week card opens Calendar on that day", JSON.stringify({ onDay, target }))
+    await tab(page, "main")
+    await page.getByTestId("mini-strip").click()
+    await page.waitForTimeout(150)
+    expect(await page.getByTestId("tab-day").getAttribute("aria-current") === "page", "P41: Electron a click on the Today strip opens Daily")
+    await tab(page, "main")
+    await page.locator('[data-testid="mini-stats"] .mini-head').focus()
+    await page.keyboard.press("Enter")
+    await page.waitForTimeout(150)
+    expect(await page.getByTestId("tab-stats").getAttribute("aria-current") === "page", "P41: Electron the head of the Stats card opens Stats with the Enter key")
+    await tab(page, "main")
+    expect(JSON.stringify(before) === JSON.stringify(await counts()) && await page.locator(".mini-card [draggable], .mini-card [data-drop], .mini-card input").count() === 0, "P41: Electron the cards write nothing, take no drops and hold no field", JSON.stringify({ before, after: await counts() }))
+    const others = []
+    for (const key of ["day", "calendar", "stats", "tasks"]) { await tab(page, key); others.push(await page.getByTestId("main-cards").count()) }
+    await tab(page, "main")
+    expect(others.every((n) => n === 0), "P41: Electron the cards show on Main only", others.join())
+
+    // Compact and Large rows, then the dark theme.
+    for (const size of ["compact", "large"]) {
+      await settings(page)
+      await page.locator(`[data-act="row-size"][data-v="${size}"]`).click()
+      await tab(page, "main")
+      const s = await geom()
+      expect(s.ids === "mini-day,mini-calendar,mini-stats" && s.inside && s.partsInside && s.noScroll && s.page && s.wrapRem <= 6.5 && s.rowBottom > 0 && s.rowBottom <= s.innerH, `P41: Electron with ${size} rows the three cards fit and leave the first task row on the screen`, JSON.stringify(s))
+      if (size === "large") await p41Shot("main-large-light")
+    }
+    await settings(page)
+    await page.locator('[data-act="sizes-reset"]').click()
+    await page.locator('[data-act="theme"][data-v="dark"]').click()
+    await tab(page, "main")
+    const dark = await geom()
+    expect(dark.ids === "mini-day,mini-calendar,mini-stats" && dark.inside && dark.partsInside && dark.noScroll && dark.page, "P41: Electron the cards fit in the dark theme", JSON.stringify(dark))
+    await p41Shot("main-dark")
     await settings(page)
     await page.locator('[data-act="theme"][data-v="light"]').click()
     await tab(page, "main")
