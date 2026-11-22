@@ -2,6 +2,54 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-22 Unit P39 Stats without the twin card (239bd46)
+
+- Remove the Stats card "This round". The Round card shows the same number (Q-A 42.4).
+- Write "1 day" for a count of one in the Streak card and the task streak rows (Q-A 42.4).
+- Main verification: unit_check P39.1 passed five scripted checks. aki-main looked at the phone at 360 px 150% and at Electron.
+
+## 2026-11-22 Unit P37 New round hides older rounds (eba96b5)
+
+- After New round, every screen shows only the current round. Stats keeps the round list. Nothing is deleted (Q-A 40.7).
+  - Streaks, days clean and chains restart at the round start with no break value.
+  - One filter, `sinceRound` in `derive.ts`, serves every view and the hub alerts.
+- Keep the builder details: the cut is the moment of New round, each round is scored alone, a done one-off stays done (Q-A 42.4).
+- Main verification: unit_check P37.1 passed five scripted checks. A test on a read-only copy of the real data gave 22 PASS.
+- The live hub restarted with the new shared code.
+
+## 2026-11-22 Unit P38 Phone update button (42a2f7f)
+
+- Show an amber reload button on the phone top bar when a new version waits. Only a tap reloads (Q-A 40.8).
+- Add `pnpm build:served`. It rebuilds the app that the hub serves to the phone.
+- Keep the builder details (Q-A 42.3).
+- Main verification: unit_check P38.1 passed. Two old drag rows of check:app failed once and passed on the rerun.
+- Not verified: a real Android update over HTTPS.
+
+## 2026-11-21 Unit P35 Task reminders in the task Edit panel (9384381)
+
+- Move task reminders from Settings into the Reminders field of the task Edit panel (Q-A 39.3, Q-A 40.5).
+- Settings, Notifications keeps only the app-wide alerts.
+- Keep the builder details (Q-A 42.3). The live hub restarted.
+- Main verification: unit_check P35.1 passed five scripted checks. A real-data copy test gave 14 PASS.
+- Not verified: a real phone alert.
+
+## 2026-11-21 Unit P34 Top bar on every tab (f29c0af)
+
+- Add a top bar to every tab: tab name, date, sync dot, Undo, Redo and the cog (Q-A 39.3, Q-A 40.4).
+- Make the zoom number a typed field (Q-A 40.6).
+- Let the phone page shrink above the keyboard. A focused field scrolls into view (Q-A 40.6).
+- Keep the builder details (Q-A 42.2).
+- Main verification: unit_check P34.1 passed five scripted checks. A real-data copy test gave 21 PASS.
+- Not verified: a real Android keyboard.
+
+## 2026-11-21 Unit P36 Pending drag fix and floating phone Pending (95bd339)
+
+- On the Mac, drag a Pending row from anywhere on the row (Q-A 40.2).
+- On the phone, Pending is a floating panel that moves, resizes and folds into a square (Q-A 40.3).
+- Keep the builder details (Q-A 42.2).
+- Main verification: unit_check P36.1 passed. A drag on a real-data copy logged a tap.
+- Not verified: real phone touch and a real trackpad.
+
 ## 2026-11-21 Unit P10 Notifications (487afa8)
 
 - Add a Notifications section in Settings with a switch for each device (Q-A 5.3, Q-A 37.5).
