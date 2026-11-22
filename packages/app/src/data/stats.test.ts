@@ -131,9 +131,9 @@ describe("points, charts and streaks", () => {
 
   it("retains rounds and assigns late arrivals and boundary taps by their saved times", () => {
     const s = snapshot([tap("late", 20, -11), tap("boundary", -30, -10, { time: day(-10) }), tap("before", 7, -10, { time: day(-10) - 1 }), tap("off", 99, 0, { mark: "undone" })])
-    expect(roundHistory(s).map((r) => [r.round.number, r.total, r.end])).toEqual([[2, -30, null], [1, 27, day(-10)]])
+    expect(roundHistory(s, NOW).map((r) => [r.round.number, r.total, r.end])).toEqual([[2, -30, null], [1, 27, day(-10)]])
     s.taps.push(tap("later-arrival", 5, -30))
-    expect(roundHistory(s)[1]?.total).toBe(32)
+    expect(roundHistory(s, NOW)[1]?.total).toBe(32)
     expect(s.rounds).toHaveLength(2)
   })
 

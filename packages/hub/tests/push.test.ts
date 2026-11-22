@@ -173,6 +173,21 @@ describe("the schedule", () => {
     await w.push.tick()
     expect(w.sent).toHaveLength(0)
   })
+  it("follows the round start: a good tap before the new round is no good tap today (Q-A 40.7)", async () => {
+    const w = await world()
+    await w.post("/push/subscribe", w.device.body("http://127.0.0.1:9/a"))
+    w.clock.t = new Date(2026, 10, 15, 13, 0).getTime()
+    w.store.tap(w.read.id)
+    w.clock.t = evening()
+    await w.push.tick()
+    expect(w.sent).toHaveLength(0)
+    // The user starts a new round. The hub reads the same rule as the app, so the reminder is due again.
+    w.clock.t = evening() + 60_000
+    w.store.newRound()
+    await w.push.tick()
+    expect(w.sent).toHaveLength(1)
+    expect(JSON.parse(w.sent[0]!.text).body).toBe("No good tap yet today. Start a streak today.")
+  })
   it("sends a task reminder from the shared rules and skips it after the task is done", async () => {
     const w = await world()
     w.store.setAlertSwitch("streak", false)

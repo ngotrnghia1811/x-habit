@@ -1009,6 +1009,40 @@ try {
     .catch((error) => firstLine(error))
   expect(worker === `${BASE}/service-worker.js`, phone.step("the service worker registers on http://127.0.0.1"), worker)
 
+  // ---- P37: a round started on the Mac hides the old data on the phone, and Undo brings it back (Q-A 40.7) ----
+  {
+    const t0 = await mac.total()
+    expect(Number(t0) !== 0 && (await phone.waitTotal(t0)) === t0, mac.step("P37: both devices show the total of Round 1 before the New round"), t0)
+    const phoneStats = async () => {
+      await phone.tab("stats")
+      return { all: ((await phone.page.getByTestId("stats-all").textContent()) ?? "").trim(), streak: ((await phone.page.getByTestId("stats-streak").textContent()) ?? "").trim(), rows: await phone.page.getByTestId("click-log").locator(".log-row").count(), rounds: await phone.page.locator(".round-row").count() }
+    }
+    const before = await phoneStats()
+    expect(before.all === t0 && before.rounds === 1 && before.rows > 1, phone.step("P37: before the New round, the phone Stats shows Round 1 and a click log of more than one row"), JSON.stringify(before))
+    await mac.tab("stats")
+    await mac.press(mac.page.getByTestId("round-history").locator('[data-act="newround"]'))
+    await mac.page.getByTestId("ask-ok").waitFor()
+    await mac.press(mac.page.getByTestId("ask-ok"))
+    expect((await phone.waitTotal("0")) === "0" && (await mac.waitTotal("0")) === "0", phone.step("P37: the New round on the Mac gives total 0 on the phone and on the Mac"), await phone.total())
+    const after = await phoneStats()
+    const list = ((await phone.page.getByTestId("round-history").textContent()) ?? "")
+    expect(/^[+−-]?0$/.test(after.all) && after.streak === "0 days" && after.rows === 1 && after.rounds === 2 && list.includes("Round 1") && list.includes(`+${t0}`), phone.step("P37: the phone Stats shows 0, a 0 day streak, one log row and Round 1 in the round list"), JSON.stringify(after))
+    await phone.shot("p37-stats-after-round")
+    await phone.tab("day")
+    const dailyTaps = await phone.page.locator('[data-testid="day-event"]').count()
+    await phone.tab("calendar")
+    const calendarTaps = await phone.page.getByTestId("calendar-tap").count()
+    expect(dailyTaps === 0 && calendarTaps === 0, phone.step("P37: the phone Daily and Calendar show no tap of Round 1"), `${dailyTaps} ${calendarTaps}`)
+    await phone.tapTask("Push-ups", 1)
+    const t1 = await phone.total()
+    expect(Number(t1) > 0 && (await mac.waitTotal(t1)) === t1, mac.step("P37: a tap on the phone counts in Round 2 and shows on the Mac"), t1)
+    await mac.press(mac.page.getByTestId("undo"))
+    const back = await mac.total()
+    expect(Number(back) >= Number(t0) && (await phone.waitTotal(back)) === back && await phone.roundCount() === 1, phone.step("P37: Undo of the New round on the Mac brings the old data back on the phone"), `${t0} ${t1} ${back}`)
+    await phone.tab("main")
+    await mac.tab("main")
+  }
+
   // ---- P38: the hub serves a newer build, so the phone shows the update button, and a tap switches to it (Q-A 40.8) ----
   // The check changes the worker file of this run's build for a moment and puts it back. packages/app/dist is not left changed.
   const workerFile = path.join(ROOT, "packages", "app", "dist", "service-worker.js")

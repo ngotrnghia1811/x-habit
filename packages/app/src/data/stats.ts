@@ -1,5 +1,5 @@
 import { points } from "./chain"
-import { addDays, counts, dayStart, roundOf, streakOfDays, tagsOf } from "./derive"
+import { addDays, counts, dayStart, roundOf, roundScore, streakOfDays, sumTaps, tagsOf } from "./derive"
 import type { LogEntry, Round, Snapshot, Tap } from "./types"
 
 // Local calendar arithmetic. No UTC date strings or fixed-length days.
@@ -88,15 +88,20 @@ export interface RoundPoints {
   total: number
 }
 
-export function roundHistory(s: Snapshot): RoundPoints[] {
+// The list keeps every round. Each round is scored alone, as of its end, so its total is what it showed as the
+// current round (Q-A 40.7). Takes the raw taps of the document.
+export function roundHistory(s: Snapshot, now: number): RoundPoints[] {
   const rows = [...s.rounds].sort((a, b) => a.start - b.start || a.number - b.number || compareIds(a.id, b.id))
-  const totals = new Map<string, number>()
+  const taps = new Map<string, Tap[]>()
   for (const tap of s.taps) {
     if (!counts(tap)) continue
     const round = roundOf(rows, tap.time)
-    if (round) totals.set(round.id, (totals.get(round.id) ?? 0) + points(tap))
+    if (round) taps.set(round.id, [...(taps.get(round.id) ?? []), tap])
   }
-  return rows.map((round, i) => ({ round, end: rows[i + 1]?.start ?? null, total: totals.get(round.id) ?? 0 })).reverse()
+  return rows.map((round, i) => {
+    const end = rows[i + 1]?.start ?? null
+    return { round, end, total: sumTaps(roundScore(taps.get(round.id) ?? [], end === null ? now : Math.min(now, end - 1))) }
+  }).reverse()
 }
 
 export function statsData(s: Snapshot, now: number, tag: string) {

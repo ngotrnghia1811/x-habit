@@ -1,11 +1,11 @@
 import type * as Y from "yjs"
-import { scoreTaps, specOf } from "./chain"
-import { canMoveInto, currentRound, nextTagColor, placeTask, roundTaps, sumTaps, type DropPlace } from "./derive"
+import { specOf } from "./chain"
+import { canMoveInto, currentRound, nextTagColor, placeTask, type DropPlace } from "./derive"
 import { dayEndOf, EDIT_DAYS_TEXT, editableDay, endCheck, endClock, TAP_LEN_RANGE, tapEnd } from "./day"
 import { cleanAlerts, daysText, MAX_REMINDERS, validTime } from "./alerts"
 import { cleanPlace, map, randomId, readSettings, snapshot } from "./doc"
 import { fmt, signed } from "./format"
-import { dateKey } from "./stats"
+import { dateKey, roundHistory } from "./stats"
 import { applySide, History, type Change, type Step } from "./history"
 import { COLORS } from "./palette"
 import { canDrop, dropCheck, minuteText, parseOneOff, pendingView, shownIds } from "./pending"
@@ -342,7 +342,8 @@ export class Store {
   newRound(): Round {
     const s = snapshot(this.doc)
     const cur = currentRound(s.rounds)
-    const total = cur ? sumTaps(roundTaps(s.rounds, scoreTaps(s.taps, this.now()), cur)) : 0
+    // The same total as the round list in Stats shows for the round that ends here (Q-A 40.7).
+    const total = cur ? roundHistory(s, this.now()).find((r) => r.round.id === cur.id)?.total ?? 0 : 0
     const number = (cur?.number ?? 0) + 1
     const round: Round = { id: randomId(), number, start: Math.max(this.now(), (cur?.start ?? 0) + 1), goal: s.settings.goal }
     const text = cur ? `Round ${cur.number} ended at ${fmt(total)}. Round ${number} started` : `Round ${number} started`

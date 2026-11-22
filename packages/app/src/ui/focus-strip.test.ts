@@ -24,7 +24,7 @@ function view(timer: Timer | null): ViewData {
       { id: "a:1", taskId: "task", minutes: 25, end: NOW - 2 * 3_600_000, how: "done", deviceId: "d", device: "Mac" },
       { id: "b:1", taskId: "gone", minutes: 75, end: NOW - 3_600_000, how: "stopped", deviceId: "d", device: "Mac" },
     ],
-    rounds: [{ id: "round", number: 1, start: NOW - 1, goal: 10000 }], tags: { job: "#123456" }, settings: DEFAULT_SETTINGS,
+    rounds: [{ id: "round", number: 1, start: NOW - 24 * 3_600_000, goal: 10000 }], tags: { job: "#123456" }, settings: DEFAULT_SETTINGS,
   }
   return { s, d: derive(s, NOW), ui: { tab: "main", tag: "all", filter: "active", tasksView: "list", editId: null, menu: null, closed: new Set(), focusName: false, lastPct: null, statsTag: "all", statsRange: "day", logFilter: { action: "all", date: "", device: "all" }, logLimit: 30, calendarView: "month", calendarDay: NOW }, canUndo: false, canRedo: false }
 }

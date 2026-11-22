@@ -1,5 +1,5 @@
 import { chainText } from "../data/chain"
-import { fillPercent } from "../data/derive"
+import { fillPercent, sinceRound } from "../data/derive"
 import { currentTimer, focusStats, focusText } from "../data/focus"
 import { fmt, signed } from "../data/format"
 import type { Task, Timer } from "../data/types"
@@ -88,7 +88,7 @@ export function mainTab(v: ViewData, now = Date.now()): { html: string; pct: num
   const h = header(v)
   const { d, ui } = v
   const timer = currentTimer(v.s.timers ?? [])
-  const today = focusStats(v.s.focus ?? [], v.s.tasks, now).todayByTask
+  const today = focusStats(sinceRound(v.s.rounds, v.s.focus ?? [], (b) => b.end), v.s.tasks, now).todayByTask
   const visible = (t: Task): boolean => t.state === "active" && matchesTag(d, t, ui.tag)
   const out: string[] = []
   const walk = (parentId: string | null, depth: number): void => {

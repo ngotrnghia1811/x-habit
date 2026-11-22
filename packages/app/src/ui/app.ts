@@ -1,6 +1,6 @@
-import { chainTypeOf, DEFAULT_GAP, deriveChains, gapText, parseChainNumber, parseGap } from "../data/chain"
+import { chainTypeOf, DEFAULT_GAP, gapText, parseChainNumber, parseGap } from "../data/chain"
 import { LOCAL, type Store } from "../data/actions"
-import { derive, type Derived } from "../data/derive"
+import { derive, roundChains, type Derived } from "../data/derive"
 import { logEntries, snapshot } from "../data/doc"
 import { addDays, dayStart } from "../data/derive"
 import { moveMonth, type ChartRange } from "../data/stats"
@@ -668,7 +668,7 @@ export class App {
 
   // The toast of a tap names its chain bonus: "+20 Push-ups, chain +5" (Q-A 22.2).
   private chainText(tapId: string, text: string): string {
-    const bonus = deriveChains(snapshot(this.store.doc).taps, Date.now()).bonus.get(tapId)
+    const bonus = roundChains(snapshot(this.store.doc), Date.now()).bonus.get(tapId)
     return bonus ? `${text}, chain ${signed(bonus)}` : text
   }
 

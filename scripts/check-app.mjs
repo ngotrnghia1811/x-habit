@@ -330,8 +330,9 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     const taskStreak = await text(row("Push-ups").getByTestId("task-streak"))
     const clean = await text(row("Junk food").getByTestId("clean"))
     expect(
-      seeded === 4 && streak === "4 day streak" && taskStreak === "4" && clean === "3 days clean",
-      step("the daily streak, the task streak and the days clean come from the taps"),
+      // The three older days are before the round start. Since Q-A 40.7 no screen counts them: the streak and the days clean start at the round.
+      seeded === 4 && streak === "1 day streak" && taskStreak === "1" && clean === "1 day clean",
+      step("the daily streak, the task streak and the days clean come from the taps of the current round only (Q-A 40.7)"),
       `"${streak}", Push-ups "${taskStreak}", Junk food "${clean}"`,
     )
     expect((await total()) === "20", step("taps before the round do not count in the round total"), await total())
@@ -417,7 +418,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       task("read", "Read", 150, null, "hidden", ["mind"])
       task("scroll", "Scrolling", -30, null, "archived", ["mind"])
       task("old", "Old habit", 10, null, "deleted", ["health"])
-      fixture.rounds.push({ id: "r1", number: 1, start: day(-150), goal: 10000 }, { id: "r2", number: 2, start: day(-10), goal: 10000 })
+      fixture.rounds.push({ id: "r1", number: 1, start: day(-150), goal: 10000 }, { id: "r2", number: 2, start: day(-70), goal: 10000 })
       const tap = (taskId, name, value, offset, hour, minute, second, device, mark = "none") => {
         const time = new Date(day(offset))
         time.setHours(hour, minute, second, 0)
@@ -439,6 +440,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       tap("group", "Exercise", 5, -3, 8, 1, 0, "Mac")
       tap("missing", "Lost task", 7, -4, 8, 0, 0, "Phone")
       for (let i = 0; i < 40; i++) tap("push", "Push-ups", 1, -20 - i, 8, 0, 0, i % 2 ? "Phone" : "Mac")
+      // Round 1 holds one older tap. Every screen shows Round 2 only, so the Stats list is the one place that shows Round 1 (Q-A 40.7).
+      tap("push", "Push-ups", 40, -100, 8, 0, 0, "Mac")
       window.__xhabitCheck.seedStats(fixture)
     })
     await settings()
@@ -446,8 +449,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     await tab("stats")
     await page.waitForFunction(() => !document.querySelector('[data-testid="toast"]')?.classList.contains("on"))
     expect(
-      await text(page.getByTestId("stats-today")) === "+140" && await text(page.getByTestId("stats-round")) === "132" && await text(page.getByTestId("stats-all")) === "172" && await text(page.getByTestId("stats-streak")) === "5 days",
-      step("Stats cards derive today 140, round 132, all time 172 and five good days"),
+      await text(page.getByTestId("stats-today")) === "+140" && await text(page.getByTestId("stats-round")) === "172" && await text(page.getByTestId("stats-all")) === "172" && await text(page.getByTestId("stats-streak")) === "5 days",
+      step("Stats cards derive today 140, round 172, this round 172 and five good days"),
       (await page.locator(".stat-big").allTextContents()).join(", "),
     )
     expect(await page.locator('[data-act="stats-tag"][data-v="all"]').getAttribute("aria-pressed") === "true", step("Stats starts with an explicit all-tags scope"))
@@ -477,7 +480,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     await page.getByTestId("task-points").last().scrollIntoViewIfNeeded()
     await shot("stats-breakdowns-light")
     const history = await text(page.getByTestId("round-history"))
-    expect(history.includes("Round 2 · Current") && history.includes("+132") && history.includes("Round 1") && history.includes("+40"), step("round history derives old and current totals"), history)
+    expect(history.includes("Round 2 · Current") && history.includes("+172") && history.includes("Round 1") && history.includes("+40"), step("round history derives old and current totals"), history)
     await page.getByTestId("round-history").scrollIntoViewIfNeeded()
     await shot("stats-rounds-light")
 
@@ -1045,7 +1048,15 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       for (let i = 0; i < 40; i++) {
         const box = await page.locator(".day-scroll").boundingBox()
         const high = p.y < box.y + 50, low = p.y > box.y + box.height - 50
-        if (!high && !low) { await move(p); return p }
+        if (!high && !low) {
+          await move(p)
+          // The box can still scroll for a frame after the pointer left the edge zone. Aim again until the target stands still.
+          await page.waitForTimeout(120)
+          const again = await where()
+          if (Math.abs(again.y - p.y) <= 2) return p
+          p = again
+          continue
+        }
         await move({ x: p.x, y: high ? box.y + 18 : box.y + box.height - 18 })
         await page.waitForTimeout(150)
         p = await where()
@@ -4274,6 +4285,134 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         srv.server.close()
         for (const dir of Object.values(builds)) rmSync(dir, { recursive: true, force: true })
       }
+    }
+    // ---- P37: a new round hides the data of earlier rounds on every screen (Q-A 40.7) ----
+    {
+      const p37Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `p37-${label}-${name}.png`) })
+      await page.clock.setFixedTime(new Date("2026-11-15T14:30:00-05:00"))
+      await settings()
+      await press(page.locator('[data-act="sizes-reset"]'))
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+      // Round 1 has a chain of four Push-ups days (the last one this morning, 20 + 20 + 20 + 20 and +15 chain), one bad tap, 65 points.
+      await page.evaluate(() => {
+        const at = (back, h, m) => new Date(2026, 10, 15 - back, h, m, 0).getTime()
+        const start = at(14, 8, 0)
+        const task = (id, name, value, extra = {}) => ({ id, name, value, parentId: null, state: "active", created: start, order: 0, icon: "spark", color: "#1f4fbf", goal: null, tags: [], ...extra })
+        const chain = { type: "days", value: 5, brk: -20, gap: 0 }
+        const tap = (id, taskId, value, time, extra = {}) => ({ id, taskId, value, time, deviceId: "check-mac", device: "Mac", mark: "none", ...extra })
+        const taps = [tap("p37-a", "p37-push", 20, at(3, 8, 0), { chain }), tap("p37-b", "p37-push", 20, at(2, 8, 0), { chain }), tap("p37-c", "p37-push", 20, at(1, 8, 0), { chain }), tap("p37-d", "p37-push", 20, at(0, 9, 0), { chain }), tap("p37-s", "p37-sugar", -30, at(5, 8, 0))]
+        window.__xhabitCheck.seedStats({
+          tasks: [task("p37-push", "Push-ups", 20, { chain: "days", chainValue: 5, breakValue: -20 }), task("p37-sugar", "Sugar", -30)],
+          taps,
+          rounds: [{ id: "p37-r1", number: 1, start, goal: 10000 }],
+          tags: {},
+          log: taps.map((t) => ({ id: t.id, time: t.time, deviceId: t.deviceId, device: "Mac", kind: "tap", text: `${t.value < 0 ? "−" : "+"}${Math.abs(t.value)} ${t.taskId === "p37-push" ? "Push-ups" : "Sugar"}`, tapId: t.id })),
+        })
+      })
+      await settle()
+      const floatLayout = phone || page.viewportSize().width < 1000
+      const pend = () => page.locator(".pending-panel.is-open, .pending-float:not([hidden])").first()
+      const openPend = async () => { if (!await pend().count()) await press(floatLayout ? page.getByTestId("pending-toolbar-btn") : page.locator('[data-act="pending-toggle"]')); await pend().waitFor() }
+      const foldPend = async () => { if (await pend().count()) await press(pend().locator('[data-act="pending-close"]')) }
+      const zero = (t) => /^[+−-]?0$/.test(t.trim())
+      const secEvents = (d) => page.locator(`.day-sec[data-day="${d}"] [data-testid="day-event"]`).count()
+      const pickDay = async (d) => { await press(page.locator(`.cal-day[data-date="${d}"]`)); await settle() }
+
+      // -- before: the old round shows --
+      expect(await total() === "65" && (await text(page.getByTestId("streak"))).includes("4 day streak") && (await text(row("Sugar").getByTestId("clean"))).includes("5 days clean"), step("P37: before New round, Main shows 65 points, a 4 day streak and 5 days clean"), `${await total()} | ${await text(page.getByTestId("streak"))}`)
+      await openPend()
+      expect(await pend().locator(".pending-row").filter({ hasText: "Push-ups" }).locator(".pending-count").count() === 1 && /^1 left/.test((await text(pend().locator(".pending-heading small"))).trim()), step("P37: before New round, Pending shows Push-ups done today and 1 left"), await text(pend().locator(".pending-heading small")))
+      await foldPend()
+      await tab("day")
+      await settle()
+      expect(await secEvents("2026-11-15") === 1 && await secEvents("2026-11-14") === 1, step("P37: before New round, Daily shows one tap today and one yesterday"))
+      await tab("calendar")
+      await pickDay("2026-11-14")
+      expect(await page.getByTestId("calendar-tap").count() === 1 && await page.locator('.cal-day[data-date="2026-11-14"] .stk').count() === 1, step("P37: before New round, Calendar shows the tap and the flame of yesterday"))
+      await tab("stats")
+      expect(await text(page.getByTestId("stats-all")) === "65" && await text(page.getByTestId("stats-streak")) === "4 days", step("P37: before New round, Stats shows 65 points and a 4 day streak"), (await page.locator(".stat-big").allTextContents()).join(", "))
+
+      // -- New round --
+      await press(page.getByTestId("round-history").locator('[data-act="newround"]'))
+      await page.getByTestId("ask-ok").waitFor()
+      await press(page.getByTestId("ask-ok"))
+      await settle()
+      await waitToast()
+      // New round opens Main. Go back to Stats.
+      await tab("stats")
+      await settle()
+      const cards = (await page.locator(".stat-card h3").allTextContents()).join(" | ")
+      const big = (await page.locator(".stat-big").allTextContents()).join(", ")
+      expect(zero(await text(page.getByTestId("stats-today"))) && zero(await text(page.getByTestId("stats-round"))) && zero(await text(page.getByTestId("stats-all"))) && await text(page.getByTestId("stats-streak")) === "0 days" && cards.includes("This round") && !cards.includes("All time"), step("P37: after New round, the Stats cards show 0 and the card says This round"), `${cards} :: ${big}`)
+      expect(await page.locator(".heat-cell svg").count() === 0 && (await page.locator('.heat-cell[data-date="2026-11-14"]').getAttribute("class")).includes("empty-day") && await page.getByTestId("task-points").count() === 0, step("P37: after New round, the heat map and the breakdowns are empty"))
+      const history = await text(page.getByTestId("round-history"))
+      expect(await page.locator(".round-row").count() === 2 && history.includes("Round 2 · Current") && history.includes("Round 1") && history.includes("+65"), step("P37: after New round, the round list keeps Round 1 with its total"), history)
+      const logRows = await page.getByTestId("click-log").locator(".log-row").allTextContents()
+      expect(logRows.length === 1 && logRows[0].includes("Round 1 ended at 65. Round 2 started"), step("P37: after New round, the click log starts with the New round row"), logRows.join(" | "))
+      await page.locator(".view").evaluate((el) => { el.scrollTop = 0 })
+      await p37Shot("stats-after-round-light")
+      await tab("main")
+      await settle()
+      expect(await total() === "0" && (await text(page.getByTestId("streak"))).includes("0 day streak") && (await text(row("Push-ups"))).includes("0 this round") && (await text(row("Sugar").getByTestId("clean"))).includes("1 day clean"), step("P37: after New round, Main shows 0 points, a 0 day streak and 1 day clean"), `${await total()} | ${await text(page.getByTestId("streak"))}`)
+      await p37Shot("main-after-round-light")
+      await openPend()
+      expect(await pend().locator(".pending-count").count() === 0 && /^2 left/.test((await text(pend().locator(".pending-heading small"))).trim()), step("P37: after New round, Pending shows no done count and 2 left"), await text(pend().locator(".pending-heading small")))
+      await foldPend()
+      await tab("day")
+      await settle()
+      expect(await secEvents("2026-11-15") === 0 && await secEvents("2026-11-14") === 0 && await page.getByText("No taps on this day.").count() >= 1, step("P37: after New round, Daily shows no tap today and none yesterday"), `${await secEvents("2026-11-15")} ${await secEvents("2026-11-14")} ${await page.getByText("No taps on this day.").count()}`)
+      await p37Shot("daily-after-round-light")
+      await tab("calendar")
+      await pickDay("2026-11-14")
+      const oldDay = await text(page.getByTestId("calendar-detail"))
+      expect(await page.getByTestId("calendar-tap").count() === 0 && zero(await text(page.getByTestId("calendar-net"))) && oldDay.includes("No taps on this day.") && await page.locator('.cal-day[data-date="2026-11-14"] .stk').count() === 0, step("P37: after New round, Calendar shows an empty day for a day of Round 1"), oldDay)
+      await pickDay("2026-11-15")
+      expect(await page.getByTestId("calendar-tap").count() === 0 && zero(await text(page.getByTestId("calendar-net"))), step("P37: after New round, Calendar shows an empty day for today before the round start"))
+      await p37Shot("calendar-after-round-light")
+
+      // -- a new tap counts, and the chain starts again --
+      await tab("main")
+      await settle()
+      await press(row("Push-ups").locator(".vb"))
+      await settle()
+      expect(await total() === "20" && (await text(page.getByTestId("streak"))).includes("1 day streak") && (await text(page.getByTestId("today"))).includes("+20"), step("P37: a new tap counts 20 in Round 2, with a 1 day streak and no chain bonus"), `${await total()} | ${await text(page.getByTestId("streak"))}`)
+      await waitToast()
+      await page.clock.setFixedTime(new Date("2026-11-16T10:00:00-05:00"))
+      await settle()
+      await press(row("Push-ups").locator(".vb"))
+      await settle()
+      const second = await text(toast)
+      expect(await total() === "45" && second.includes("chain +5") && (await text(page.getByTestId("streak"))).includes("2 day streak"), step("P37: the next day the chain is link 2 of Round 2: bonus +5, total 45, 2 day streak"), `${await total()} | ${second}`)
+      await waitToast()
+      await tab("stats")
+      const history2 = await text(page.getByTestId("round-history"))
+      expect(await text(page.getByTestId("stats-all")) === "45" && history2.includes("Round 1") && history2.includes("+65") && history2.includes("+45") && await page.getByTestId("click-log").locator(".log-row").count() === 3, step("P37: Stats shows 45 for this round, keeps +65 for Round 1 and 3 log rows"), history2)
+
+      // -- dark, and the phone at 360 px with 150% zoom --
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="dark"]'))
+      await tab("stats")
+      await page.locator(".view").evaluate((el) => { el.scrollTop = 0 })
+      await p37Shot("stats-after-round-dark")
+      if (phone) {
+        await page.setViewportSize({ width: 360, height: 780 })
+        await settings()
+        await setZoom(150)
+        await tab("stats")
+        await settle()
+        await page.locator(".view").evaluate((el) => { el.scrollTop = 0 })
+        const narrow = await page.evaluate(() => { const view = document.querySelector(".view").getBoundingClientRect(); const cards = [...document.querySelectorAll(".stat-card")].map((c) => c.getBoundingClientRect()); return { over: document.body.scrollWidth > innerWidth, inside: cards.every((r) => r.left >= view.left - 1 && r.right <= view.right + 1), cards: cards.length } })
+        expect(!narrow.over && narrow.inside && narrow.cards === 4, step("P37: at 360px with 150% the Stats cards of Round 2 fit"), JSON.stringify(narrow))
+        await p37Shot("stats-narrow-dark-150")
+        await settings()
+        await press(page.locator('[data-act="sizes-reset"]'))
+        await page.setViewportSize({ width: 393, height: 851 })
+      }
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await page.clock.setFixedTime(new Date("2026-11-15T14:30:00-05:00"))
+      await tab("main")
     }
   } catch (error) {
     report("FAIL", step("the run could not finish"), error instanceof Error ? error.message.split("\n")[0] : String(error))

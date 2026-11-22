@@ -124,7 +124,7 @@ describe("Days chain", () => {
     expect(b.id).not.toBe(c.id)
   })
 
-  it("counts the bonus and the break in the round that holds the tap and the break time", () => {
+  it("scores each round alone: a chain that crosses the round start gives no break and no bonus in the new round (Q-A 40.7)", () => {
     const { store, tapAt, clock } = setup()
     tapAt(at(0))
     tapAt(at(1))
@@ -132,9 +132,10 @@ describe("Days chain", () => {
     store.newRound()
     const s = snapshot(store.doc)
     const d = derive(s, at(3, 1))
-    // Round 2 holds the break at Thursday 00:00. Round 1 keeps the taps and the bonus.
-    expect(d.total).toBe(-20)
-    expect(roundHistory({ ...s, taps: d.points }).map((r) => [r.round.number, r.total])).toEqual([[2, -20], [1, 45]])
+    // Round 1 keeps the taps and the bonus. The chain ends with the round, so Thursday 00:00 adds no break to round 2.
+    expect(d.total).toBe(0)
+    expect(d.breaks).toEqual([])
+    expect(roundHistory(s, at(3, 1)).map((r) => [r.round.number, r.total])).toEqual([[2, 0], [1, 45]])
   })
 
   it("keeps points in a group subtotal, in Today, in Daily points, in Calendar days and in Stats", () => {

@@ -1,4 +1,4 @@
-import { counts, dailyStreak, derive, dayStart, subtreeIds } from "./derive"
+import { counts, dailyStreak, derive, dayStart, sinceRound, subtreeIds } from "./derive"
 import { currentTimer, MINUTE, phaseKey } from "./focus"
 import { bestStreak, dailyPoints, dateKey } from "./stats"
 import { DEFAULT_ALERTS, type AlertRules, type Snapshot, type TaskReminder, type Timer } from "./types"
@@ -80,10 +80,12 @@ export function dueAlerts(s: Snapshot, now: number): AlertItem[] {
   const out: AlertItem[] = []
   const day = dayStart(now)
   const today = dateKey(now)
-  const good = s.taps.some((t) => counts(t) && t.value > 0 && !t.chainBreak && dayStart(t.time) === day)
+  // The streak, the good tap of today and the records read the current round only (Q-A 40.7). The hub uses the same rule.
+  const taps = sinceRound(s.rounds, s.taps, (t) => t.time)
+  const good = taps.some((t) => counts(t) && t.value > 0 && !t.chainBreak && dayStart(t.time) === day)
 
   if (rules.streak.on && due(atTime(day, rules.streak.time), now) && !good) {
-    const n = dailyStreak(s.taps, now)
+    const n = dailyStreak(taps, now)
     out.push({ key: `streak:${today}`, title: "Keep your streak", body: n > 0 ? `No good tap yet today. Your streak is ${plural(n)}.` : "No good tap yet today. Start a streak today." })
   }
 
@@ -96,7 +98,7 @@ export function dueAlerts(s: Snapshot, now: number): AlertItem[] {
     if (task.oneOff && s.taps.some((t) => t.taskId === task.id && counts(t))) continue
     if (r.skip) {
       const ids = subtreeIds(s.tasks, task.id)
-      if (s.taps.some((t) => counts(t) && !t.chainBreak && dayStart(t.time) === day && ids.has(t.taskId))) continue
+      if (taps.some((t) => counts(t) && !t.chainBreak && dayStart(t.time) === day && ids.has(t.taskId))) continue
     }
     out.push({ key: `task:${r.id}:${today}`, title: task.name, body: "Time for this task." })
   }
@@ -115,9 +117,9 @@ export function dueAlerts(s: Snapshot, now: number): AlertItem[] {
       if (now0 && now0.net > 0 && before.length > 0 && now0.net > Math.max(...before.map((x) => x.net))) {
         out.push({ key: `record:${today}:day`, title: "New record", body: `Best day of this round: ${now0.net} points.` })
       }
-      const days = dailyPoints(s.taps)
+      const days = dailyPoints(taps)
       days.delete(day)
-      const streak = dailyStreak(s.taps, now)
+      const streak = dailyStreak(taps, now)
       if (good && streak >= 2 && streak > bestStreak(days, now)) {
         out.push({ key: `record:${today}:streak`, title: "New record", body: `Best streak: ${plural(streak)}.` })
       }

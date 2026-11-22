@@ -248,8 +248,8 @@ describe("goal and record alerts", () => {
     expect(keys(tied.store, at(0, 13))).toEqual([])
   })
   it("a record streak needs 2 days and more than the best before today", () => {
-    const run = (backs: number[]): string[] => {
-      const ctx = setup()
+    const run = (backs: number[], startBack = 12): string[] => {
+      const ctx = setup(startBack)
       ctx.store.setAlertSwitch("streak", false)
       ctx.store.setAlertSwitch("record", true)
       for (const back of backs) tapAt(ctx, ctx.read.id, back, 9)
@@ -260,6 +260,8 @@ describe("goal and record alerts", () => {
     expect(run([4, 3, 2, 0])).toEqual([])
     // An earlier run of 4 is the best. A run of 2 is no record.
     expect(run([9, 8, 7, 6, 1, 0])).toEqual([])
+    // The round starts 5 days back. The earlier run of 4 is not part of it, so a run of 2 is a record (Q-A 40.7).
+    expect(run([9, 8, 7, 6, 1, 0], 5)).toEqual(["record:2026-11-15:streak"])
   })
   it("news that is already true counts as fired on the first switch-on", () => {
     const ctx = setup()

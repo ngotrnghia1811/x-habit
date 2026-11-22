@@ -81,7 +81,7 @@ export function dayDetail(v: ViewData, log: readonly LogEntry[], openDay: boolea
     return `<div class="tap-detail${cls}" data-testid="${tap.chainBreak ? "calendar-break" : "calendar-tap"}" data-tap-id="${esc(tap.id)}" title="${esc(`${label}${what} - ${clockTime(tap.time)}${tap.chainBreak ? "" : ` - ${tap.device}`} ${signed(tap.value + (tap.bonus ?? 0))}`)}"><b class="nm">${esc(label)}${what}</b><span class="td-meta">${meta}</span>${chain}<b class="${tap.value < 0 ? "neg" : "pos"}">${signed(tap.value)}</b></div>`
   }).join("")
   return `<section class="stat-panel" data-testid="calendar-detail"><div class="panel-head"><h3>${esc(fullDate(day))}</h3>${openDay ? `${ibtn("calendar-open", "open", `Open in Daily: ${fullDate(day)}`, { testid: "calendar-open", tone: "info" })}` : ""}<b class="${(selected?.net ?? 0) < 0 ? "neg" : "pos"}" data-testid="calendar-net">${selected ? signed(selected.net) : "0"}</b></div>${strip}
-  <p class="scope-note">${selected?.taps.filter((t) => !t.chainBreak).length ?? 0} effective taps · All tags and rounds · Local time</p>${taps || '<p class="empty">No taps on this day.</p>'}<p class="scope-note">Undone and deleted taps do not count here. See Click log for the full history.</p></section>`
+  <p class="scope-note">${selected?.taps.filter((t) => !t.chainBreak).length ?? 0} effective taps · This round · All tags · Local time</p>${taps || '<p class="empty">No taps on this day.</p>'}<p class="scope-note">Undone and deleted taps do not count here. See Click log for the full history.</p></section>`
 }
 
 export function calendarTab(v: ViewData, log: readonly LogEntry[], weather: WeatherView | null = null, now = Date.now()): string {

@@ -1,4 +1,4 @@
-import { deriveChains, points, scoreTaps, type ChainBreak, type ChainLive } from "./chain"
+import { deriveChains, points, scoreTaps, type ChainBreak, type ChainLive, type ChainResult } from "./chain"
 import type { Round, Snapshot, Tap, Task } from "./types"
 
 // The pure rules. Every total, subtotal, streak and bar comes from the taps
@@ -48,6 +48,29 @@ export function roundOf(rounds: readonly Round[], time: number): Round | null {
 
 export function roundTaps(rounds: readonly Round[], taps: readonly Tap[], round: Round): Tap[] {
   return taps.filter((t) => counts(t) && roundOf(rounds, t.time)?.id === round.id)
+}
+
+// ---- only the current round (Q-A 40.7) ----
+// The ONE rule for "only this round": a screen shows an item when its time is at or after the start of the
+// current round. Taps, log rows and focus blocks all go through it. Streaks and chains read the taps that it
+// keeps, so they restart at the round start and no break value crosses it. Nothing is deleted. With no round yet,
+// nothing is hidden (the floor is 0).
+export const roundFloor = (rounds: readonly Round[]): number => currentRound(rounds)?.start ?? 0
+
+export function sinceRound<T>(rounds: readonly Round[], items: readonly T[], at: (item: T) => number): T[] {
+  const floor = roundFloor(rounds)
+  return items.filter((item) => at(item) >= floor)
+}
+
+// The chains of the current round. They start at its first tap.
+export function roundChains(s: Pick<Snapshot, "rounds" | "taps">, now: number): ChainResult {
+  return deriveChains(sinceRound(s.rounds, s.taps, (t) => t.time), now)
+}
+
+// The points of one round, scored alone: its chains start at its first tap (Q-A 40.7). asOf is the end of the round,
+// or now for the current one, so a chain that the round end cuts gives no break value.
+export function roundScore(taps: readonly Tap[], asOf: number): Tap[] {
+  return scoreTaps(taps, asOf).filter(counts)
 }
 
 export function sumTaps(taps: readonly Tap[]): number {
@@ -188,10 +211,11 @@ export function taskStreak(taps: readonly Tap[], ids: ReadonlySet<string>, now: 
 
 // The days clean of a bad task: from the day after its last tap, or from the
 // day it was made, up to today. 0 if it has a tap today.
-export function cleanDays(task: Task, taps: readonly Tap[], now: number): number {
+// floor: the start of the current round. The count restarts there (Q-A 40.7).
+export function cleanDays(task: Task, taps: readonly Tap[], now: number, floor = 0): number {
   let last = -Infinity
   for (const t of taps) if (t.taskId === task.id && counts(t) && t.time > last) last = t.time
-  const from = last === -Infinity ? dayStart(task.created) : addDays(dayStart(last), 1)
+  const from = last === -Infinity ? Math.max(dayStart(task.created), dayStart(floor)) : addDays(dayStart(last), 1)
   const today = dayStart(now)
   return from > today ? 0 : daysBetween(from, today) + 1
 }
@@ -224,8 +248,10 @@ export interface Derived {
 
 export function derive(s: Snapshot, now: number): Derived {
   const round = currentRound(s.rounds)
-  const chains = deriveChains(s.taps, now)
-  const scored = scoreTaps(s.taps, now, chains)
+  // Every number below reads the taps of the current round only (Q-A 40.7).
+  const taps = sinceRound(s.rounds, s.taps, (t) => t.time)
+  const chains = deriveChains(taps, now)
+  const scored = scoreTaps(taps, now, chains)
   const inRound = round ? roundTaps(s.rounds, scored, round) : []
   const total = sumTaps(inRound)
   const goal = round?.goal ?? s.settings.goal
@@ -264,7 +290,7 @@ export function derive(s: Snapshot, now: number): Derived {
       subtotal: sub,
       todayCount: todayCount.get(task.id) ?? 0,
       streak: bad ? 0 : streakOfDays(days, now),
-      clean: bad ? cleanDays(task, live.filter((t) => !t.chainBreak), now) : null,
+      clean: bad ? cleanDays(task, live.filter((t) => !t.chainBreak), now, roundFloor(s.rounds)) : null,
       tags: tagsOf(byId, task),
     })
     return { sub, days }

@@ -1,5 +1,5 @@
 import { EDIT_DAYS_TEXT, editableDay, taskChoices, type TaskChoice } from "./day"
-import { addDays, counts, currentRound, dayStart } from "./derive"
+import { addDays, counts, currentRound, dayStart, sinceRound } from "./derive"
 import { cleanGroups, EMPTY_ORDER, orderRows, sectionOf } from "./pending-order"
 import { dateKey, parseDateKey } from "./stats"
 import type { PendingGroup, Snapshot, Task } from "./types"
@@ -64,11 +64,12 @@ export function shownIds(s: Snapshot, section: string): string[] {
 }
 
 // The taps of each task today.
+// Only the current round counts (Q-A 40.7): a tap before its start does not mark a task as done today.
 export function doneToday(s: Snapshot, now: number): Map<string, number> {
   const start = dayStart(now)
   const end = addDays(start, 1)
   const done = new Map<string, number>()
-  for (const t of s.taps) if (counts(t) && t.time >= start && t.time < end) done.set(t.taskId, (done.get(t.taskId) ?? 0) + 1)
+  for (const t of sinceRound(s.rounds, s.taps, (x) => x.time)) if (counts(t) && t.time >= start && t.time < end) done.set(t.taskId, (done.get(t.taskId) ?? 0) + 1)
   return done
 }
 
