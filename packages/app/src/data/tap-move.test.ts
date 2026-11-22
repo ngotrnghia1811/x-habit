@@ -180,7 +180,7 @@ describe("the One-off group in Tasks", () => {
     const { store, clock } = setup()
     store.addOneOff("<b>Call</b> bank +10")
     store.addOneOff("Think")
-    const html = tasksTab(view(store, clock.t), false)
+    const html = tasksTab(view(store, clock.t))
     expect(html).toContain("One-off tasks (2)")
     expect(html).toContain('data-testid="oneoff-row"')
     expect(html).toContain("&lt;b&gt;Call&lt;/b&gt; bank")
@@ -194,15 +194,15 @@ describe("the One-off group in Tasks", () => {
     expect(openOneOffs(snapshot(store.doc)).length).toBe(1)
     store.tap(one.id)
     // The header stays, with a plus, so the user can add one-offs here (Q-A 30.4).
-    expect(tasksTab(view(store, clock.t), false)).toContain("One-off tasks (0)")
-    expect(tasksTab(view(store, clock.t), false)).not.toContain('data-testid="oneoff-row"')
+    expect(tasksTab(view(store, clock.t))).toContain("One-off tasks (0)")
+    expect(tasksTab(view(store, clock.t))).not.toContain('data-testid="oneoff-row"')
     store.undo()
-    expect(tasksTab(view(store, clock.t), false)).toContain("One-off tasks (1)")
+    expect(tasksTab(view(store, clock.t))).toContain("One-off tasks (1)")
   })
 
   it("shows an empty group with a plus, and never moves a one-off into the tree", () => {
     const { store, task, clock } = setup()
-    const html = tasksTab(view(store, clock.t), false)
+    const html = tasksTab(view(store, clock.t))
     expect(html).toContain("One-off tasks (0)")
     expect(html).toContain('data-act="addoneoff"')
     expect(html).toContain('aria-label="Add a one-off task"')
@@ -232,7 +232,7 @@ describe("icon buttons", () => {
     const log = logEntries(store.doc)
     // The value choices stay text: the segments (Month, Week, ranges, filters) and the tag chips.
     const plain = (html: string): string => html.replace(/<(span|div) [^>]*class="seg[^"]*"[\s\S]*?<\/\1>/g, "").replace(/<button\b[^>]*class="[^"]*\bchip\b[^"]*"[^>]*>[^<]*<\/button>/g, "")
-    for (const html of [plain(calendarTab(v, log)), plain(statsTab(v, log, clock.t)), plain(tasksTab(v, true))]) {
+    for (const html of [plain(calendarTab(v, log)), plain(statsTab(v, log, clock.t)), plain(tasksTab(v))]) {
       const labels = [...html.matchAll(/<button\b[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]!.trim()).filter((t) => /[A-Za-z]{3,}/.test(t))
       expect(labels).toEqual([])
     }

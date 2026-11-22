@@ -172,7 +172,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
 
     // ---- make a group and items through the Tasks tab and the edit sheet ----
     await tab("tasks")
-    await press(page.locator('.th [data-act="addtask"]'))
+    await press(page.locator('.topbar [data-act="addtask"]'))
     const sheet = page.getByTestId("sheet")
     const title = page.getByTestId("sheet-title")
     const name = page.locator('[data-f="name"]')
@@ -203,7 +203,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     await typeField(page.locator('[data-f="value"]'), "30")
     await press(sheet.locator('[data-act="close"]'))
     await settle()
-    await press(page.locator('.th [data-act="addtask"]'))
+    await press(page.locator('.topbar [data-act="addtask"]'))
     await settle()
     await typeField(name, "Water")
     await press(sheet.locator('[data-act="close"]'))
@@ -691,7 +691,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     await query.fill("no such habit")
     expect(await options.count() === 0 && (await text(entry)).includes("Open Tasks") && await page.getByTestId("day-submit").isDisabled(), step("no match explains the Tasks flow and cannot create or submit a task"))
     await press(page.locator('[data-act="day-tasks"]'))
-    expect(await page.locator('.th [data-act="addtask"]').isVisible() && await page.locator(".trow:not(.oneoff-head)").count() === 4, step("Open Tasks reaches the existing creation flow without adding a task"))
+    expect(await page.locator('.topbar [data-act="addtask"]').isVisible() && await page.locator(".trow:not(.oneoff-head)").count() === 4, step("Open Tasks reaches the existing creation flow without adding a task"))
     await tab("day")
     await openEntry()
     await query.fill("Read")
@@ -2639,7 +2639,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await p29Shot("tasks-oneoff-plus-light")
       expect(await openMenuOn(page.locator('.trow.oneoff[data-name="Pay later"] .nm b')) && JSON.stringify(await labels()) === JSON.stringify(["Edit", "Done", "Delete"]), step("P29: a one-off row in Tasks has the one-off menu"))
       await page.keyboard.press("Escape").catch(() => {})
-      if (await menu.count()) await press(page.getByTestId("top-title"))
+      if (await menu.count()) await press(page.locator(".topbar .sp"))
       expect(await openMenuOn(page.locator('.trow[data-name="Read"] .nm b')) && JSON.stringify(await labels()) === JSON.stringify(ITEMS6), step("P29: a task row in Tasks has the same menu as Main"), JSON.stringify(await labels()))
       await p29Shot("tasks-menu-light")
       await press(menu.locator('[data-act="m-edit"]'))
@@ -3993,11 +3993,12 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
             const b = document.querySelector(".topbar").getBoundingClientRect()
             const r = (sel) => document.querySelector(sel).getBoundingClientRect()
             const inside = (sel) => { const x = r(sel); return x.width > 0 && x.left >= b.left - 0.5 && x.right <= b.right + 0.5 }
+            // P40 (Q-A 43.3): on the phone the tab name leaves the bar, because the bottom tab bar shows it. The slot buttons stay.
             const title = document.querySelector('[data-testid="top-title"]')
-            return { title: title.textContent, whole: title.scrollWidth <= title.clientWidth + 0.5 && inside('[data-testid="top-title"]'), buttons: ['[data-act="undo"]', '[data-act="redo"]', '[data-act="settings"]', '[data-testid="top-sync"]'].every(inside), noScroll: document.querySelector(".topbar").scrollWidth <= document.querySelector(".topbar").clientWidth && document.body.scrollWidth <= innerWidth, date: getComputedStyle(document.querySelector('[data-testid="top-date"]')).display, word: getComputedStyle(document.querySelector(".top-sync-word")).display, dot: r(".top-sync .dot").width > 0 }
+            return { title: title.textContent, whole: title.getBoundingClientRect().width <= 2, buttons: ['[data-act="undo"]', '[data-act="redo"]', '[data-act="settings"]', '[data-testid="top-sync"]'].every(inside) && [...document.querySelectorAll(".top-slot > *")].every((el) => { const x = el.getBoundingClientRect(); return x.width > 0 && x.left >= b.left - 0.5 && x.right <= b.right + 0.5 }), noScroll: document.querySelector(".topbar").scrollWidth <= document.querySelector(".topbar").clientWidth && document.body.scrollWidth <= innerWidth, date: getComputedStyle(document.querySelector('[data-testid="top-date"]')).display, word: getComputedStyle(document.querySelector(".top-sync-word")).display, dot: r(".top-sync .dot").width > 0 }
           }))
         }
-        expect(narrow.every((n) => n.whole && n.buttons && n.noScroll && n.dot && n.date === "none" && n.word === "none"), step("P34: at 360 px and 150% the bar keeps the name, the dot and three icons, and drops the date and the word"), JSON.stringify(narrow))
+        expect(narrow.every((n) => n.whole && n.buttons && n.noScroll && n.dot && n.date === "none" && n.word === "none"), step("P34: at 360 px and 150% the bar hides the name, keeps the slot buttons, the dot and three icons, and drops the date and the word"), JSON.stringify(narrow))
         await tab("calendar")
         await p34Shot("bar-narrow-dark-150")
         await settings("display")
@@ -4216,7 +4217,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
           await asksNow()
           expect(await buttonShows(true), step("P38: when the app comes to the front and a new build is on the server, the update button shows"))
           const geo = await p.evaluate(() => {
-            const kids = [...document.querySelectorAll(".topbar .ib")].map((el) => el.getAttribute("data-act"))
+            // P40: the buttons of the tab sit in the slot, so only the direct icon buttons of the bar count here.
+            const kids = [...document.querySelectorAll(".topbar > .ib")].map((el) => el.getAttribute("data-act"))
             const u = document.querySelector('[data-testid="app-update"]'), c = document.querySelector('[data-testid="top-settings"]')
             return { kids, uw: u.getBoundingClientRect().width, cw: c.getBoundingClientRect().width, tip: u.getAttribute("title"), label: u.getAttribute("aria-label"), text: u.textContent.trim(), tone: u.className }
           })
@@ -4273,10 +4275,10 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
             const narrow = await p.evaluate(() => {
               const bar = document.querySelector(".topbar"), b = bar.getBoundingClientRect()
               const shown = [...bar.children].filter((el) => getComputedStyle(el).display !== "none").map((el) => el.getBoundingClientRect())
-              const title = document.querySelector(".top-title")
-              return { inside: shown.every((r) => r.left >= b.left - 1 && r.right <= b.right + 1), over: bar.scrollWidth > bar.clientWidth + 1 || document.body.scrollWidth > innerWidth, titleCut: title.scrollWidth > title.clientWidth + 1, buttons: bar.querySelectorAll(".ib").length, visible: document.querySelector('[data-testid="app-update"]').getBoundingClientRect().width > 20 }
+              const slot = [...bar.querySelectorAll(".top-slot > *")].map((el) => el.getBoundingClientRect())
+              return { inside: shown.every((r) => r.left >= b.left - 1 && r.right <= b.right + 1) && slot.every((r) => r.width > 0 && r.left >= b.left - 1 && r.right <= b.right + 1), over: bar.scrollWidth > bar.clientWidth + 1 || document.body.scrollWidth > innerWidth, buttons: bar.querySelectorAll(":scope > .ib").length, slot: slot.length, visible: document.querySelector('[data-testid="app-update"]').getBoundingClientRect().width > 20 }
             })
-            expect(narrow.inside && !narrow.over && !narrow.titleCut && narrow.buttons === 4 && narrow.visible, step("P38: at 360 px and 150% the title and the four icon buttons fit in the bar"), JSON.stringify(narrow))
+            expect(narrow.inside && !narrow.over && narrow.buttons === 4 && narrow.slot >= 1 && narrow.visible, step("P38: at 360 px and 150% the slot button and the four icon buttons fit in the bar (the name is hidden on the phone)"), JSON.stringify(narrow))
             await p38Shot("update-button-narrow-dark-150")
           }
         }
@@ -4412,6 +4414,228 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await settings()
       await press(page.locator('[data-act="theme"][data-v="light"]'))
       await page.clock.setFixedTime(new Date("2026-11-15T14:30:00-05:00"))
+      await tab("main")
+    }
+    // ---- P40: each tab puts its buttons at the left of the top bar, the old head rows are gone (Q-A 42.6, Q-A 43.3) ----
+    {
+      const p40Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `p40-${label}-${name}.png`) })
+      await page.clock.setFixedTime(new Date("2026-11-15T14:30:00-05:00"))
+      await page.setViewportSize(phone ? { width: 393, height: 851 } : { width: 1280, height: 800 })
+      await settings()
+      await press(page.locator('[data-act="sizes-reset"]'))
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+      // Today (15 Nov): +20, +10, -5 = +25. Yesterday: -30.
+      await page.evaluate(() => {
+        const at = (back, h, m) => new Date(2026, 10, 15 - back, h, m, 0).getTime()
+        const start = at(10, 8, 0)
+        const task = (id, name, value) => ({ id, name, value, parentId: null, state: "active", created: start, order: 0, icon: "spark", color: "#1f4fbf", goal: null, tags: [] })
+        const tap = (id, taskId, value, time) => ({ id, taskId, value, time, deviceId: "check-mac", device: "Mac", mark: "none" })
+        window.__xhabitCheck.seedStats({
+          tasks: [task("p40-read", "Read", 20), task("p40-walk", "Walk", 10), task("p40-sugar", "Sugar", -5), task("p40-junk", "Junk", -30)],
+          taps: [tap("p40-a", "p40-read", 20, at(0, 9, 0)), tap("p40-b", "p40-walk", 10, at(0, 10, 0)), tap("p40-c", "p40-sugar", -5, at(0, 11, 0)), tap("p40-d", "p40-junk", -30, at(1, 9, 0))],
+          rounds: [{ id: "p40-r1", number: 1, start, goal: 10000 }], tags: {}, log: [],
+        })
+      })
+      await settle()
+      const ib = phone ? 28 : 24
+      const pendingFloat = () => page.locator(".pending-float:not([hidden])")
+      const pillText = () => page.getByTestId("day-points").evaluate((el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(""))
+      // The slot of the open tab: its buttons, their size, their place in the bar, and the old head rows.
+      const slotNow = () => page.evaluate(() => {
+        const bar = document.querySelector(".topbar"), b = bar.getBoundingClientRect()
+        const slot = document.querySelector(".top-slot")
+        const parts = [...slot.children].flatMap((el) => el.matches(".ibg") ? [...el.children] : [el])
+        const rect = (el) => el.getBoundingClientRect()
+        const sync = rect(document.querySelector('[data-testid="top-sync"]'))
+        const title = rect(document.querySelector('[data-testid="top-title"]')), date = rect(document.querySelector('[data-testid="top-date"]'))
+        const view = document.querySelector(".view"), first = view.querySelector(".planning-content > :first-child") ?? view.firstElementChild
+        const buttons = parts.filter((el) => el.tagName === "BUTTON")
+        return {
+          acts: buttons.map((el) => el.dataset.act + (el.dataset.v ? `:${el.dataset.v}` : "")).join(),
+          pill: parts.filter((el) => el.classList.contains("pill")).map((el) => Math.round(rect(el).height)),
+          sizes: buttons.map((el) => `${Math.round(rect(el).width)}x${Math.round(rect(el).height)}`),
+          inside: parts.every((el) => { const r = rect(el); return r.width > 0 && r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5 }),
+          beforeSync: parts.every((el) => rect(el).right <= sync.left + 0.5),
+          named: buttons.every((el) => el.getAttribute("title") && el.getAttribute("aria-label")) && buttons.every((el) => el.textContent.trim() === ""),
+          nameShown: title.width > 2, nameThenDate: title.right <= date.left + 0.5, slotAfterDate: !slot.children.length || date.width === 0 || rect(slot).left >= date.right - 0.5, slotBeforeDate: !slot.children.length || date.width === 0 || rect(slot).right <= date.left + 0.5,
+          slotLeft: Math.round(rect(slot).left - b.left), barH: Math.round(b.height),
+          old: document.querySelectorAll(".th, .pending-toolbar, .calendar-head, .day-head.th").length,
+          firstTop: first ? Math.round(rect(first).top - rect(view).top) : -1,
+        }
+      })
+      const want = phone
+        ? { main: "pending-toggle", day: "pending-toggle", calendar: "calendar-view:month,calendar-view:week", tasks: "addtask", stats: "" }
+        : { main: "", day: "", calendar: "calendar-view:month,calendar-view:week", tasks: "addtask,tasks-view:list,tasks-view:table", stats: "" }
+      const slots = {}
+      for (const [key, acts] of Object.entries(want)) {
+        await tab(key)
+        if (key === "tasks" && !phone && await page.getByTestId("tasks-view-table").getAttribute("aria-pressed") === "true") await press(page.getByTestId("tasks-view-list"))
+        await settle()
+        slots[key] = await slotNow()
+        const s = slots[key]
+        const sizesOk = s.sizes.every((v) => v === `${ib}x${ib}`) && s.pill.every((h) => h === ib)
+        expect(s.acts === acts && s.inside && s.beforeSync && sizesOk && s.named && s.old === 0, step(`P40: the ${key} tab shows ${acts === "" ? "no button" : "its buttons"} in the top bar slot, as ${ib}px icon buttons, and no old head row`), JSON.stringify(s))
+        if (phone) expect(!s.nameShown && s.slotLeft <= 12 && (key === "stats" || s.firstTop <= 16), step(`P40: on the phone the ${key} bar has no tab name, the slot starts at the left, and no head row sits above the content`), JSON.stringify({ shown: s.nameShown, left: s.slotLeft, top: s.firstTop }))
+        else expect(s.nameShown && s.nameThenDate && s.slotAfterDate && s.barH >= 30 && s.barH <= 40, step(`P40: on the Mac the ${key} bar keeps the name and the date, then the slot`), JSON.stringify(s))
+        await p40Shot(`bar-${key}-light`)
+      }
+      const ordered = await page.evaluate(() => [...document.querySelectorAll(".topbar > *")].filter((el) => getComputedStyle(el).display !== "none").map((el) => el.className.split(" ")[0] || el.tagName).join())
+      if (phone) expect(slots.day.slotBeforeDate && slots.calendar.slotBeforeDate, step("P40: the slot comes before the date on a wide phone"), ordered)
+
+      // -- Calendar: Month and Week as two icons --
+      await tab("calendar")
+      await press(page.locator('[data-act="calendar-view"][data-v="month"]'))
+      const monthPressed = [await page.getByTestId("calendar-view-month").getAttribute("aria-pressed"), await page.getByTestId("calendar-view-week").getAttribute("aria-pressed"), await page.locator(".cal-day").count()]
+      await press(page.getByTestId("calendar-view-week"))
+      const weekPressed = [await page.getByTestId("calendar-view-month").getAttribute("aria-pressed"), await page.getByTestId("calendar-view-week").getAttribute("aria-pressed"), await page.locator(".cal-day").count()]
+      expect(monthPressed[0] === "true" && monthPressed[1] === "false" && monthPressed[2] > 7 && weekPressed[0] === "false" && weekPressed[1] === "true" && weekPressed[2] === 7, step("P40: the Month and Week icons switch the Calendar and show which one is open"), JSON.stringify({ monthPressed, weekPressed }))
+      await p40Shot("calendar-week-light")
+      await press(page.getByTestId("calendar-view-month"))
+
+      // -- Tasks: New task from the bar --
+      await tab("tasks")
+      const taskRows = () => page.locator(".trow:not(.oneoff-head)").count()
+      const rowsBefore = await taskRows()
+      await press(page.locator('.topbar [data-act="addtask"]'))
+      const sheetOpen = await page.getByTestId("sheet").isVisible()
+      await press(page.getByTestId("sheet").locator('[data-act="close"]'))
+      await settle()
+      const rowsAfter = await taskRows()
+      await press(page.getByTestId("undo"))
+      await settle()
+      expect(sheetOpen && rowsAfter === rowsBefore + 1 && await taskRows() === rowsBefore, step("P40: New task in the bar opens the Edit panel on a new task, and Undo takes the task back"), `${rowsBefore} ${rowsAfter} ${await taskRows()}`)
+      if (!phone) {
+        // The Mac keeps List and Table in the bar. New task adds a row to the Table.
+        await press(page.getByTestId("tasks-view-table"))
+        await page.getByTestId("task-table").waitFor()
+        const tableOn = [await page.getByTestId("tasks-view-table").getAttribute("aria-pressed"), await page.getByTestId("tasks-view-list").getAttribute("aria-pressed")]
+        const tableRows = () => page.locator(".tt-row:not(.oneoff)").count()
+        const before = await tableRows()
+        await press(page.getByTestId("tt-add-top"))
+        await settle()
+        const added = await tableRows()
+        const focused = await page.evaluate(() => document.activeElement?.dataset?.cell ?? "")
+        await press(page.getByTestId("undo"))
+        await settle()
+        expect(tableOn.join() === "true,false" && added === before + 1 && focused === "name" && await tableRows() === before && await page.locator(".topbar .th, .task-table-view .th").count() === 0, step("P40: in the Table, New task in the bar adds a row with the cursor in its name, and Undo takes it back"), JSON.stringify({ tableOn, before, added, focused }))
+        await p40Shot("tasks-table-light")
+        await press(page.getByTestId("tasks-view-list"))
+        expect(await page.getByTestId("task-table").count() === 0 && await page.getByTestId("tasks-view-list").getAttribute("aria-pressed") === "true", step("P40: the List icon in the bar brings the List back"))
+      } else {
+        expect(await page.getByTestId("tasks-view").count() === 0 && await page.getByTestId("tt-add-top").count() === 0, step("P40: the phone bar has no List and Table switch"))
+      }
+
+      // -- Pending: the phone button sits in the bar, the Mac has the square only --
+      for (const key of ["main", "day"]) {
+        await tab(key)
+        await settle()
+        if (phone) {
+          const button = page.getByTestId("pending-toolbar-btn")
+          if (await button.getAttribute("aria-expanded") === "true") { await press(button); await settle() }
+          const closed = [await button.count(), await button.getAttribute("aria-expanded"), await pendingFloat().count()]
+          await press(button)
+          await pendingFloat().waitFor()
+          const opened = [await button.getAttribute("aria-expanded"), await pendingFloat().count()]
+          await p40Shot(`pending-open-${key}-light`)
+          await press(button)
+          await settle()
+          const folded = [await button.getAttribute("aria-expanded"), await pendingFloat().count()]
+          expect(closed.join() === "1,false,0" && opened.join() === "true,1" && folded.join() === "false,0" && await page.locator(".view .pending-toolbar").count() === 0, step(`P40: the Pending button in the ${key} bar opens and folds the floating panel`), JSON.stringify({ closed, opened, folded }))
+        } else {
+          expect(await page.getByTestId("pending-toolbar-btn").count() === 0 && await page.locator('.topbar [data-act="pending-toggle"]').count() === 0, step(`P40: the Mac ${key} bar has no Pending button`))
+        }
+      }
+
+      // -- the points pill on Daily matches the day --
+      await tab("day")
+      await settle()
+      const todayPill = [await pillText(), await page.getByTestId("day-points").getAttribute("class"), await page.getByTestId("day-points").getAttribute("title"), (await page.getByTestId("day-points").textContent()).trim()]
+      expect(todayPill[0] === "+25" && todayPill[1].includes("pos") && todayPill[2] === "Net points of this day" && todayPill[3] === "+25 points", step("P40: the Daily bar shows +25 for today, with the title Net points of this day"), JSON.stringify(todayPill))
+      await tab("calendar")
+      const todayNet = await text(page.getByTestId("calendar-net"))
+      await tab("day")
+      await press(page.locator('[data-act="day-move"][data-v="-1"]'))
+      await settle()
+      const dayBefore = [await pillText(), await page.getByTestId("day-points").getAttribute("class")]
+      await tab("calendar")
+      const yesterdayNet = await text(page.getByTestId("calendar-net"))
+      expect(todayNet === "+25" && yesterdayNet === "−30" && dayBefore[0] === "−30" && dayBefore[1].includes("neg"), step("P40: the pill and the Calendar show the same net for today (+25) and for yesterday (−30, red)"), JSON.stringify({ todayNet, yesterdayNet, dayBefore }))
+      await tab("day")
+      await press(page.locator('[data-act="day-today"]'))
+      await settle()
+      expect(await pillText() === "+25", step("P40: Today brings the pill back to +25"), await pillText())
+      await p40Shot("bar-daily-light-again")
+
+      // -- Compact and Large: the slot buttons follow the row size (Mac 20 and 28, phone 28) --
+      for (const [size, mac] of [["compact", 20], ["large", 28]]) {
+        await settings()
+        await press(page.locator(`[data-act="row-size"][data-v="${size}"]`))
+        await tab("calendar")
+        const small = await slotNow()
+        await tab("day")
+        const dayPill = await slotNow()
+        const want = phone ? 28 : mac
+        expect(small.sizes.every((v) => v === `${want}x${want}`) && dayPill.pill.every((h) => h === want) && small.inside && dayPill.inside && small.old === 0, step(`P40: with ${size} rows the slot icons are ${want}px and the pill has the same height`), JSON.stringify({ small: small.sizes, pill: dayPill.pill }))
+        if (size === "large") await p40Shot("bar-daily-large-light")
+      }
+      await settings()
+      await press(page.locator('[data-act="sizes-reset"]'))
+
+      // -- dark --
+      await press(page.locator('[data-act="theme"][data-v="dark"]'))
+      await tab("day")
+      await p40Shot("bar-daily-dark")
+      await tab("calendar")
+      await p40Shot("bar-calendar-dark")
+      await tab("tasks")
+      await p40Shot("bar-tasks-dark")
+
+      // -- the narrow phone: 360 px and 150% zoom, one line, with and without the update button --
+      if (phone) {
+        await page.setViewportSize({ width: 360, height: 780 })
+        await settings()
+        await setZoom(150)
+        await press(page.locator('[data-act="settings-close"]'))
+        const narrowFit = () => page.evaluate(() => {
+          const bar = document.querySelector(".topbar"), b = bar.getBoundingClientRect()
+          const parts = () => [...bar.children].filter((el) => getComputedStyle(el).display !== "none" && !el.classList.contains("top-title")).flatMap((el) => el.classList.contains("top-slot") ? [...el.children].flatMap((k) => k.matches(".ibg") ? [...k.children] : [k]) : [el]).map((el) => el.getBoundingClientRect())
+          const undo = bar.querySelector('[data-act="undo"]').getBoundingClientRect()
+          const fit = () => { const rs = parts(); return rs.every((r) => r.left >= b.left - 0.5 && r.right <= b.right + 0.5) && bar.scrollWidth <= bar.clientWidth && document.body.scrollWidth <= innerWidth && b.height <= undo.height + 20 && rs.every((r) => Math.abs((r.top + r.bottom) / 2 - (b.top + b.bottom) / 2) < 4) }
+          const plain = fit()
+          // The reserve for the update button: one more icon button, like the cog, before the cog.
+          const cog = bar.querySelector('[data-act="settings"]')
+          const copy = cog.cloneNode(true)
+          copy.removeAttribute("data-act")
+          copy.removeAttribute("data-testid")
+          cog.before(copy)
+          const withUpdate = fit()
+          copy.remove()
+          return { plain, withUpdate, h: Math.round(b.height), ib: Math.round(undo.width), date: getComputedStyle(document.querySelector('[data-testid="top-date"]')).display, word: getComputedStyle(document.querySelector(".top-sync-word")).display }
+        })
+        for (const theme of ["light", "dark"]) {
+          await settings()
+          await press(page.locator(`[data-act="theme"][data-v="${theme}"]`))
+          await press(page.locator('[data-act="settings-close"]'))
+          const results = {}
+          for (const key of ["main", "day", "calendar", "tasks", "stats"]) {
+            await tab(key)
+            await settle()
+            results[key] = await narrowFit()
+          }
+          expect(Object.values(results).every((r) => r.plain && r.withUpdate && r.ib === 42 && r.date === "none" && r.word === "none"), step(`P40: at 360 px and 150% the ${theme} bar of every tab fits on one line, also with the update button`), JSON.stringify(results))
+          await tab("day")
+          await p40Shot(`narrow-daily-${theme}-150`)
+          await tab("calendar")
+          await p40Shot(`narrow-calendar-${theme}-150`)
+        }
+        await settings()
+        await press(page.locator('[data-act="sizes-reset"]'))
+        await press(page.locator('[data-act="settings-close"]'))
+        await page.setViewportSize({ width: 393, height: 851 })
+      }
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
       await tab("main")
     }
   } catch (error) {

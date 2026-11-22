@@ -219,7 +219,7 @@ async function openDevice(label, browserType, contextOptions, phone) {
 async function makeTask(device, name) {
   const { page, press } = device
   await device.tab("tasks")
-  await press(page.locator('.th [data-act="addtask"]'))
+  await press(page.locator('.topbar [data-act="addtask"]'))
   const sheet = page.getByTestId("sheet")
   await sheet.waitFor()
   const field = page.locator('[data-f="name"]')

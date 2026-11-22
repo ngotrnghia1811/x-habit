@@ -57,6 +57,9 @@ const PATHS: Record<string, string> = {
   tick: "M4.5 12.5l5 5 10-11",
   fit: "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7",
   list: "M4 6h16M4 12h16M4 18h16",
+  // Calendar Month (a grid of days) and Week (three rows), the two small view icons of the top bar (Q-A 43.3).
+  "cal-month": "M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16",
+  "cal-week": "M4 4h16v16H4zM4 9.3h16M4 14.7h16",
   table: "M4 5h16v14H4zM4 10h16M4 15h16M10 5v14",
   indent: "M4 5h16M12 10h8M12 14h8M4 19h16M4 9l4 3-4 3",
   outdent: "M4 5h16M12 10h8M12 14h8M4 19h16M8 9l-4 3 4 3",

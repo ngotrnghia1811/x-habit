@@ -234,7 +234,7 @@ try {
   await page.keyboard.press("Meta+2")
   await p19Shot(page, "sidebar-day")
   await tab(page, "tasks")
-  await page.locator('.th [data-act="addtask"]').click()
+  await page.locator('.topbar [data-act="addtask"]').click()
   const field = page.locator('[data-f="name"]')
   await field.fill("Push-ups")
   await field.press("Meta+5")
@@ -369,7 +369,7 @@ try {
   await tab(second, "stats")
   expect(await second.locator('.log-row[data-kind="tap"]').count() === 2, "second client retains the original Day tap row after Undo")
   await tab(page, "tasks")
-  await page.locator('.th [data-act="addtask"]').click()
+  await page.locator('.topbar [data-act="addtask"]').click()
   await page.locator('[data-f="name"]').fill("Night reading")
   await page.locator('[data-f="name"]').press("Enter")
   await page.getByTestId("sheet").locator('[data-act="quick"][data-v="20"]').click()
@@ -996,7 +996,7 @@ try {
   await cell("Stretching", "goal").click()
   await page.keyboard.type("77")
   await tab(second, "tasks")
-  await second.locator('.th [data-act="addtask"]').click()
+  await second.locator('.topbar [data-act="addtask"]').click()
   await second.locator('[data-f="name"]').fill("From the second client")
   await second.locator('[data-f="name"]').press("Enter")
   await second.getByTestId("sheet").locator('[data-act="close"]').click()
@@ -1727,7 +1727,7 @@ try {
       // The same event that makes a phone check for a new build. Here nothing listens, so nothing can show.
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
       await page.waitForTimeout(200)
-      found.push(await page.evaluate(() => ({ button: document.querySelectorAll('[data-act="app-update"], [data-testid="app-update"]').length, acts: [...document.querySelectorAll(".topbar .ib")].map((el) => el.getAttribute("data-act")).join() })))
+      found.push(await page.evaluate(() => ({ button: document.querySelectorAll('[data-act="app-update"], [data-testid="app-update"]').length, acts: [...document.querySelectorAll(".topbar > .ib")].map((el) => el.getAttribute("data-act")).join() })))
     }
     const registrations = await page.evaluate(() => ("serviceWorker" in navigator ? navigator.serviceWorker.getRegistrations().then((list) => list.length).catch(() => 0) : 0))
     expect(bridge && found.every((f) => f.button === 0 && f.acts === "undo,redo,settings") && registrations === 0, "P38: Electron has the desktop bridge, no update button on any tab, and no service worker", JSON.stringify({ bridge, found: found.map((f) => f.acts), registrations }))
@@ -1791,6 +1791,123 @@ try {
     const back = await read("total")
     await tab(page, "stats")
     expect(back === t0 && await page.locator(".round-row").count() === rounds0, "P37: two Undo steps (the tap, then the New round) bring the old total and the old round list back", JSON.stringify({ t0, back, rounds: await page.locator(".round-row").count() }))
+    await tab(page, "main")
+  }
+  // ---- P40: each tab puts its buttons at the left of the top bar in Electron, the old head rows are gone (Q-A 42.6, Q-A 43.3) ----
+  {
+    const p40Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `desktop-p40-${name}.png`) })
+    await settings(page)
+    await page.locator('[data-act="sizes-reset"]').click()
+    await page.locator('[data-act="theme"][data-v="light"]').click()
+    await tab(page, "main")
+    const slotNow = () => page.evaluate(() => {
+      const bar = document.querySelector(".topbar"), b = bar.getBoundingClientRect()
+      const slot = document.querySelector(".top-slot")
+      const parts = [...slot.children].flatMap((el) => el.matches(".ibg") ? [...el.children] : [el])
+      const rect = (el) => el.getBoundingClientRect()
+      const sync = rect(document.querySelector('[data-testid="top-sync"]'))
+      const title = rect(document.querySelector('[data-testid="top-title"]')), date = rect(document.querySelector('[data-testid="top-date"]'))
+      const buttons = parts.filter((el) => el.tagName === "BUTTON")
+      return {
+        acts: buttons.map((el) => el.dataset.act + (el.dataset.v ? `:${el.dataset.v}` : "")).join(),
+        pill: parts.filter((el) => el.classList.contains("pill")).map((el) => Math.round(rect(el).height)),
+        sizes: buttons.map((el) => `${Math.round(rect(el).width)}x${Math.round(rect(el).height)}`),
+        inside: parts.every((el) => { const r = rect(el); return r.width > 0 && r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5 }),
+        beforeSync: parts.every((el) => rect(el).right <= sync.left + 0.5),
+        named: buttons.every((el) => el.getAttribute("title") && el.getAttribute("aria-label")) && buttons.every((el) => el.textContent.trim() === ""),
+        nameThenDate: title.width > 2 && title.right <= date.left + 0.5 && date.width > 0,
+        slotAfterDate: !slot.children.length || rect(slot).left >= date.right - 0.5,
+        barH: Math.round(b.height),
+        old: document.querySelectorAll(".th, .pending-toolbar, .calendar-head").length,
+        pending: document.querySelectorAll('.topbar [data-act="pending-toggle"], [data-testid="pending-toolbar-btn"]').length,
+      }
+    })
+    const want = { main: "", day: "", calendar: "calendar-view:month,calendar-view:week", tasks: "addtask,tasks-view:list,tasks-view:table", stats: "" }
+    const slots = {}
+    for (const [key, acts] of Object.entries(want)) {
+      await tab(page, key)
+      if (key === "tasks" && await page.getByTestId("tasks-view-table").getAttribute("aria-pressed") === "true") await page.getByTestId("tasks-view-list").click()
+      await page.waitForTimeout(150)
+      slots[key] = await slotNow()
+      const s = slots[key]
+      expect(s.acts === acts && s.inside && s.beforeSync && s.sizes.every((v) => v === "24x24") && s.pill.every((h) => h === 24) && s.named && s.old === 0 && s.pending === 0 && s.nameThenDate && s.slotAfterDate && s.barH >= 30 && s.barH <= 40, `P40: Electron ${key} bar shows the name, the date, then ${acts === "" ? "no button" : "its 24px buttons"}, and no old head row`, JSON.stringify(s))
+      await p40Shot(`bar-${key}-light`)
+    }
+    expect(slots.day.pill.length === 1, "P40: Electron Daily shows the points pill in the bar")
+    // Month and Week.
+    await tab(page, "calendar")
+    await page.locator('[data-act="calendar-view"][data-v="month"]').click()
+    const m = [await page.getByTestId("calendar-view-month").getAttribute("aria-pressed"), await page.getByTestId("calendar-view-week").getAttribute("aria-pressed"), await page.locator(".cal-day").count()]
+    await page.getByTestId("calendar-view-week").click()
+    const w = [await page.getByTestId("calendar-view-month").getAttribute("aria-pressed"), await page.getByTestId("calendar-view-week").getAttribute("aria-pressed"), await page.locator(".cal-day").count()]
+    expect(m[0] === "true" && m[1] === "false" && m[2] > 7 && w[0] === "false" && w[1] === "true" && w[2] === 7, "P40: Electron Month and Week icons switch the Calendar and show the open one", JSON.stringify({ m, w }))
+    await p40Shot("calendar-week-light")
+    await page.getByTestId("calendar-view-month").click()
+    // New task from the bar, in the List and in the Table.
+    await tab(page, "tasks")
+    const taskRows = () => page.locator(".trow:not(.oneoff-head)").count()
+    const rowsBefore = await taskRows()
+    await page.locator('.topbar [data-act="addtask"]').click()
+    const sheetOpen = await page.getByTestId("sheet").isVisible()
+    await page.getByTestId("sheet").locator('[data-act="close"]').click()
+    const rowsAfter = await taskRows()
+    await page.getByTestId("undo").click()
+    await page.waitForTimeout(150)
+    expect(sheetOpen && rowsAfter === rowsBefore + 1 && await taskRows() === rowsBefore, "P40: Electron New task in the bar opens the Edit panel on a new task, and Undo takes it back", `${rowsBefore} ${rowsAfter} ${await taskRows()}`)
+    await page.getByTestId("tasks-view-table").click()
+    await page.getByTestId("task-table").waitFor()
+    const tableRows = () => page.locator(".tt-row:not(.oneoff)").count()
+    const before = await tableRows()
+    await page.getByTestId("tt-add-top").click()
+    await page.waitForTimeout(150)
+    const added = await tableRows()
+    const focused = await page.evaluate(() => document.activeElement?.dataset?.cell ?? "")
+    await page.getByTestId("undo").click()
+    await page.waitForTimeout(150)
+    expect(added === before + 1 && focused === "name" && await tableRows() === before && await page.getByTestId("tasks-view-table").getAttribute("aria-pressed") === "true", "P40: Electron Table: New task in the bar adds a row with the cursor in its name, and Undo takes it back", JSON.stringify({ before, added, focused }))
+    await p40Shot("tasks-table-light")
+    await page.getByTestId("tasks-view-list").click()
+    expect(await page.getByTestId("task-table").count() === 0 && await page.getByTestId("tasks-view-list").getAttribute("aria-pressed") === "true", "P40: Electron List icon brings the List back")
+    // The pill and the Calendar show the same net for the open day, today and yesterday.
+    const norm = (t) => t.trim().replace(/ points$/, "").replace(/^\+?0$/, "0")
+    const pillNow = () => page.getByTestId("day-points").evaluate((el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(""))
+    const pairs = []
+    for (const back of [0, 1]) {
+      await tab(page, "day")
+      if (back === 1) await page.locator('[data-act="day-move"][data-v="-1"]').click()
+      await page.waitForTimeout(150)
+      const pill = await pillNow()
+      const cls = await page.getByTestId("day-points").getAttribute("class")
+      await tab(page, "calendar")
+      const net = (await page.getByTestId("calendar-net").textContent()).trim()
+      pairs.push({ pill, net, neg: cls.includes("neg") })
+    }
+    await tab(page, "day")
+    await page.locator('[data-act="day-today"]').click()
+    expect(pairs.every((p) => norm(p.pill) === norm(p.net) && p.neg === p.net.startsWith("−")) && await page.getByTestId("day-points").getAttribute("title") === "Net points of this day", "P40: Electron pill matches the Calendar net for today and yesterday, and shows red for a negative day", JSON.stringify(pairs))
+    // Compact and Large rows.
+    for (const [size, px] of [["compact", 20], ["large", 28]]) {
+      await settings(page)
+      await page.locator(`[data-act="row-size"][data-v="${size}"]`).click()
+      await tab(page, "calendar")
+      const small = await slotNow()
+      await tab(page, "day")
+      const dayPill = await slotNow()
+      expect(small.sizes.every((v) => v === `${px}x${px}`) && dayPill.pill.every((h) => h === px) && small.inside && dayPill.inside, `P40: Electron with ${size} rows the slot icons are ${px}px and the pill has the same height`, JSON.stringify({ small: small.sizes, pill: dayPill.pill }))
+      if (size === "large") await p40Shot("bar-daily-large-light")
+    }
+    await settings(page)
+    await page.locator('[data-act="sizes-reset"]').click()
+    // Dark.
+    await page.locator('[data-act="theme"][data-v="dark"]').click()
+    await tab(page, "day")
+    await p40Shot("bar-daily-dark")
+    await tab(page, "calendar")
+    await p40Shot("bar-calendar-dark")
+    await tab(page, "tasks")
+    await p40Shot("bar-tasks-dark")
+    await settings(page)
+    await page.locator('[data-act="theme"][data-v="light"]').click()
     await tab(page, "main")
   }
   await tab(page, "main")

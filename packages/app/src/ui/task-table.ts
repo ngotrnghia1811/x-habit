@@ -4,7 +4,6 @@ import { openOneOffs } from "../data/pending"
 import { CELL_LABEL, CELLS, cellText, lockedCell, parseCell, tableRows, type Cell } from "../data/task-table"
 import type { Task } from "../data/types"
 import { esc, ibtn, ic } from "./icons"
-import { viewSwitch } from "./tasks-tab"
 import type { ViewData } from "./view-state"
 
 // The Table view of the Tasks tab, on the Mac (Q-A 30.6). One row is one task. Each cell saves when you
@@ -12,8 +11,8 @@ import type { ViewData } from "./view-state"
 // patches values, so a redraw never moves the focus or drops a cell that you are typing in.
 
 const COLUMNS = CELLS.length + 1
-const SKELETON = `<div class="th"><h2>Tasks</h2>${viewSwitch("table")}${ibtn("tt-add-top", "plus", "New task", { tone: "ok", testid: "tt-add-top" })}</div>
-<div class="tt-wrap"><table class="task-table" data-testid="task-table"><thead><tr>${CELLS.map((c) => `<th class="tt-h tt-h-${c}" scope="col">${CELL_LABEL[c]}</th>`).join("")}<th class="tt-h tt-h-acts" scope="col" aria-label="Row actions"></th></tr></thead><tbody></tbody></table></div>
+// The New task button and the List / Table switch sit in the top bar (ui/tab-slot.ts, Q-A 43.3).
+const SKELETON = `<div class="tt-wrap"><table class="task-table" data-testid="task-table"><thead><tr>${CELLS.map((c) => `<th class="tt-h tt-h-${c}" scope="col">${CELL_LABEL[c]}</th>`).join("")}<th class="tt-h tt-h-acts" scope="col" aria-label="Row actions"></th></tr></thead><tbody></tbody></table></div>
 <p class="tt-tip" data-testid="tt-tip" role="alert" hidden></p>
 <p class="hint tt-help">Click a cell and type. Tab goes to the next cell and Enter to the next row. Esc drops the edit of a cell. Each cell saves when you leave it. Right-click a row for more.</p>`
 
@@ -56,6 +55,12 @@ export class TaskTable {
 
   focus(): void {
     this.body.querySelector<HTMLElement>('[data-cell="name"]')?.focus({ preventScroll: true })
+  }
+
+  // The New task button of the top bar (act tt-add-top): a new row at the end, with the cursor in its name.
+  addTop(): void {
+    this.focusAfter = `${this.store.addTask(null).id}:name`
+    this.changed()
   }
 
   // ---- drawing ----
@@ -231,10 +236,7 @@ export class TaskTable {
     if (!button || !act?.startsWith("tt-") || (button as HTMLButtonElement).disabled) return
     const id = button.dataset["id"] ?? ""
     let ok = false
-    if (act === "tt-add-top") {
-      this.focusAfter = `${this.store.addTask(null).id}:name`
-      ok = true
-    } else if (act === "tt-add") {
+    if (act === "tt-add") {
       this.focusAfter = `${this.store.addTask(null, id).id}:name`
       ok = true
     } else if (act === "tt-add-oneoff") {

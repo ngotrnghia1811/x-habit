@@ -5,8 +5,9 @@ import { openOneOffs } from "../data/pending"
 import { matchesTag, tagBadges, tagChips } from "./tags"
 import type { ViewData } from "./view-state"
 
-// The Tasks tab: New task, the filter with counts, the tag chips, and the rows
-// with a drag grip. Tap a row to edit it (README.md, Tasks tab).
+// The Tasks tab: the filter with counts, the tag chips, and the rows with a drag grip.
+// Tap a row to edit it (README.md, Tasks tab). New task and the Mac List / Table switch
+// sit in the top bar (ui/tab-slot.ts, Q-A 43.3).
 
 const FILTERS: [TaskState, string][] = [
   ["active", "Active"],
@@ -14,9 +15,6 @@ const FILTERS: [TaskState, string][] = [
   ["archived", "Archived"],
   ["deleted", "Deleted"],
 ]
-
-// The List/Table switch of the Mac. The Table (ui/task-table.ts) draws the same one.
-export const viewSwitch = (now: "list" | "table"): string => `<span class="ibg" role="group" aria-label="Tasks view" data-testid="tasks-view">${ibtn("tasks-view", "list", "List", { v: "list", pressed: now === "list", testid: "tasks-view-list", tone: "ac" })}${ibtn("tasks-view", "table", "Table", { v: "table", pressed: now === "table", testid: "tasks-view-table", tone: "ac" })}</span>`
 
 function pathOf(v: ViewData, t: Task): string {
   const names: string[] = []
@@ -51,8 +49,7 @@ function oneOffGroup(v: ViewData): string {
   return `<div class="trow g oneoff-head" data-testid="oneoff-group" data-depth="0" style="--d:0;--c:var(--ac)"><span class="ico">${ic("spark", 17)}</span><span class="nm"><b>One-off tasks (${open.length})</b><small>Open ones. They are in Pending too.</small></span>${ibtn("addoneoff", "plus", "Add a one-off task", { tone: "ok", testid: "oneoff-add" })}</div>${rows}`
 }
 
-// canTable: the Mac layout shows the List/Table switch (Q-A 30.6). The phone has the List only.
-export function tasksTab(v: ViewData, canTable = false): string {
+export function tasksTab(v: ViewData): string {
   const { ui, s, d } = v
   const count = (st: TaskState): number => s.tasks.filter((t) => t.state === st && !t.oneOff).length
   const seg = FILTERS.map(
@@ -73,9 +70,7 @@ export function tasksTab(v: ViewData, canTable = false): string {
   } else {
     for (const t of s.tasks) if (t.state === ui.filter && !t.oneOff && matchesTag(d, t, ui.tag)) rows += trow(v, t, 0, true)
   }
-  const view = canTable ? viewSwitch("list") : ""
-  return `<div class="th"><span class="sp"></span>${view}${ibtn("addtask", "plus", "New task", { tone: "ok" })}</div>
-<div class="seg full" role="group" aria-label="Show tasks" data-testid="filter">${seg}</div>${tagChips(s.tags, ui.tag)}
+  return `<div class="seg full" role="group" aria-label="Show tasks" data-testid="filter">${seg}</div>${tagChips(s.tags, ui.tag)}
 <div class="list" data-testid="task-list">${rows || '<p class="empty">Nothing here.</p>'}</div>
 <p class="hint">${ic("grip", 14)} Drag the grip to reorder a row or to move it into a group. Tap a row to edit it.</p>`
 }

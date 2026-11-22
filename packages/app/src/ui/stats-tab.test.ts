@@ -98,7 +98,11 @@ describe("Stats and Calendar rendering", () => {
     const day = dayTab(v, LOG, null, NOW)
     expect(day).toContain('data-act="day-move"')
     expect(day).toContain('data-act="day-today"')
-    expect(day).toContain('data-testid="day-points"')
+    // The points pill and the Month / Week switch live in the top bar slot (Q-A 43.3).
+    expect(day).not.toContain('data-testid="day-points"')
+    expect(day).not.toContain('class="th')
+    expect(cal).not.toContain('data-act="calendar-view"')
+    expect(cal).not.toContain('class="th')
     expect(day).not.toContain('data-act="calendar-open"')
     expect(day).not.toContain("calendar-grid")
   })

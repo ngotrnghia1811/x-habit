@@ -5,6 +5,7 @@ import { derive } from "./derive"
 import { logEntries, map, newDoc, snapshot } from "./doc"
 import { CELLS, cellText, lockedCell, parseCell, tableRows, type Cell } from "./task-table"
 import type { Tap, Task } from "./types"
+import { tabSlot } from "../ui/tab-slot"
 import { tasksTab } from "../ui/tasks-tab"
 import type { UiState, ViewData } from "../ui/view-state"
 
@@ -229,13 +230,17 @@ describe("the rows of the table (Q-A 30.6)", () => {
   })
 })
 
-describe("the Mac switch (Q-A 30.6)", () => {
-  it("shows List and Table on the Mac layout and nothing on the phone", () => {
+describe("the Mac switch (Q-A 30.6, Q-A 43.3)", () => {
+  it("shows List and Table in the top bar slot on the Mac layout and nothing on the phone", () => {
     const { store } = setup()
-    const mac = tasksTab(view(store), true)
+    const mac = tabSlot(view(store), { desktop: true, pendingOpen: false })
     expect(mac).toContain('data-testid="tasks-view-table"')
     expect(mac).toContain('data-testid="tasks-view-list"')
     expect(mac).not.toContain("tasks-view-text")
-    expect(tasksTab(view(store), false)).not.toContain('data-testid="tasks-view"')
+    expect(tabSlot(view(store), { desktop: false, pendingOpen: false })).not.toContain('data-testid="tasks-view"')
+  })
+  it("keeps the switch out of the Tasks tab itself", () => {
+    const { store } = setup()
+    expect(tasksTab(view(store))).not.toContain('data-testid="tasks-view"')
   })
 })

@@ -953,12 +953,6 @@ button {
   align-items: center;
   font-weight: 600;
 }
-.th {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.th h2,
 .vh {
   margin: 0;
   font-size: 1.3125rem;
@@ -1039,9 +1033,6 @@ button {
 .log-kind { color: var(--ac); font-weight: 700; }
 .log-body { display: flex; gap: .5rem; align-items: center; min-height: 2.75rem; }
 .log-body > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.calendar-head, .day-head { flex-wrap: wrap; }
-.calendar-head h2, .day-head h2 { display: flex; align-items: center; gap: .375rem; }
-.calendar-head .seg button { min-height: 44px; }
 .panel-head .ib { margin-left: auto; }
 .calendar-panel { padding: .625rem .25rem; }
 .calendar-nav { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; padding: 0 .25rem .5rem; }
@@ -1205,7 +1196,6 @@ button {
 .day-entry-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .375rem; }
 .day-entry-actions { align-items: center; }
 .day-entry :focus-visible, .day-scroll:focus-visible, .day-now:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
-.calendar-head { flex-wrap: wrap; }
 
 /* ---- dialog (ui/ask-dialog.ts) ---- */
 
@@ -1262,7 +1252,7 @@ body { font-size: calc(.9375rem * var(--text-scale)); }
 .nm small, .scale, .tab span { font-size: calc(.7188rem * var(--text-scale)); }
 .pill, .seg.sm button { font-size: calc(.7813rem * var(--text-scale)); }
 .tot b { font-size: calc(1.875rem * var(--text-scale)); }
-.vh, .th h2 { font-size: calc(1.3125rem * var(--text-scale)); }
+.vh { font-size: calc(1.3125rem * var(--text-scale)); }
 .btn, .seg button, .vt, .menu button, .toast { font-size: calc(.875rem * var(--text-scale)); }
 .chip, .btn.sm, .breakdown, .task-streak-row, .round-row, .tap-detail, .log-row, .day-event, .day-now span, .day-option { font-size: calc(.8125rem * var(--text-scale)); }
 .inp { font-size: calc(1rem * var(--text-scale)); }
@@ -1332,7 +1322,6 @@ body { font-size: calc(.9375rem * var(--text-scale)); }
 }
 
 /* Desktop layout: keep this query equal to DESKTOP_LAYOUT in ui/app.ts. */
-.pending-toolbar { display: flex; justify-content: flex-end; margin-bottom: .5rem; }
 .planning-workspace, .planning-content { min-width: 0; }
 .pending-panel { display: none; }
 .pending-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
@@ -1585,8 +1574,6 @@ html.tap-dragging .pending-float.phone { pointer-events: none; opacity: .55; }
 /* White text on the Light green is 4.45 to 1. A small button needs 4.5, so the Light green is a little darker here (#0e8339). */
 :root:not([data-theme="dark"]) .vb:not(.n) { background: #0e8339; }
 .ibg { display: inline-flex; gap: .25rem; align-items: center; }
-.th { gap: .5rem; }
-.th .ibg { margin-left: auto; }
 .vrow, .acts, .day-entry-actions, .ask-buttons, .focus-buttons { gap: .25rem; align-items: center; }
 .ask-buttons { justify-content: flex-end; }
 .log-more { display: flex; align-items: center; gap: .5rem; margin-top: .375rem; color: var(--mu); }
@@ -1805,7 +1792,9 @@ html.tap-dragging .pending-float.phone { pointer-events: none; opacity: .55; }
 
 /* Unit P34 (Q-A 40.4, Q-A 40.6): the top bar above every tab, and the number field of Overall zoom. */
 .main-col { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; order: 1; }
-.topbar { flex: none; display: flex; align-items: center; gap: .375rem; min-height: calc(var(--ib) + .625rem); padding: .1875rem .625rem; background: var(--sf); border-bottom: 1px solid var(--ln); container: bar / inline-size; }
+/* WHY margins and no gap: a container query cannot change the gap of the container itself, but it can change the margin of its children (P40). */
+.topbar { flex: none; display: flex; align-items: center; min-height: calc(var(--ib) + .625rem); padding: .1875rem .625rem; background: var(--sf); border-bottom: 1px solid var(--ln); container: bar / inline-size; }
+.topbar > * + * { margin-left: .375rem; }
 .top-title { flex: none; margin: 0; font-size: calc(.9375rem * var(--text-scale)); font-weight: 850; line-height: 1.2; }
 .top-date { min-width: 0; margin-left: .25rem; overflow: hidden; color: var(--mu); font-size: calc(.8125rem * var(--text-scale)); font-weight: 650; white-space: nowrap; text-overflow: ellipsis; }
 .top-sync { display: inline-flex; flex: none; align-items: center; gap: .375rem; height: var(--ib); padding: 0 .5rem; border: 1px solid transparent; border-radius: .5rem; background: transparent; color: var(--tx); font: inherit; font-size: calc(.75rem * var(--text-scale)); font-weight: 700; white-space: nowrap; cursor: pointer; }
@@ -1813,9 +1802,22 @@ html.tap-dragging .pending-float.phone { pointer-events: none; opacity: .55; }
 .top-sync:hover { background: color-mix(in srgb, var(--ac) 10%, var(--sf)); }
 .top-sync:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
 .topbar .ib { flex: none; }
-/* A narrow bar drops the date first, then the sync word. The dot stays. */
+/* Unit P40 (Q-A 42.6, Q-A 43.3): the slot holds the buttons of the tab. The Mac shows it after the name and the date.
+   Where the bottom tab bar shows the name, the bar hides the name (a screen reader still reads it) and puts the slot first. */
+.top-slot { display: inline-flex; flex: none; align-items: center; gap: .25rem; margin-left: .5rem; }
+.top-slot:empty { display: none; }
+.top-slot .pill { height: var(--ib); padding: 0 .5rem; font-size: calc(.8125rem * var(--text-scale)); }
+@media not all and (min-width: 1000px) and (hover: hover) and (pointer: fine) {
+  .top-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .top-slot { order: -1; margin-left: 0; }
+  .top-date { margin-left: .5rem; }
+}
+/* The head row is gone, so the first block of these tabs starts at the top of the view (Q-A 42.6). */
+.view[data-tab="day"] .planning-content > :first-child, .view[data-tab="calendar"] > :first-child, .view[data-tab="tasks"] > :first-child { margin-top: 0; }
+/* A narrow bar drops the date first, then the sync word. The dot stays. Then it tightens the gaps (Q-A 43.3). */
 @container bar (max-width: 23rem) { .top-date { display: none; } }
 @container bar (max-width: 18.5rem) { .top-sync-word { display: none; } }
+@container bar (max-width: 18rem) { .topbar > * + * { margin-left: .125rem; } .topbar > .top-slot { margin-left: 0; gap: .125rem; } .top-sync { padding: 0 .25rem; } }
 .zoom-control .zoom-num { flex: none; width: 3.5rem; min-width: 3.5rem; height: var(--control-height); padding: 0 .375rem; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
 .zoom-pct { flex: none; margin-left: -.375rem; font-weight: 700; }
 

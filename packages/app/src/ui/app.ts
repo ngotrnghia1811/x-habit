@@ -20,12 +20,13 @@ import { askOk } from "./ask-dialog"
 import { wireDrag } from "./drag"
 import { editSheet } from "./edit-sheet"
 import { newReminderDraft, reminderDraft, type ReminderDraft } from "./reminder-field"
-import { ibtn, ic } from "./icons"
+import { ic } from "./icons"
 import { mainTab } from "./main-tab"
 import { cardMenu, fitMenu, wireCardMenu, type CardRef } from "./row-menu"
 import type { SyncView } from "../sync/room-link"
 import { defaultFetcher, lookupPlace, WeatherFeed } from "../data/weather-feed"
 import { SettingsWindow, syncRow } from "./settings-window"
+import { tabSlot } from "./tab-slot"
 import { tasksTab } from "./tasks-tab"
 import { TaskTable } from "./task-table"
 import { statsTab } from "./stats-tab"
@@ -79,6 +80,8 @@ export class App {
   private readonly main = document.createElement("div")
   private readonly bar = document.createElement("header")
   private barHtml = ""
+  // The buttons of the open tab in the top bar (Q-A 43.3). render() sets it. The sync dot and the update button redraw the bar with the last one.
+  private barSlot = ""
   // Set by main.ts when a page from the hub watches for a new build (Q-A 40.8). The Mac app has none.
   private updates: UpdateWatch | null = null
   private readonly ovl = document.createElement("div")
@@ -315,7 +318,10 @@ export class App {
       ([k, icon, label], index) =>
         `<button class="tab nav-${k}" data-act="tab" data-v="${k}" data-testid="tab-${k}" title="${label} (Cmd+${index + 1})" ${this.ui.tab === k ? 'aria-current="page"' : ""}><span class="nav-icon">${ic(icon, 22)}</span><span>${label}</span><kbd class="nav-key" aria-hidden="true">⌘${index + 1}</kbd></button>`,
     ).join("")
+    this.barSlot = tabSlot(v, { desktop: matchMedia(DESKTOP_LAYOUT).matches, pendingOpen: this.pendingOpen })
     this.drawBar()
+    // WHY: Daily, Calendar and Tasks lost their head row (P40). Their first block must not keep the gap that sat under it.
+    this.view.dataset["tab"] = this.ui.tab
     const scroll = this.view.scrollTop
     let pct: number | null = null
     if (this.ui.tab === "main") {
@@ -328,7 +334,7 @@ export class App {
         // The table element stays in place, so a redraw keeps the focus and the cell that you type in (Q-A 30.6).
         this.table.sync(v)
         if (this.view.firstElementChild !== this.table.root || this.view.childElementCount !== 1) this.view.replaceChildren(this.table.root)
-      } else this.view.innerHTML = tasksTab(v, desktopLayout)
+      } else this.view.innerHTML = tasksTab(v)
     }
     else if (this.ui.tab === "stats") this.view.innerHTML = statsTab(v, logEntries(this.store.doc), Date.now())
     else if (this.ui.tab === "calendar") this.view.innerHTML = calendarTab(v, logEntries(this.store.doc), this.weather.view())
@@ -339,10 +345,9 @@ export class App {
     const docked = desktop && this.pendingOpen && !floating
     if (withPending) {
       const content = this.view.innerHTML
-      // WHY no toolbar on the Mac: a folded Pending is the floating square, so there is one opener (Q-A 20.7).
-      // The phone button opens and folds the floating panel (Q-A 40.3).
-      const toolbar = desktop ? "" : `<div class="pending-toolbar">${ibtn("pending-toggle", "tasks", "Pending tasks", { tone: "ac", expanded: this.pendingOpen, testid: "pending-toolbar-btn", extra: 'aria-controls="pending-float"' })}</div>`
-      this.view.innerHTML = `${toolbar}<div class="planning-workspace"><div class="planning-content">${content}</div>${docked ? this.panels.pendingEdge() : ""}<aside id="pending-panel" class="pending-panel${docked ? " is-open" : ""}" aria-label="Pending tasks">${docked ? pendingPanel(v, Date.now(), "docked", this.folds, this.oneOffDraft, this.oneOffEdit) : ""}</aside></div>`
+      // WHY no button on the Mac: a folded Pending is the floating square, so there is one opener (Q-A 20.7).
+      // The phone button sits in the top bar (ui/tab-slot.ts). It opens and folds the floating panel (Q-A 40.3, Q-A 43.3).
+      this.view.innerHTML = `<div class="planning-workspace"><div class="planning-content">${content}</div>${docked ? this.panels.pendingEdge() : ""}<aside id="pending-panel" class="pending-panel${docked ? " is-open" : ""}" aria-label="Pending tasks">${docked ? pendingPanel(v, Date.now(), "docked", this.folds, this.oneOffDraft, this.oneOffEdit) : ""}</aside></div>`
     }
     // The floating panel lives outside the view, so it stays over every tab. On the phone it always floats (Q-A 40.3).
     const showFloat = floating && this.pendingOpen
@@ -552,10 +557,14 @@ export class App {
   // The top bar changes only when its text changes, so a button that has the focus keeps it.
   private drawBar(): void {
     const label = TABS.find(([k]) => k === this.ui.tab)?.[2] ?? ""
-    const html = topBar({ label, now: Date.now(), sync: this.sync, canUndo: this.store.history.canUndo, canRedo: this.store.history.canRedo, update: this.updates?.state })
+    const html = topBar({ label, now: Date.now(), sync: this.sync, canUndo: this.store.history.canUndo, canRedo: this.store.history.canRedo, update: this.updates?.state, slot: this.barSlot })
     if (html === this.barHtml) return
+    // A button that changes (Month, Week, List, Table, Pending) is a new element. The focus goes to the same button again (Q-A 43.3).
+    const held = document.activeElement instanceof HTMLElement && this.bar.contains(document.activeElement) ? document.activeElement : null
+    const sel = held?.dataset["act"] ? `[data-act="${held.dataset["act"]}"]${held.dataset["v"] !== undefined ? `[data-v="${CSS.escape(held.dataset["v"])}"]` : ""}` : null
     this.barHtml = html
     this.bar.innerHTML = html
+    if (sel) this.bar.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true })
   }
 
   // The reload button of the top bar shows while a new build waits (Q-A 40.8).
@@ -858,6 +867,10 @@ export class App {
         this.ui.tasksView = v === "table" ? "table" : "list"
         this.render()
         if (this.ui.tasksView === "table") this.table.focus()
+        return
+      // New task of the top bar, while the Table shows (Q-A 43.3).
+      case "tt-add-top":
+        this.table.addTop()
         return
       case "side-toggle":
         this.panels.setCollapsed(!this.panels.collapsed)
