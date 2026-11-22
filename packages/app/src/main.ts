@@ -8,6 +8,7 @@ import { addDays, currentRound, dayStart } from "./data/derive"
 import { hubUrl } from "./sync/hub-url"
 import { RoomLink, SYNC_OFF } from "./sync/room-link"
 import { App } from "./ui/app"
+import { UpdateWatch, updatesWanted, wireUpdateChecks } from "./ui/app-update"
 import { Look } from "./ui/theme"
 import "./style.css"
 
@@ -38,11 +39,12 @@ const FIRST_SYNC_WAIT_MS = 4000
 // The service worker keeps the app shell for an offline start (Q-A 1.2).
 // WHY only a production build in a secure context: the dev server changes
 // the files all the time, and a browser refuses a worker on plain HTTP.
-function registerServiceWorker(): void {
-  if (!import.meta.env.PROD || !window.isSecureContext || !("serviceWorker" in navigator)) return
-  navigator.serviceWorker.register("/service-worker.js", { scope: "/" }).catch((error: unknown) => {
+function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (!import.meta.env.PROD || !window.isSecureContext || !("serviceWorker" in navigator)) return Promise.resolve(null)
+  return navigator.serviceWorker.register("/service-worker.js", { scope: "/" }).catch((error: unknown) => {
     // The app works without it. Only the offline start is lost.
     console.warn(`The service worker did not register: ${error instanceof Error ? error.message : String(error)}`)
+    return null
   })
 }
 
@@ -72,8 +74,14 @@ async function start(): Promise<void> {
   if (link) void link.whenSynced(FIRST_SYNC_WAIT_MS).then(() => store.clearPlans())
   const root = document.getElementById("app")
   if (!root) return
-  new App(root, store, look, link ?? SYNC_OFF)
-  registerServiceWorker()
+  const app = new App(root, store, look, link ?? SYNC_OFF)
+  // A page from the hub shows a reload button when a new build waits. The Mac app updates through install-mac (Q-A 40.8).
+  void registerServiceWorker().then((reg) => {
+    if (!reg || !updatesWanted(window.xHabitDesktop)) return
+    const watch = new UpdateWatch(reg, navigator.serviceWorker, () => location.reload())
+    app.watchUpdates(watch)
+    wireUpdateChecks(watch)
+  })
 
   const hook: TestHook = {
     seedTaps(list) {

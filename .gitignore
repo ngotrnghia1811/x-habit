@@ -8,3 +8,4 @@ release
 .tls
 # State of the OpenChamber tool (diagrams, plans). Not source code.
 .opencode-v2/
+packages/app/.served-build/

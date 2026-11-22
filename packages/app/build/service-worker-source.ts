@@ -7,8 +7,10 @@
 // - A page load of the app gets the cached index.html.
 // - WHY not "/" on plain HTTP: "/" of the plain port is the setup page of the
 //   hub. The app sits at "/index.html" there.
-// - No skipWaiting: an open page keeps the files of its own build. The new
-//   build takes over when every page of the old one is closed.
+// - No skipWaiting on install: an open page keeps the files of its own build.
+//   The new build waits. It takes over when every page of the old one is
+//   closed, or when the page asks for it after a tap on the update button
+//   (the message "skip-waiting", Q-A 40.8).
 // - activate removes the caches of older builds.
 //
 // The taps are not in this cache. They are in IndexedDB.
@@ -49,6 +51,11 @@ self.addEventListener("fetch", (event) => {
   if (FILE_SET.has(path)) {
     event.respondWith(caches.open(CACHE).then((cache) => cache.match(path)).then((hit) => hit || fetch(request)))
   }
+})
+
+// The update button of the top bar sends this after a tap. The page reloads when the new worker takes over.
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "skip-waiting") self.skipWaiting()
 })
 
 // An alert that the hub pushes while the app is closed (Q-A 5.3). The payload is JSON: title, body, tag.

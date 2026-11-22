@@ -15,7 +15,7 @@
 
 import { execFileSync, spawn } from "node:child_process"
 import crypto, { X509Certificate } from "node:crypto"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import https from "node:https"
 import net from "node:net"
@@ -1008,6 +1008,40 @@ try {
     .evaluate(() => Promise.race([navigator.serviceWorker.ready.then((r) => r.active?.scriptURL ?? "none"), new Promise((r) => setTimeout(() => r("not ready in 8 s"), 8000))]))
     .catch((error) => firstLine(error))
   expect(worker === `${BASE}/service-worker.js`, phone.step("the service worker registers on http://127.0.0.1"), worker)
+
+  // ---- P38: the hub serves a newer build, so the phone shows the update button, and a tap switches to it (Q-A 40.8) ----
+  // The check changes the worker file of this run's build for a moment and puts it back. packages/app/dist is not left changed.
+  const workerFile = path.join(ROOT, "packages", "app", "dist", "service-worker.js")
+  const workerText = readFileSync(workerFile, "utf8")
+  const sw = await get(`${BASE}/service-worker.js`)
+  const idx = await get(`${BASE}/index.html`)
+  expect(sw.headers["cache-control"] === "no-cache" && sw.headers["service-worker-allowed"] === "/" && idx.headers["cache-control"] === "no-cache", "P38: the hub sends the worker file and index.html with no-cache, so a new build shows", `${sw.headers["cache-control"]} | ${idx.headers["cache-control"]}`)
+  const upd = await openDevice("chromium-update", chromium, { ...devices["Pixel 7"] }, true)
+  devicesOpen.push(upd)
+  try {
+    expect((await upd.syncState("synced")) === "synced", upd.step("P38: a phone that loads the app from the hub is synced"))
+    await upd.tab("main")
+    await upd.page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, { timeout: 15_000 })
+    const button = upd.page.getByTestId("app-update")
+    expect(await button.count() === 0, upd.step("P38: with the build of the hub unchanged there is no update button"))
+    await upd.tapTask("Push-ups", 1)
+    const before = await upd.total()
+    writeFileSync(workerFile, `${workerText}\n// P38 check: a newer build of the hub\n`)
+    await upd.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+    const shows = await button.waitFor({ state: "visible", timeout: 15_000 }).then(() => true, () => false)
+    expect(shows, upd.step("P38: when the hub serves a newer build and the app comes to the front, the update button shows"))
+    await upd.shot("p38-update-button")
+    const loaded = upd.page.waitForEvent("load", { timeout: 15_000 }).then(() => true, () => false)
+    await upd.press(button)
+    expect(await loaded, upd.step("P38: a tap on the button reloads the app"))
+    await upd.page.getByTestId("tab-main").waitFor()
+    expect((await upd.syncState("synced")) === "synced", upd.step("P38: after the reload the phone is synced again"))
+    expect(await upd.waitTotal(before) === before && await upd.page.getByTestId("app-update").count() === 0, upd.step("P38: after the reload the total is the same and the button is gone"), `${before} -> ${await upd.total()}`)
+    expect(await mac.waitTotal(before) === before, mac.step("P38: the Mac shows the same total, so the tap before the update is kept"), `${before} -> ${await mac.total()}`)
+  } finally {
+    writeFileSync(workerFile, workerText)
+  }
+  expect(readFileSync(workerFile, "utf8") === workerText, "P38: the check puts the worker file of packages/app/dist back as it was")
 
   for (const device of devicesOpen) expect(device.errors.length === 0, device.step("no page error and no console error"), device.errors.slice(0, 3).join(" | "))
 } catch (error) {

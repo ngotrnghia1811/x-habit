@@ -42,6 +42,8 @@ const PATHS: Record<string, string> = {
   close: "M6 6l12 12M18 6L6 18",
   edit: "M4 20l4.5-1L19 8.5 15.5 5 5 15.5z",
   sync: "M20 8a8 8 0 0 0-14-3L4 7M4 3v4h4M4 16a8 8 0 0 0 14 3l2-2M20 21v-4h-4",
+  // One round arrow: reload the app for a new version (Q-A 40.8).
+  reload: "M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8M21 3v5h-5",
   // A shield with a check: "days clean" of a bad task.
   shield: "M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5",
   restore: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5",

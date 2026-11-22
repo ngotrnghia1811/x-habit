@@ -10,8 +10,9 @@
 // It prints PASS only when every step passed. A SKIP is not a pass.
 
 import { execFileSync } from "node:child_process"
-import { createReadStream, existsSync, mkdirSync, statSync } from "node:fs"
+import { cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import http from "node:http"
+import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium, devices, webkit } from "playwright"
@@ -57,6 +58,44 @@ function serve() {
           return
         }
         resolve({ server, port })
+      })
+    }
+    tryListen()
+  })
+}
+
+// P38 (Q-A 40.8): a server that can switch between builds, to test the update button. A "build" is a copy of dist.
+// A marker in index.html shows which build a page runs. A new id in service-worker.js makes a new worker.
+function makeBuild(marker) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), `x-habit-p38-${marker}-`))
+  cpSync(DIST, dir, { recursive: true })
+  const html = path.join(dir, "index.html")
+  writeFileSync(html, readFileSync(html, "utf8").replace("</head>", `<meta name="x-build" content="${marker}"></head>`))
+  const worker = path.join(dir, "service-worker.js")
+  const id = `p38${marker}`
+  writeFileSync(worker, readFileSync(worker, "utf8").replace(/Build [0-9a-f]+\./, `Build ${id}.`).replace(/(const CACHE = PREFIX \+ )"[0-9a-f]+"/, `$1"${id}"`))
+  return dir
+}
+
+function serveBuilds(first) {
+  const state = { root: first, down: false }
+  const server = http.createServer((req, res) => {
+    if (state.down) return void req.socket.destroy()
+    const url = new URL(req.url ?? "/", "http://localhost")
+    let file = path.join(state.root, decodeURIComponent(url.pathname))
+    if (!file.startsWith(state.root) || !existsSync(file) || statSync(file).isDirectory()) file = path.join(state.root, "index.html")
+    const headers = { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream", "cache-control": "no-cache" }
+    if (url.pathname === "/service-worker.js") headers["service-worker-allowed"] = "/"
+    res.writeHead(200, headers)
+    createReadStream(file).pipe(res)
+  })
+  return new Promise((resolve, reject) => {
+    const tryListen = () => {
+      server.once("error", reject)
+      server.listen(0, "127.0.0.1", () => {
+        const port = server.address().port
+        if (BLOCKED_PORTS.has(port)) return void server.close(tryListen)
+        resolve({ server, port, state })
       })
     }
     tryListen()
@@ -1326,7 +1365,9 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     await openPending()
     const narrowPending = await page.evaluate(() => { const f = document.querySelector(".pending-float"); const r = f?.getBoundingClientRect(); return { hidden: f ? f.hidden : "none", rect: r ? [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)] : null, bodySW: document.body.scrollWidth, iw: innerWidth, ih: innerHeight, docked: Boolean(document.querySelector(".pending-panel.is-open")), tab: document.querySelector('.tab[aria-current="page"]')?.dataset.v, wide: [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 4).map((e) => `${e.tagName}.${String(e.className).slice(0, 24)}:${Math.round(e.getBoundingClientRect().right)}`) } })
     expect(await pendingRoot().isVisible() && await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth), step("360px at 150% keeps pending controls in the floating panel without page overflow"), JSON.stringify(narrowPending))
-    expect(await pendingRoot().locator("button").evaluateAll((nodes) => nodes.every((el) => { const b = el.getBoundingClientRect(); return b.height >= 26 && b.width >= 26 })) && await pendingRoot().locator('[data-f="oneoff"]').evaluate((el) => el.getBoundingClientRect().height >= 28), step("P26: narrow pending controls are icon buttons of 28px or more"))
+    await settle()
+    const smallPending = await pendingRoot().locator("button").evaluateAll((nodes) => nodes.map((el) => { const b = el.getBoundingClientRect(); return { act: el.dataset.act ?? el.className.slice(0, 20), w: Math.round(b.width), h: Math.round(b.height) } }).filter((x) => x.h < 26 || x.w < 26))
+    expect(smallPending.length === 0 && await pendingRoot().locator('[data-f="oneoff"]').evaluate((el) => el.getBoundingClientRect().height >= 28), step("P26: narrow pending controls are icon buttons of 28px or more"), JSON.stringify(smallPending))
     await pendingShot("pending-narrow-dark-150")
     await press(pendingRoot().locator('[data-act="pending-close"]'))
     // At 150% the Daily header fills the top half. The floating panel covers the lower half (Q-A 40.3),
@@ -4095,6 +4136,144 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await settings()
       await press(page.locator('[data-act="theme"][data-v="light"]'))
       await tab("main")
+    }
+    // ---- P38: the update button of the top bar. Build A is served, then build B, then build C (Q-A 40.8). ----
+    {
+      const p38Shot = (name) => p.screenshot({ path: path.join(LOG_DIR, `p38-${label}-${name}.png`) })
+      const builds = { A: makeBuild("A"), B: makeBuild("B"), C: makeBuild("C") }
+      const srv = await serveBuilds(builds.A)
+      const p = await context.newPage()
+      p.setDefaultTimeout(10_000)
+      // A short log of the worker events of this page. A failed row prints it, so the cause is visible.
+      await p.addInitScript(() => {
+        window.__swlog = []
+        const t0 = performance.now()
+        const sw = navigator.serviceWorker
+        if (!sw) return
+        const log = (m) => window.__swlog.push(`${Math.round(performance.now() - t0)} ${m}`)
+        const follow = (w, name) => { if (w) { log(`${name} is ${w.state}`); w.addEventListener("statechange", () => log(`${name} ${w.state} ctrl=${Boolean(sw.controller)}`)) } }
+        sw.addEventListener("controllerchange", () => log(`controllerchange ctrl=${Boolean(sw.controller)}`))
+        document.addEventListener("visibilitychange", () => log(`visibility ${document.visibilityState}`))
+        const register = sw.register.bind(sw)
+        sw.register = async (...args) => {
+          const reg = await register(...args)
+          log(`registered installing=${reg.installing?.state} waiting=${reg.waiting?.state} active=${reg.active?.state}`)
+          follow(reg.installing, "first")
+          reg.addEventListener("updatefound", () => { log("updatefound"); follow(reg.installing, "next") })
+          const update = reg.update.bind(reg)
+          reg.update = () => { log(`update() ctrl=${Boolean(sw.controller)} installing=${reg.installing?.state}`); return update() }
+          return reg
+        }
+      })
+      const swState = () => p.evaluate(async () => { const reg = await navigator.serviceWorker.getRegistration(); return JSON.stringify({ ctrl: Boolean(navigator.serviceWorker.controller), waiting: reg?.waiting?.state ?? null, installing: reg?.installing?.state ?? null, active: reg?.active?.state ?? null, buttons: document.querySelectorAll('[data-testid="app-update"]').length, now: new Date().toISOString(), log: window.__swlog }) }).catch((e) => `no state ${e.message.slice(0, 60)}`)
+      const p38Errors = []
+      p.on("pageerror", (e) => p38Errors.push(e.message))
+      let loads = 0
+      p.on("framenavigated", (f) => { if (f === p.mainFrame()) loads++ })
+      const tapp = (locator) => (phone ? locator.tap() : locator.click())
+      const url = `http://127.0.0.1:${srv.port}/index.html?hub=off&check=app`
+      const marker = () => p.evaluate(() => document.querySelector('meta[name="x-build"]')?.getAttribute("content") ?? "none").catch(() => "reloading")
+      const waitMarker = async (want) => { for (let i = 0; i < 40; i++) { if (await marker() === want) return true; await p.waitForTimeout(250) } return false }
+      const button = p.getByTestId("app-update")
+      const buttonShows = (n) => button.waitFor({ state: n ? "visible" : "hidden", timeout: 8000 }).then(() => true, () => false)
+      const asksNow = () => p.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      const totalText = async () => ((await p.getByTestId("total").textContent()) ?? "").trim()
+      const tapCount = () => p.evaluate(() => window.__xhabitCheck.logKinds().filter((k) => k === "tap").length)
+      try {
+        await p.goto(url)
+        await p.getByTestId("tab-main").waitFor()
+        const workerOk = await p.evaluate(() => Promise.race([navigator.serviceWorker.ready.then(() => true), new Promise((r) => setTimeout(() => r(false), 6000))])).catch(() => false)
+        if (!workerOk) {
+          // The browser has no service worker on this page. Then it has no update to show, and the bar has no button.
+          expect(await button.count() === 0 && await p.getByTestId("top-settings").isVisible(), step("P38: with no service worker in the browser there is no update button and the bar works"))
+        } else {
+          await p.waitForFunction(() => navigator.serviceWorker.controller !== null)
+          await p.evaluate(() => {
+            const start = Date.now() - 2 * 86_400_000
+            window.__xhabitCheck.seedStats({
+              tasks: [{ id: "p38-read", name: "Read", value: 20, parentId: null, state: "active", created: start, order: 0, icon: "book", color: "#1f4fbf", goal: null, tags: [] }],
+              taps: [], rounds: [{ id: "p38-round", number: 1, start, goal: 10000 }], tags: {}, log: [],
+            })
+          })
+          await p.waitForTimeout(150)
+          expect(await marker() === "A" && await button.count() === 0, step("P38: the first install of build A shows no update button"), `${await marker()} ${await swState()}`)
+          await tapp(p.locator('.row[data-name="Read"] .vb'))
+          const total1 = await totalText()
+
+          // -- a new build on the server --
+          srv.state.root = builds.B
+          await asksNow()
+          expect(await buttonShows(true), step("P38: when the app comes to the front and a new build is on the server, the update button shows"))
+          const geo = await p.evaluate(() => {
+            const kids = [...document.querySelectorAll(".topbar .ib")].map((el) => el.getAttribute("data-act"))
+            const u = document.querySelector('[data-testid="app-update"]'), c = document.querySelector('[data-testid="top-settings"]')
+            return { kids, uw: u.getBoundingClientRect().width, cw: c.getBoundingClientRect().width, tip: u.getAttribute("title"), label: u.getAttribute("aria-label"), text: u.textContent.trim(), tone: u.className }
+          })
+          expect(await p.locator('[data-act="app-update"]').count() === 1 && geo.kids.join() === "undo,redo,app-update,settings", step("P38: one update button sits between Redo and the Settings cog"), geo.kids.join())
+          expect(geo.tip === "New version ready. Tap to update." && geo.label === "New version ready. Tap to update.", step("P38: the update button has the tip and the name New version ready. Tap to update."), `${geo.tip} | ${geo.label}`)
+          expect(geo.text === "" && Math.abs(geo.uw - geo.cw) < 1 && /t-warn/.test(geo.tone), step("P38: the update button is a small amber icon button as big as the cog, with no text"), JSON.stringify(geo))
+          await p38Shot("update-button-light")
+
+          // -- a tap right before the update stays --
+          await tapp(p.locator('.row[data-name="Read"] .vb'))
+          const total2 = await totalText()
+          const loadsBefore = loads
+          await tapp(button)
+          expect(await waitMarker("B"), step("P38: a tap on the button reloads the app into build B"), `${await marker()} ${await swState()}`)
+          await p.getByTestId("tab-main").waitFor()
+          await p.waitForTimeout(800)
+          expect(loads - loadsBefore === 1, step("P38: the page reloads once"), `loads ${loads - loadsBefore}`)
+          expect(await totalText() === total2 && total2 !== total1 && await tapCount() === 2, step("P38: both taps are still there after the reload, the one right before the tap on the button too"), `${total1} -> ${total2} -> ${await totalText()}, taps ${await tapCount()}`)
+          expect(await button.count() === 0, step("P38: after the reload the button is gone"))
+
+          // -- the server is gone: a check makes no error and no button --
+          srv.state.down = true
+          await asksNow()
+          await p.waitForTimeout(600)
+          expect(await button.count() === 0 && p38Errors.length === 0, step("P38: with the hub gone, a check for a new build makes no error and no button"), p38Errors.join(" | "))
+          srv.state.down = false
+
+          // -- the app opens while a new build is there --
+          srv.state.root = builds.C
+          await p.reload()
+          await p.getByTestId("tab-main").waitFor()
+          expect(await buttonShows(true), step("P38: when the app opens and a new build is on the server, the update button shows"))
+          await p.reload()
+          await p.getByTestId("tab-main").waitFor()
+          expect(await buttonShows(true) && await marker() === "B", step("P38: a reload with a new build waiting shows the button again, and the page still runs build B"), await marker())
+
+          // -- Settings, About, dark and the narrow phone --
+          await tapp(p.getByTestId("top-settings"))
+          await tapp(p.locator('[data-act="settings-section"][data-v="about"]'))
+          const about = ((await p.locator(".build-id").textContent()) ?? "").trim()
+          expect(/^Build [0-9a-f]{7}/.test(about) || about === "Build unknown", step("P38: Settings, About shows the build"), about)
+          await tapp(p.locator('[data-act="settings-section"][data-v="display"]'))
+          await tapp(p.locator('[data-act="theme"][data-v="dark"]'))
+          await tapp(p.locator('[data-act="settings-close"]'))
+          await p38Shot("update-button-dark")
+          if (phone) {
+            await p.setViewportSize({ width: 360, height: 780 })
+            await tapp(p.getByTestId("top-settings"))
+            const zoom = p.getByTestId("zoom-field")
+            await zoom.fill("150")
+            await zoom.press("Enter")
+            await tapp(p.locator('[data-act="settings-close"]'))
+            await p.waitForTimeout(200)
+            const narrow = await p.evaluate(() => {
+              const bar = document.querySelector(".topbar"), b = bar.getBoundingClientRect()
+              const shown = [...bar.children].filter((el) => getComputedStyle(el).display !== "none").map((el) => el.getBoundingClientRect())
+              const title = document.querySelector(".top-title")
+              return { inside: shown.every((r) => r.left >= b.left - 1 && r.right <= b.right + 1), over: bar.scrollWidth > bar.clientWidth + 1 || document.body.scrollWidth > innerWidth, titleCut: title.scrollWidth > title.clientWidth + 1, buttons: bar.querySelectorAll(".ib").length, visible: document.querySelector('[data-testid="app-update"]').getBoundingClientRect().width > 20 }
+            })
+            expect(narrow.inside && !narrow.over && !narrow.titleCut && narrow.buttons === 4 && narrow.visible, step("P38: at 360 px and 150% the title and the four icon buttons fit in the bar"), JSON.stringify(narrow))
+            await p38Shot("update-button-narrow-dark-150")
+          }
+        }
+      } finally {
+        await p.close().catch(() => {})
+        srv.server.close()
+        for (const dir of Object.values(builds)) rmSync(dir, { recursive: true, force: true })
+      }
     }
   } catch (error) {
     report("FAIL", step("the run could not finish"), error instanceof Error ? error.message.split("\n")[0] : String(error))

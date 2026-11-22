@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "pnpm --filter @x-habit/app dev",
     "build": "pnpm --filter @x-habit/app build && pnpm --filter @x-habit/desktop build",
+    "build:served": "node scripts/build-served.mjs",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r run test",
     "check:app": "node scripts/check-app.mjs",

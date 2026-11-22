@@ -33,6 +33,7 @@ import { calendarTab } from "./calendar-tab"
 import { dayTab } from "./day-tab"
 import type { Look } from "./theme"
 import { fly, Toast } from "./toast"
+import type { UpdateWatch } from "./app-update"
 import { topBar, wireKeyboardScroll } from "./top-bar"
 import type { TabName, UiState, ViewData } from "./view-state"
 
@@ -78,6 +79,8 @@ export class App {
   private readonly main = document.createElement("div")
   private readonly bar = document.createElement("header")
   private barHtml = ""
+  // Set by main.ts when a page from the hub watches for a new build (Q-A 40.8). The Mac app has none.
+  private updates: UpdateWatch | null = null
   private readonly ovl = document.createElement("div")
   private readonly toast: Toast
   private readonly settings: SettingsWindow
@@ -549,10 +552,17 @@ export class App {
   // The top bar changes only when its text changes, so a button that has the focus keeps it.
   private drawBar(): void {
     const label = TABS.find(([k]) => k === this.ui.tab)?.[2] ?? ""
-    const html = topBar({ label, now: Date.now(), sync: this.sync, canUndo: this.store.history.canUndo, canRedo: this.store.history.canRedo })
+    const html = topBar({ label, now: Date.now(), sync: this.sync, canUndo: this.store.history.canUndo, canRedo: this.store.history.canRedo, update: this.updates?.state })
     if (html === this.barHtml) return
     this.barHtml = html
     this.bar.innerHTML = html
+  }
+
+  // The reload button of the top bar shows while a new build waits (Q-A 40.8).
+  watchUpdates(watch: UpdateWatch): void {
+    this.updates = watch
+    watch.onChange(() => this.drawBar())
+    this.drawBar()
   }
 
   private tickDay(): void {
@@ -924,6 +934,11 @@ export class App {
       // A click on the sync dot of the top bar opens Settings at Sync (Q-A 40.4).
       case "sync-open":
         this.settings.show(this.data(), a, "sync")
+        return
+      // The reload button of the top bar (Q-A 40.8). Leave the field first, so that a cell or a form with typing saves before the page reloads.
+      case "app-update":
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+        this.updates?.apply()
         return
       case "tab":
         this.ui.tab = v as TabName

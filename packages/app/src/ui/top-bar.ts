@@ -1,9 +1,10 @@
 import { SYNC_WORDS, syncLine } from "../sync/hub-url"
 import type { SyncView } from "../sync/room-link"
+import { UPDATE_LABEL, type UpdateState } from "./app-update"
 import { esc, ibtn } from "./icons"
 
 // The top bar (Q-A 40.4): one thin bar above every tab, on the Mac and the phone.
-// Left: the tab name and today's date. Right: the sync dot with its word, Undo, Redo and the Settings cog.
+// Left: the tab name and today's date. Right: the sync dot with its word, Undo, Redo, the reload button of a new version (Q-A 40.8) and the Settings cog.
 // The Settings cog and Undo and Redo live here only, so there is one of each on screen.
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
@@ -21,6 +22,8 @@ export interface BarState {
   sync: Pick<SyncView, "state" | "address">
   canUndo: boolean
   canRedo: boolean
+  // A new build waits on the hub. "none" or no value: no button.
+  update?: UpdateState
 }
 
 export function topBar(b: BarState): string {
@@ -30,6 +33,7 @@ export function topBar(b: BarState): string {
     + `<button type="button" class="top-sync" data-act="sync-open" data-testid="top-sync" data-state="${b.sync.state}" title="${esc(line)}. Open the sync settings" aria-label="Sync: ${word}. Open the sync settings"><span class="dot ${b.sync.state}" aria-hidden="true"></span><span class="top-sync-word">${word}</span></button>`
     + ibtn("undo", "undo", "Undo (Cmd+Z)", { tone: "ac", testid: "undo", disabled: !b.canUndo })
     + ibtn("redo", "redo", "Redo (Shift+Cmd+Z)", { tone: "ac", testid: "redo", disabled: !b.canRedo })
+    + (b.update && b.update !== "none" ? ibtn("app-update", "reload", b.update === "updating" ? "Updating" : UPDATE_LABEL, { tone: "warn", testid: "app-update", disabled: b.update === "updating" }) : "")
     + ibtn("settings", "cog", "Settings (Cmd+,)", { tone: "pu", testid: "top-settings" })
 }
 

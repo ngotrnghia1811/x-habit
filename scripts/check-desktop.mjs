@@ -1717,6 +1717,23 @@ try {
     await tab(page, "calendar")
     await p34Shot("bar-calendar-light")
   }
+  // ---- P38: the Mac app has no update button. It updates through install-mac (Q-A 40.8, Q-A 14.3). ----
+  {
+    const p38Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `desktop-p38-${name}.png`) })
+    const bridge = await page.evaluate(() => typeof window.xHabitDesktop === "object" && window.xHabitDesktop !== null)
+    const found = []
+    for (const key of ["main", "day", "tasks", "calendar", "stats"]) {
+      await tab(page, key)
+      // The same event that makes a phone check for a new build. Here nothing listens, so nothing can show.
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      await page.waitForTimeout(200)
+      found.push(await page.evaluate(() => ({ button: document.querySelectorAll('[data-act="app-update"], [data-testid="app-update"]').length, acts: [...document.querySelectorAll(".topbar .ib")].map((el) => el.getAttribute("data-act")).join() })))
+    }
+    const registrations = await page.evaluate(() => ("serviceWorker" in navigator ? navigator.serviceWorker.getRegistrations().then((list) => list.length).catch(() => 0) : 0))
+    expect(bridge && found.every((f) => f.button === 0 && f.acts === "undo,redo,settings") && registrations === 0, "P38: Electron has the desktop bridge, no update button on any tab, and no service worker", JSON.stringify({ bridge, found: found.map((f) => f.acts), registrations }))
+    await tab(page, "main")
+    await p38Shot("bar-no-update-light")
+  }
   await tab(page, "main")
   await tab(page, "main")
   await page.unroute(/open-meteo\.com/)
