@@ -32,6 +32,7 @@ import { calendarTab } from "./calendar-tab"
 import { dayTab } from "./day-tab"
 import type { Look } from "./theme"
 import { fly, Toast } from "./toast"
+import { topBar, wireKeyboardScroll } from "./top-bar"
 import type { TabName, UiState, ViewData } from "./view-state"
 
 // The screen: the tabs, the view of the current tab and the overlays (row
@@ -72,6 +73,10 @@ export class App {
   }
   private readonly tabs = document.createElement("nav")
   private readonly view = document.createElement("main")
+  // The top bar and the view share one column, so the sidebar of the Mac stays full height (Q-A 40.4).
+  private readonly main = document.createElement("div")
+  private readonly bar = document.createElement("header")
+  private barHtml = ""
   private readonly ovl = document.createElement("div")
   private readonly toast: Toast
   private readonly settings: SettingsWindow
@@ -118,7 +123,13 @@ export class App {
     this.tabs.setAttribute("aria-label", "Tabs")
     this.view.className = "view"
     this.ovl.className = "ovl"
-    root.append(this.tabs, this.view, this.ovl)
+    this.main.className = "main-col"
+    this.bar.className = "topbar"
+    this.bar.setAttribute("aria-label", "Top bar")
+    this.main.append(this.bar, this.view)
+    root.append(this.tabs, this.main, this.ovl)
+    // A field that opens the phone keyboard scrolls into view (Q-A 40.6).
+    wireKeyboardScroll()
     this.toast = new Toast(() => this.undo())
     this.settings = new SettingsWindow(root, look, sync)
     this.weather = new WeatherFeed(defaultFetcher, () => this.render())
@@ -189,7 +200,9 @@ export class App {
       const el = e.target as HTMLInputElement
       if (el.dataset["f"] === "ui-zoom") {
         this.look.setUiScale(Number(el.value) / 100)
-        this.settings.dialog.querySelector('[data-testid="ui-scale"]')!.textContent = `${Math.round(this.look.uiScale * 100)}%`
+        this.settings.dialog.querySelector<HTMLInputElement>('[data-testid="zoom-field"]')!.value = String(Math.round(this.look.uiScale * 100))
+      } else if (el.dataset["f"] === "ui-zoom-num") {
+        // The typed number counts when it is entered (Q-A 40.6). While you type, nothing changes.
       } else if (el.dataset["f"] === "oneoff") this.oneOffDraft = el.value
       else if (el.dataset["f"] === "oo-name" && this.oneOffEdit) this.oneOffEdit.name = el.value
       else if (el.dataset["f"] === "oo-value" && this.oneOffEdit) this.oneOffEdit.value = el.value
@@ -232,6 +245,7 @@ export class App {
     sync.onChange(() => {
       const el = this.settings.dialog.querySelector('[data-testid="sync-row"]')
       if (el) el.outerHTML = syncRow(sync)
+      this.drawBar()
     })
     // Changes from another origin (the saved data, the hub) redraw too.
     store.doc.on("afterTransaction", (tr) => {
@@ -294,7 +308,8 @@ export class App {
     this.tabs.innerHTML = `<div class="sidebar-head"><span class="sidebar-brand" aria-hidden="true">${ic("spark", 22)} x-habit</span><button class="ib side-toggle" data-act="side-toggle" data-testid="side-toggle" aria-expanded="${!collapsed}" aria-label="${collapsed ? "Expand sidebar" : "Collapse sidebar"}" title="${collapsed ? "Expand sidebar" : "Collapse sidebar"} (Cmd+\\)">${ic("chev", 18)}</button></div>` + TABS.map(
       ([k, icon, label], index) =>
         `<button class="tab nav-${k}" data-act="tab" data-v="${k}" data-testid="tab-${k}" title="${label} (Cmd+${index + 1})" ${this.ui.tab === k ? 'aria-current="page"' : ""}><span class="nav-icon">${ic(icon, 22)}</span><span>${label}</span><kbd class="nav-key" aria-hidden="true">⌘${index + 1}</kbd></button>`,
-    ).join("") + `<button class="ib desktop-settings" data-act="settings" aria-label="Settings" title="Settings (Cmd+,)"><span class="nav-icon">${ic("cog")}</span><span class="sidebar-label">Settings</span><kbd class="nav-key" aria-hidden="true">⌘,</kbd></button>`
+    ).join("")
+    this.drawBar()
     const scroll = this.view.scrollTop
     let pct: number | null = null
     if (this.ui.tab === "main") {
@@ -526,6 +541,15 @@ export class App {
   }
 
   // ---- actions ----
+
+  // The top bar changes only when its text changes, so a button that has the focus keeps it.
+  private drawBar(): void {
+    const label = TABS.find(([k]) => k === this.ui.tab)?.[2] ?? ""
+    const html = topBar({ label, now: Date.now(), sync: this.sync, canUndo: this.store.history.canUndo, canRedo: this.store.history.canRedo })
+    if (html === this.barHtml) return
+    this.barHtml = html
+    this.bar.innerHTML = html
+  }
 
   private tickDay(): void {
     const today = dayStart(Date.now())
@@ -892,6 +916,10 @@ export class App {
       }
       case "settings":
         this.settings.show(this.data(), a)
+        return
+      // A click on the sync dot of the top bar opens Settings at Sync (Q-A 40.4).
+      case "sync-open":
+        this.settings.show(this.data(), a, "sync")
         return
       case "tab":
         this.ui.tab = v as TabName
@@ -1292,9 +1320,24 @@ export class App {
     this.refresh()
   }
 
+  // The number field of Overall zoom (Q-A 40.6): 80 to 150, a number outside snaps to the edge, text keeps the old value.
+  private commitZoom(el: HTMLInputElement): void {
+    const text = el.value.trim().replace(/%$/, "").trim()
+    const n = /^\d+(\.\d+)?$/.test(text) ? Number(text) : NaN
+    if (Number.isFinite(n)) this.look.setUiScale(n / 100)
+    const percent = String(Math.round(this.look.uiScale * 100))
+    el.value = percent
+    const slider = this.settings.dialog.querySelector<HTMLInputElement>('[data-f="ui-zoom"]')
+    if (slider) slider.value = percent
+  }
+
   private onChange(e: Event): void {
     const el = e.target as HTMLInputElement | HTMLSelectElement
     const f = el.dataset["f"]
+    if (f === "ui-zoom-num") {
+      this.commitZoom(el as HTMLInputElement)
+      return
+    }
     if (f === "text-size") {
       this.look.setTextSize(el.value === "small" || el.value === "large" ? el.value : "normal")
       this.render()
@@ -1373,6 +1416,10 @@ export class App {
   // Enter in a field: a new tag is added, any other field is done.
   private onFieldKey(e: KeyboardEvent): void {
     const el = e.target as HTMLInputElement
+    if (el.dataset?.["f"] === "ui-zoom-num") {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); this.commitZoom(el) }
+      return
+    }
     if (el.matches?.('.chv[role="button"]') && (e.key === "Enter" || e.key === " ")) {
       e.preventDefault()
       el.click()

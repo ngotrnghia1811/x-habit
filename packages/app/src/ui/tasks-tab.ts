@@ -74,7 +74,7 @@ export function tasksTab(v: ViewData, canTable = false): string {
     for (const t of s.tasks) if (t.state === ui.filter && !t.oneOff && matchesTag(d, t, ui.tag)) rows += trow(v, t, 0, true)
   }
   const view = canTable ? viewSwitch("list") : ""
-  return `<div class="th"><h2>Tasks</h2>${view}${ibtn("addtask", "plus", "New task", { tone: "ok" })}</div>
+  return `<div class="th"><span class="sp"></span>${view}${ibtn("addtask", "plus", "New task", { tone: "ok" })}</div>
 <div class="seg full" role="group" aria-label="Show tasks" data-testid="filter">${seg}</div>${tagChips(s.tags, ui.tag)}
 <div class="list" data-testid="task-list">${rows || '<p class="empty">Nothing here.</p>'}</div>
 <p class="hint">${ic("grip", 14)} Drag the grip to reorder a row or to move it into a group. Tap a row to edit it.</p>`

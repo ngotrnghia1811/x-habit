@@ -166,7 +166,8 @@ async function openDevice(label, browserType, contextOptions, phone) {
   const errors = []
   page.on("pageerror", (e) => errors.push(`page error: ${e.message}`))
   page.on("console", (m) => {
-    if (m.type() === "error" && !isExpectedNetworkLog(m.text())) errors.push(`console error: ${m.text()}`)
+    // WHY: WebKit does not know the viewport key interactive-widget (Q-A 40.6). Chrome on Android uses it. The message is harmless.
+    if (m.type() === "error" && !isExpectedNetworkLog(m.text()) && !/Viewport argument key "interactive-widget" not recognized/.test(m.text())) errors.push(`console error: ${m.text()}`)
   })
   const device = {
     label,
@@ -252,6 +253,9 @@ try {
   const mac = await openDevice("webkit", webkit, { viewport: { width: 1280, height: 800 } }, false)
   devicesOpen.push(mac)
   expect((await mac.syncState("synced")) === "synced", mac.step("loads the app from the hub and the Sync row shows Synced"))
+  // The top bar shows the same state (Q-A 40.4).
+  const barState = async (device, state) => device.page.waitForSelector(`[data-testid="top-sync"][data-state="${state}"]`, { state: "attached", timeout: 15_000 }).then(() => true, () => false)
+  expect(await barState(phone, "synced") && await barState(mac, "synced"), "P34: the sync dot of the top bar shows Synced on both devices")
   const syncLine = ((await mac.page.getByTestId("sync-row").locator("small").textContent()) ?? "").trim()
   expect(syncLine === `Synced with 127.0.0.1:${HTTP_PORT}`, mac.step("the Sync row names the hub"), syncLine)
   await phone.shot("setting-synced")
@@ -900,6 +904,7 @@ try {
   await stopHub()
   expect((await phone.syncState("offline")) === "offline", phone.step("the Sync row shows Offline when the hub stops"))
   expect((await mac.syncState("offline")) === "offline", mac.step("the Sync row shows Offline when the hub stops"))
+  expect(await barState(phone, "offline") && await barState(mac, "offline") && (await mac.page.getByTestId("top-sync").textContent()).includes("Offline"), "P34: the sync dot of the top bar shows Offline on both devices when the hub stops")
   await phone.shot("setting-offline")
   await mac.shot("setting-offline")
   await phone.tapTask("Push-ups", 1)
@@ -914,6 +919,11 @@ try {
   const converged = [await phone.waitTotal("120", 20_000), await mac.waitTotal("120", 20_000)]
   expect(converged[0] === "120" && converged[1] === "120", "after the hub starts again both devices show the same total 120", `phone ${converged[0]}, Mac ${converged[1]}`)
   expect((await phone.syncState("synced")) === "synced" && (await mac.syncState("synced")) === "synced", "both Sync rows show Synced again")
+  expect(await barState(phone, "synced") && await barState(mac, "synced"), "P34: both sync dots of the top bar show Synced again")
+  await mac.tab("main")
+  await mac.press(mac.page.getByTestId("top-sync"))
+  expect(await mac.page.getByTestId("sync-state").isVisible() && (await mac.page.getByTestId("sync-state").getAttribute("data-state")) === "synced", mac.step("P34: a click on the sync dot of the top bar opens Settings at Sync"))
+  await mac.shot("p34-bar-synced")
   await phone.tab("main")
   await mac.tab("main")
   await phone.shot("main-converged")

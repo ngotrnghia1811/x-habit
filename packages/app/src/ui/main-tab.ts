@@ -25,7 +25,7 @@ function header(v: ViewData): { html: string; pct: number } {
   const done = d.total >= goal
   const html = `<div class="hd"><div class="header-line">
   <div class="top"><span class="pill rd" data-testid="round">${ic("trophy", 14)} Round ${round}</span><span class="pill fl" data-testid="streak" title="Days in a row with a good tap">${ic("flame", 14)} ${d.streak} day streak</span><span class="sp"></span>
-    <span class="header-actions"><button class="ib t-ac" data-act="undo" data-testid="undo" title="Undo (Cmd+Z)" aria-label="Undo" ${v.canUndo ? "" : "disabled"}>${ic("undo")}</button><button class="ib t-ac" data-act="redo" data-testid="redo" title="Redo (Shift+Cmd+Z)" aria-label="Redo" ${v.canRedo ? "" : "disabled"}>${ic("redo")}</button><button class="ib t-pu phone-settings" data-act="settings" aria-label="Settings" title="Settings">${ic("cog")}</button></span></div>
+</div>
   <div class="tot"><b class="${d.total < 0 ? "neg" : ""}" data-testid="total">${fmt(d.total)}</b><span>/ ${fmt(goal)}</span><span class="sp"></span><span class="pill ${d.today < 0 ? "neg" : "pos"}" data-testid="today">${signed(d.today)} today</span></div>
    <div class="header-progress"><div class="bar" role="img" aria-label="${fmt(d.total)} of ${fmt(d.scale)}"><div class="fill${done ? " done" : ""}" data-testid="fill" data-to="${pct}" style="width:${from}%"></div>${ticks}</div>
    <div class="scale"><span>0</span><span class="stages">${stages}</span><span data-testid="scale">${fmt(d.scale)}</span></div></div></div>

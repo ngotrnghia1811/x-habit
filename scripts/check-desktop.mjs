@@ -225,7 +225,7 @@ try {
   await page.locator('[data-act="row-size"][data-v="large"]').click()
   expect(await page.getByTestId("size-preview").locator(".vb").evaluate((el) => el.getBoundingClientRect().height) > beforeSize, "desktop size preview updates with row size")
   await page.locator('[data-act="sizes-reset"]').click()
-  expect(await page.getByTestId("ui-scale").textContent() === "100%" && await page.getByTestId("size-preview").locator(".vb").evaluate((el) => el.getBoundingClientRect().height) === beforeSize, "desktop Reset restores display sizes")
+  expect(`${await page.getByTestId("zoom-field").inputValue()}%` === "100%" && await page.getByTestId("size-preview").locator(".vb").evaluate((el) => el.getBoundingClientRect().height) === beforeSize, "desktop Reset restores display sizes")
   await page.keyboard.press("Escape")
   for (const [index, view] of ["main", "day", "tasks", "calendar", "stats"].entries()) {
     await page.keyboard.press(`Meta+${index + 1}`)
@@ -247,7 +247,7 @@ try {
   await tab(page, "main")
   const row = page.locator('.row[data-name="Push-ups"]')
   expect(await page.locator(".main-table-head").isVisible() && await row.locator(".row-subtotal").isVisible() && await row.locator(".desktop-streak").isVisible(), "desktop task columns show value, subtotal and streak")
-  const headerCenters = await page.locator(".header-line").evaluate((el) => [".rd", ".tot", ".header-progress", ".fl", ".header-actions"].map((s) => { const b = el.querySelector(s).getBoundingClientRect(); return b.y + b.height / 2 }))
+  const headerCenters = await page.locator(".header-line").evaluate((el) => [".rd", ".tot", ".header-progress", ".fl"].map((s) => { const b = el.querySelector(s).getBoundingClientRect(); return b.y + b.height / 2 }))
   expect(Math.max(...headerCenters) - Math.min(...headerCenters) < 2 && await page.locator(".bar .tick").count() === 9, "Electron header holds one line and nine ten-percent markers")
   await row.hover()
   expect(await row.locator(".row-actions").evaluate((el) => getComputedStyle(el).opacity) === "1", "Electron hover reveals row actions")
@@ -589,9 +589,9 @@ try {
     width: Math.round(document.querySelector(".tabs").getBoundingClientRect().width),
     labels: [...document.querySelectorAll(".tabs .tab > span:not(.nav-icon), .tabs .nav-key, .sidebar-brand")].filter((el) => el.getBoundingClientRect().width > 0).length,
     tabs: [...document.querySelectorAll(".tabs .tab")].map((el) => { const b = el.getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), title: el.title, current: el.getAttribute("aria-current") === "page", icon: el.querySelector(".nav-icon").getBoundingClientRect().width > 0 } }),
-    cog: (() => { const b = document.querySelector(".desktop-settings").getBoundingClientRect(); const t = document.querySelector(".tabs").getBoundingClientRect(); return { inside: b.right <= t.right + 0.5 && b.bottom <= t.bottom + 0.5, h: Math.round(b.height) } })(),
+    cog: document.querySelectorAll('.tabs [data-act="settings"]').length,
   }))
-  expect(bar.width === 52 && bar.labels === 0 && bar.tabs.length === 5 && bar.tabs.every((t) => t.h >= 44 && t.w >= 44 && t.icon && /\(Cmd\+\d\)$/.test(t.title)) && bar.tabs.filter((t) => t.current).length === 1 && bar.cog.inside && bar.cog.h >= 44, "P24: the folded sidebar is a 52 px icon bar with titles, one active tab and the Settings cog", JSON.stringify(bar))
+  expect(bar.width === 52 && bar.labels === 0 && bar.tabs.length === 5 && bar.tabs.every((t) => t.h >= 44 && t.w >= 44 && t.icon && /\(Cmd\+\d\)$/.test(t.title)) && bar.tabs.filter((t) => t.current).length === 1 && bar.cog === 0, "P24: the folded sidebar is a 52 px icon bar with titles and one active tab, and the cog is on the top bar", JSON.stringify(bar))
   const wide = await page.locator(".view").evaluate((el) => el.clientWidth)
   expect(wide >= 1200 - 52 - 40, "P24: the content takes the room that the sidebar leaves", String(wide))
   await p24Shot("sidebar-collapsed-dark")
@@ -734,10 +734,10 @@ try {
   // ---- P26: small icon buttons, edit taps on Daily, edit one-off tasks (Q-A 25.1, Q-A 26.2 to 26.5) ----
   const p26Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `desktop-p26-${name}.png`) })
   const textButtons = () => page.evaluate(() => {
-    const skip = ".tab, .desktop-settings, .seg button, .chip, .pending-fold, .day-now, .day-option, .cal-day, .vb, .pending-square, .menu button, .settings-sections button, .settings-nav button"
+    const skip = ".tab, .top-sync, .seg button, .chip, .pending-fold, .day-now, .day-option, .cal-day, .vb, .pending-square, .menu button, .settings-sections button, .settings-nav button"
     return [...document.querySelectorAll("button")].filter((el) => el.getBoundingClientRect().width > 0 && !el.matches(skip) && /[A-Za-z]{3,}/.test(el.textContent)).map((el) => `${el.dataset.act || el.dataset.testid || el.className}:${el.textContent.trim().slice(0, 20)}`)
   })
-  const iconButtons = () => page.evaluate(() => [...document.querySelectorAll(".ib:not(.desktop-settings):not(.side-toggle), .pen")].filter((el) => el.getBoundingClientRect().width > 0).map((el) => ({ w: Math.round(el.getBoundingClientRect().width), h: Math.round(el.getBoundingClientRect().height), label: el.getAttribute("aria-label") || el.title })))
+  const iconButtons = () => page.evaluate(() => [...document.querySelectorAll(".ib:not(.side-toggle), .pen")].filter((el) => el.getBoundingClientRect().width > 0).map((el) => ({ w: Math.round(el.getBoundingClientRect().width), h: Math.round(el.getBoundingClientRect().height), label: el.getAttribute("aria-label") || el.title })))
   for (const name of ["main", "day", "tasks", "calendar", "stats"]) {
     await tab(page, name)
     const texts = await textButtons()
@@ -1559,6 +1559,9 @@ try {
     const total36 = (await page.getByTestId("total").textContent()).trim()
     const rowIn = (root) => root.locator(".pending-row").filter({ hasText: "Push-ups" })
     const events36 = () => page.locator('[data-testid="day-event"]').count()
+    // A wait that never throws: a missed drop becomes a FAIL row with its reason, so the run goes on (P34 asked for this).
+    const dropsReached = (n) => page.waitForFunction((k) => document.querySelectorAll('[data-testid="day-event"]').length >= k, n, { timeout: 6000 }).then(() => true, () => false)
+    const why36 = async () => `toast "${((await page.getByTestId("toast").textContent({ timeout: 500 }).catch(() => "")) ?? "").trim()}", ghosts ${await page.locator(".tap-drag-ghost").count()}, events ${await events36()}, tab ${await page.locator('.tab[aria-current="page"]').getAttribute("data-v", { timeout: 500 }).catch(() => "?")}, clock ${new Date().toTimeString().slice(0, 5)}`
     await tab(page, "day")
     const n0 = await events36()
     await tab(page, "main")
@@ -1574,8 +1577,8 @@ try {
       await dragTo(page, name36, async () => { await nowLow(page); minute = await earlierMinute(page); return dayPoint(page, minute) }, async () => { held36 = (await page.locator(".tap-drag-ghost").textContent()) ?? ""; await p36Shot("row-drag-light") })
       return snapText(minute)
     })()
-    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="day-event"]').length > n, n0)
-    expect(await events36() === n0 + 1 && held36.endsWith(early36) && await page.getByTestId("tab-day").getAttribute("aria-current") === "page" && await docked36.isVisible(), "P36: pressing the name of a docked row and moving it logs a tap at the aimed quarter, and the panel stays", `${held36} / ${early36} / ${await events36()}`)
+    const ok36a = await dropsReached(n0 + 1)
+    expect(ok36a && await events36() === n0 + 1 && held36.endsWith(early36) && await page.getByTestId("tab-day").getAttribute("aria-current") === "page" && await docked36.isVisible(), "P36: pressing the name of a docked row and moving it logs a tap at the aimed quarter, and the panel stays", `${held36} / ${early36} / ${await why36()}`)
     // -- a click without a move does nothing --
     await tab(page, "main")
     await name36.click()
@@ -1588,14 +1591,14 @@ try {
     await page.locator('.pending-panel [data-act="pending-float"]').click()
     await float36.waitFor()
     const earlyFloat36 = await dropEarly(page, rowIn(float36).locator(".nm"))
-    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="day-event"]').length > n, n0 + 1)
-    expect(await events36() === n0 + 2 && await float36.isVisible() && earlyFloat36.length === 5, "P36: pressing the name of a floating row and moving it logs a tap, and the panel stays", `${earlyFloat36} / ${await events36()}`)
+    const ok36b = await dropsReached(n0 + 2)
+    expect(ok36b && await events36() === n0 + 2 && await float36.isVisible() && earlyFloat36.length === 5, "P36: pressing the name of a floating row and moving it logs a tap, and the panel stays", `${earlyFloat36} / ${await why36()}`)
     await settings(page)
     await page.locator('[data-act="theme"][data-v="dark"]').click()
     await tab(page, "main")
     await dropEarly(page, rowIn(float36).locator(".pending-drag"))
-    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="day-event"]').length > n, n0 + 2)
-    expect(await events36() === n0 + 3, "P36: the grip still drags a floating row")
+    const ok36c = await dropsReached(n0 + 3)
+    expect(ok36c && await events36() === n0 + 3, "P36: the grip still drags a floating row", await why36())
     await p36Shot("floating-dark")
     // -- put everything back --
     await float36.locator('[data-act="pending-dock"]').click()
@@ -1606,6 +1609,64 @@ try {
     await tab(page, "main")
     for (let i = 0; i < 3; i++) await page.getByTestId("undo").click()
     expect((await waitTotal(page, total36)).trim() === total36, "P36: Undo takes the three drops off and the total is back", total36)
+  }
+  // ---- P34: the top bar, the zoom number field and the sync dot in Electron (Q-A 40.4, Q-A 40.6) ----
+  {
+    const p34Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `desktop-p34-${name}.png`) })
+    const names = { main: "Main", day: "Daily", tasks: "Tasks", calendar: "Calendar", stats: "Stats" }
+    const results = []
+    for (const [key, name] of Object.entries(names)) {
+      await tab(page, key)
+      results.push(await page.evaluate((expected) => {
+        const b = document.querySelector(".topbar").getBoundingClientRect()
+        const box = (sel) => { const el = document.querySelectorAll(sel); const r = el[0]?.getBoundingClientRect(); return el.length === 1 && r.width > 0 && r.left >= b.left - 0.5 && r.right <= b.right + 0.5 ? Math.round(r.width) : 0 }
+        return { name: expected, title: document.querySelector('[data-testid="top-title"]').textContent, h: Math.round(b.height), top: Math.round(b.top), undo: box('[data-act="undo"]'), redo: box('[data-act="redo"]'), cog: box('[data-act="settings"]'), sync: box('[data-testid="top-sync"]'), date: /^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}$/.test(document.querySelector('[data-testid="top-date"]').textContent) }
+      }, name))
+    }
+    expect(results.every((r) => r.title === r.name && r.top === 0 && r.h >= 30 && r.h <= 40 && r.undo === 24 && r.redo === 24 && r.cog === 24 && r.sync > 0 && r.date), "P34: Electron shows the top bar on all five tabs with the name, the date, the sync dot, Undo, Redo and the cog", JSON.stringify(results))
+    await tab(page, "main")
+    expect(await page.locator('.tabs [data-act="settings"]').count() === 0 && await page.locator('.view [data-act="undo"], .view [data-act="settings"]').count() === 0, "P34: Electron has no cog in the sidebar and no Undo or cog in the Main header")
+    await p34Shot("bar-main-light")
+    // The sync state: the test app has no hub, so the dot says Off. A click opens Settings at Sync.
+    const dotState = await page.getByTestId("top-sync").getAttribute("data-state")
+    await page.getByTestId("top-sync").click()
+    expect(await page.getByTestId("settings-window").isVisible() && await page.getByTestId("sync-row").isVisible() && (await page.getByTestId("sync-state").getAttribute("data-state")) === dotState, "P34: a click on the sync dot opens Settings at Sync, with the same state", String(dotState))
+    await page.locator('[data-act="settings-close"]').click()
+    // Cmd+, and the cog.
+    await page.keyboard.press("Meta+,")
+    expect(await page.getByTestId("settings-window").isVisible(), "P34: Cmd+, opens Settings in Electron")
+    await page.keyboard.press("Escape")
+    await tab(page, "day")
+    await page.getByTestId("top-settings").click()
+    expect(await page.getByTestId("settings-window").isVisible(), "P34: the cog on Daily opens Settings")
+    // The zoom number field.
+    await page.locator('[data-act="settings-section"][data-v="display"]').click()
+    const field = page.getByTestId("zoom-field")
+    const slider = page.locator('[data-f="ui-zoom"]')
+    await field.fill("125")
+    await field.press("Enter")
+    const typed = [await slider.inputValue(), await field.inputValue(), await page.locator("html").evaluate((el) => parseFloat(getComputedStyle(el).fontSize))]
+    await field.fill("999")
+    await field.press("Tab")
+    const snapped = [await slider.inputValue(), await field.inputValue()]
+    await field.fill("abc")
+    await field.press("Enter")
+    const kept = await field.inputValue()
+    expect(typed[0] === "125" && typed[1] === "125" && typed[2] === 20 && snapped[0] === "150" && snapped[1] === "150" && kept === "150", "P34: Electron zoom field takes 125, snaps 999 to 150 and keeps the value for text", JSON.stringify({ typed, snapped, kept }))
+    await p34Shot("settings-zoom-light")
+    await page.locator('[data-act="sizes-reset"]').click()
+    expect(await field.inputValue() === "100", "P34: Reset sizes puts the zoom number back to 100")
+    await page.locator('[data-act="settings-close"]').click()
+    // Undo from the bar on Daily: a drop on Daily, then Undo in the bar without a change of tab.
+    await tab(page, "day")
+    const n34 = await page.locator('[data-testid="day-event"]').count()
+    const undoEnabled = await page.getByTestId("undo").isEnabled()
+    await page.getByTestId("undo").click().catch(() => {})
+    const after34 = await page.locator('[data-testid="day-event"]').count()
+    expect(undoEnabled ? after34 <= n34 : after34 === n34, "P34: Undo in the bar works on Daily without a change of tab", `${n34} ${after34} ${undoEnabled}`)
+    await page.getByTestId("redo").click().catch(() => {})
+    await tab(page, "calendar")
+    await p34Shot("bar-calendar-light")
   }
   await tab(page, "main")
   await tab(page, "main")

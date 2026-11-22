@@ -99,7 +99,7 @@ export function settingsContent(v: ViewData, look: Pick<Look, "theme" | "display
       { key: "theme", label: "Theme", hint: "Light, Dark or follow this device", words: "appearance color colour system", control: seg("Theme", "theme", ["light", "dark", "system"], look.theme) },
       { key: "text", label: "Text size", hint: "Change text without changing the row size", words: "size font type reading small normal large", control: `<select class="inp" data-f="text-size" aria-label="Text size">${["small", "normal", "large"].map((key) => `<option value="${key}" ${sizes.text === key ? "selected" : ""}>${key[0]!.toUpperCase() + key.slice(1)}</option>`).join("")}</select>` },
       { key: "rows", label: "Button and row size", hint: "Compact is denser only with a mouse on the Mac", words: "size density spacing touch compact normal large", control: seg("Button and row size", "row-size", ["compact", "normal", "large"], sizes.rows) },
-      { key: "zoom", label: "Overall zoom", hint: "80% to 150%, in 5% steps", words: "size scale magnify interface", control: `<span class="zoom-control"><input type="range" min="80" max="150" step="5" value="${Math.round(sizes.zoom * 100)}" data-f="ui-zoom" aria-label="Overall zoom"><output data-testid="ui-scale">${Math.round(sizes.zoom * 100)}%</output></span>` },
+      { key: "zoom", label: "Overall zoom", hint: "80% to 150%. Slide, or type a number.", words: "size scale magnify interface", control: `<span class="zoom-control"><input type="range" min="80" max="150" step="5" value="${Math.round(sizes.zoom * 100)}" data-f="ui-zoom" aria-label="Overall zoom"><input class="inp zoom-num" type="text" inputmode="numeric" autocomplete="off" value="${Math.round(sizes.zoom * 100)}" data-f="ui-zoom-num" data-testid="zoom-field" aria-label="Overall zoom in percent, 80 to 150"><span class="zoom-pct" aria-hidden="true">%</span></span>` },
       { key: "preview", label: "Live preview", hint: "These sizes stay on this device", words: "size sample reset defaults", control: `<div class="size-preview" data-testid="size-preview"><div class="row" style="--d:0;--c:var(--ac)"><span class="nm"><b>Read a book</b><small>120 this round</small></span><button class="vb" type="button" aria-label="Sample +20" tabindex="-1">+20</button></div></div>${ibtn("sizes-reset", "undo", "Reset sizes", { tone: "warn" })}` },
     ],
     goal: [
@@ -217,10 +217,10 @@ export class SettingsWindow {
 
   get open(): boolean { return this.dialog.open }
 
-  show(v: ViewData, opener?: HTMLElement): void {
+  show(v: ViewData, opener?: HTMLElement, section: SettingsSection = "display"): void {
     if (!this.open) {
       this.opener = opener ?? (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null)
-      this.section = "display"
+      this.section = section
       this.query = ""
       this.dialog.querySelector<HTMLInputElement>('[data-f="settings-search"]')!.value = ""
       this.dialog.showModal()

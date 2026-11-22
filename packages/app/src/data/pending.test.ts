@@ -321,7 +321,8 @@ describe("Pending panel", () => {
   it("names the tab Daily and the Calendar button Open in Daily", () => {
     const { store, clock } = setup()
     const v = view(store, clock.t)
-    expect(dayTab(v, logEntries(store.doc), null, clock.t)).toContain("Daily</h2>")
+    // The tab name is in the top bar now (Q-A 40.4), so the Daily row has no title of its own.
+    expect(dayTab(v, logEntries(store.doc), null, clock.t)).not.toContain("<h2")
     expect(dayTab(v, logEntries(store.doc), null, clock.t)).not.toMatch(/day-plan|day-band|plan-/)
     expect(calendarTab({ ...v, ui: { ...v.ui, calendarView: "month" } }, logEntries(store.doc))).toContain("Open in Daily")
   })

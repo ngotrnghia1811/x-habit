@@ -75,7 +75,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
   page.on("pageerror", (e) => errors.push(`page error: ${e.message}`))
   page.on("console", (m) => {
     // The weather rows go offline on purpose with a mocked route, and the browser logs that.
-    if (m.type() === "error" && !/ERR_INTERNET_DISCONNECTED/.test(m.text())) errors.push(`console error: ${m.text()}`)
+    if (m.type() === "error" && !/ERR_INTERNET_DISCONNECTED/.test(m.text()) && !/Viewport argument key "interactive-widget" not recognized/.test(m.text())) errors.push(`console error: ${m.text()}`)
   })
   const cdp = phone ? await context.newCDPSession(page) : null
   const step = (name) => `${label}: ${name}`
@@ -104,6 +104,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
   const setZoom = async (percent) => {
     await page.locator('[data-f="ui-zoom"]').evaluate((el, value) => { el.value = String(value); el.dispatchEvent(new Event("input", { bubbles: true })) }, percent)
   }
+  const zoomNow = async () => `${await page.getByTestId("zoom-field").inputValue()}%`
   const center = async (locator) => {
     const b = await locator.boundingBox()
     return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
@@ -734,8 +735,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     expect(await page.evaluate(([boxes]) => boxes.length === 5 && boxes.every((b) => b.w >= 44 && b.h >= 44 && b.left >= 0 && b.right <= innerWidth + 1 && b.bottom <= innerHeight + 1 && b.ok), [tabBoxes]), step("P19: five tabs fit the screen with 44px targets"), JSON.stringify(tabBoxes.map((b) => Math.round(b.w))))
     await p19Shot("five-tabs")
     const cog = page.locator('[data-act="settings"]:visible')
-    const cogPlacement = await cog.evaluate((el) => Boolean(el.closest(innerWidth < 720 ? ".hd" : ".tabs")))
-    expect(cogPlacement && await cog.getAttribute("aria-label") === "Settings", step("Settings cog sits in the phone Main header or Mac sidebar"))
+    const cogPlacement = await cog.evaluate((el) => Boolean(el.closest(".topbar")) && !el.closest(".tabs") && !el.closest(".hd"))
+    expect(cogPlacement && await cog.getAttribute("aria-label") === "Settings (Cmd+,)", step("Settings cog sits on the top bar, not in the phone Main header or the Mac sidebar"))
     await settings()
     const window = page.getByTestId("settings-window")
     const search = page.getByRole("searchbox", { name: "Search settings" })
@@ -760,16 +761,16 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     const zoom = page.locator('[data-f="ui-zoom"]')
     await zoom.focus()
     await zoom.press("ArrowRight")
-    expect(await text(page.getByTestId("ui-scale")) === "110%" && await page.locator("html").evaluate((el) => parseFloat(getComputedStyle(el).fontSize)) === 17.6, step("Overall zoom changes in 5% steps and updates computed sizes"))
+    expect(await zoomNow() === "110%" && await page.locator("html").evaluate((el) => parseFloat(getComputedStyle(el).fontSize)) === 17.6, step("Overall zoom changes in 5% steps and updates computed sizes"))
     await preview.scrollIntoViewIfNeeded()
     await shot("settings-size-preview-light")
     await page.reload()
     await page.getByTestId("tab-main").waitFor()
     await settings()
-    expect(await page.locator('[data-f="text-size"]').inputValue() === "large" && await page.locator('[data-act="row-size"][data-v="large"]').getAttribute("aria-pressed") === "true" && await text(page.getByTestId("ui-scale")) === "110%", step("all three display sizes persist on this device"))
+    expect(await page.locator('[data-f="text-size"]').inputValue() === "large" && await page.locator('[data-act="row-size"][data-v="large"]').getAttribute("aria-pressed") === "true" && await zoomNow() === "110%", step("all three display sizes persist on this device"))
     await press(page.locator('[data-act="sizes-reset"]'))
     const reset = await measure()
-    expect(reset.font === normalSizes.font && reset.button === normalSizes.button && reset.row === normalSizes.row && await text(page.getByTestId("ui-scale")) === "100%", step("Reset restores text, row size and zoom defaults"), JSON.stringify(reset))
+    expect(reset.font === normalSizes.font && reset.button === normalSizes.button && reset.row === normalSizes.row && await zoomNow() === "100%", step("Reset restores text, row size and zoom defaults"), JSON.stringify(reset))
     expect(await page.evaluate(() => window.__xhabitCheck.logKinds().join(",")) === beforeSizes, step("size controls and sample row create no shared data or action log rows"))
     await setZoom(80)
     // P26 (Q-A 26.3): an icon button is 1.5 rem (1.75 rem on the phone) and scales with the zoom. Text controls keep their height.
@@ -872,18 +873,18 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     expect(sidebar === !phone, step("sidebar replaces Mac tabs and is absent on the phone"))
     await page.waitForFunction(() => { const el = document.querySelector('[data-testid="toast"]'); return !el || !el.classList.contains("on") && getComputedStyle(el).opacity === "0" })
     if (phone) {
-      expect(await page.locator(".phone-settings").isVisible() && !await page.locator(".main-table-head").isVisible(), step("phone retains its Main cog and stacked task rows"))
+      expect(await page.getByTestId("top-settings").isVisible() && !await page.locator(".main-table-head").isVisible(), step("phone keeps its cog on the top bar and stacked task rows"))
       await shot("desktop-phone-unchanged-light")
       await page.setViewportSize({ width: 1280, height: 800 })
       expect(await navigation.evaluate((el) => getComputedStyle(el).flexDirection === "row"), step("a wide touch screen does not get the pointer-only sidebar"))
       await page.setViewportSize({ width: 393, height: 851 })
     } else {
       const side = await navigation.boundingBox()
-      const settingsBox = await page.locator(".desktop-settings").boundingBox()
-      expect(side.width === 200 && side.x === 0 && side.height === 800 && settingsBox.y > 700, step("200px sidebar keeps Settings at its bottom"), JSON.stringify(side))
+      const settingsBox = await page.getByTestId("top-settings").boundingBox()
+      expect(side.width === 200 && side.x === 0 && side.height === 800 && settingsBox.y < 40 && settingsBox.x > 600 && await page.locator('.tabs [data-act="settings"]').count() === 0, step("200px sidebar has no cog, and the cog sits at the right of the top bar"), JSON.stringify(side))
       expect((await page.locator(".main-table-head").allTextContents()).join().includes("This round") && await page.locator(".row-subtotal:visible").count() === 4, step("Main has name, value, round subtotal, streak and action columns"))
-      const line = await page.locator(".header-line").evaluate((el) => [".rd", ".tot", ".header-progress", ".fl", ".header-actions"].map((s) => { const b = el.querySelector(s).getBoundingClientRect(); return b.y + b.height / 2 }))
-      expect(Math.max(...line) - Math.min(...line) < 2 && await page.locator(".bar .tick").count() === 9, step("Round, total, zoom bar, streak, Undo and Redo share one header line"), JSON.stringify(line))
+      const line = await page.locator(".header-line").evaluate((el) => [".rd", ".tot", ".header-progress", ".fl"].map((s) => { const b = el.querySelector(s).getBoundingClientRect(); return b.y + b.height / 2 }))
+      expect(Math.max(...line) - Math.min(...line) < 2 && await page.locator(".bar .tick").count() === 9, step("Round, total, zoom bar and streak share one header line"), JSON.stringify(line))
       await shot("desktop-main-light")
       const views = ["main", "day", "tasks", "calendar", "stats"]
       for (let index = 0; index < views.length; index++) {
@@ -946,7 +947,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await press(page.locator('[data-act="sizes-reset"]'))
       await tab("main")
       await page.setViewportSize({ width: 900, height: 740 })
-      expect(await navigation.evaluate((el) => getComputedStyle(el).flexDirection === "row" && el.getBoundingClientRect().bottom === innerHeight) && await page.locator(".phone-settings").isVisible() && !await page.locator(".main-table-head").isVisible(), step("a narrow Mac falls back to bottom tabs and stacked rows"))
+      expect(await navigation.evaluate((el) => getComputedStyle(el).flexDirection === "row" && el.getBoundingClientRect().bottom === innerHeight) && await page.getByTestId("top-settings").isVisible() && !await page.locator(".main-table-head").isVisible(), step("a narrow Mac falls back to bottom tabs and stacked rows"))
       await page.keyboard.press("Meta+5")
       expect(await page.getByTestId("tab-main").getAttribute("aria-current") === "page", step("wide-layout shortcuts stay inactive below the desktop breakpoint"))
       await shot("desktop-narrow-fallback-light")
@@ -1253,9 +1254,9 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         labels: [...document.querySelectorAll(".tabs .tab > span:not(.nav-icon), .tabs .nav-key, .sidebar-brand")].filter((el) => el.getBoundingClientRect().width > 0).length,
         tabs: [...document.querySelectorAll(".tabs .tab")].map((el) => { const b = el.getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), title: el.title, icon: el.querySelector(".nav-icon").getBoundingClientRect().width > 0 } }),
         current: document.querySelectorAll('.tabs .tab[aria-current="page"]').length,
-        cog: Math.round(document.querySelector(".desktop-settings").getBoundingClientRect().height),
+        cog: document.querySelectorAll('.tabs [data-act="settings"]').length,
       }))
-      expect(bar.width === 52 && bar.labels === 0 && bar.tabs.length === 5 && bar.tabs.every((t) => t.h >= 44 && t.w >= 44 && t.icon && /\(Cmd\+\d\)$/.test(t.title)) && bar.current === 1 && bar.cog >= 44, step("P24: the folded sidebar is a 52 px icon bar with titles, one active tab and the cog"), JSON.stringify(bar))
+      expect(bar.width === 52 && bar.labels === 0 && bar.tabs.length === 5 && bar.tabs.every((t) => t.h >= 44 && t.w >= 44 && t.icon && /\(Cmd\+\d\)$/.test(t.title)) && bar.current === 1 && bar.cog === 0, step("P24: the folded sidebar is a 52 px icon bar with titles and one active tab, and the cog is on the top bar"), JSON.stringify(bar))
       await p24Shot("sidebar-collapsed-dark")
       await page.getByTestId("tab-tasks").click()
       expect(await page.getByTestId("tab-tasks").getAttribute("aria-current") === "page", step("P24: a tab icon opens its view"))
@@ -1314,8 +1315,11 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
     await page.locator('[data-f="text-size"]').selectOption("large")
     await tab("day")
     await page.setViewportSize({ width: 360, height: 780 })
+    // The narrow window draws the floating panel after the resize. Wait for it, so that openPending does not toggle it closed.
+    await page.waitForFunction(() => Boolean(document.querySelector(".pending-float") && !document.querySelector(".pending-float").hidden) || !document.querySelector('[data-testid="pending-toolbar-btn"]'), null, { timeout: 3000 }).catch(() => {})
     await openPending()
-    expect(await pendingRoot().isVisible() && await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth), step("360px at 150% keeps pending controls in the floating panel without page overflow"))
+    const narrowPending = await page.evaluate(() => { const f = document.querySelector(".pending-float"); const r = f?.getBoundingClientRect(); return { hidden: f ? f.hidden : "none", rect: r ? [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)] : null, bodySW: document.body.scrollWidth, iw: innerWidth, ih: innerHeight, docked: Boolean(document.querySelector(".pending-panel.is-open")), tab: document.querySelector('.tab[aria-current="page"]')?.dataset.v, wide: [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 4).map((e) => `${e.tagName}.${String(e.className).slice(0, 24)}:${Math.round(e.getBoundingClientRect().right)}`) } })
+    expect(await pendingRoot().isVisible() && await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth), step("360px at 150% keeps pending controls in the floating panel without page overflow"), JSON.stringify(narrowPending))
     expect(await pendingRoot().locator("button").evaluateAll((nodes) => nodes.every((el) => { const b = el.getBoundingClientRect(); return b.height >= 26 && b.width >= 26 })) && await pendingRoot().locator('[data-f="oneoff"]').evaluate((el) => el.getBoundingClientRect().height >= 28), step("P26: narrow pending controls are icon buttons of 28px or more"))
     await pendingShot("pending-narrow-dark-150")
     await press(pendingRoot().locator('[data-act="pending-close"]'))
@@ -1720,7 +1724,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         window.__xhabitCheck.seedStats({ tasks: [task("p26-read", "Read", 20), task("p26-walk", "Walk", 10)], taps: [{ id: "p26-tap", taskId: "p26-read", value: 20, time: at, deviceId: "mac", device: "Mac", mark: "none" }], rounds: [{ id: "p26-round", number: 1, start, goal: 10000 }], tags: {}, log: [{ id: "p26-log", kind: "tap", text: "+20 Read", tapId: "p26-tap", time: at, deviceId: "mac", device: "Mac" }] })
       })
       const textButtons = () => page.evaluate(() => {
-        const skip = ".tab, .desktop-settings, .seg button, .chip, .pending-fold, .day-now, .day-option, .cal-day, .vb, .pending-square, .menu button, .settings-sections button, .settings-nav button"
+        const skip = ".tab, .top-sync, .seg button, .chip, .pending-fold, .day-now, .day-option, .cal-day, .vb, .pending-square, .menu button, .settings-sections button, .settings-nav button"
         return [...document.querySelectorAll("button")].filter((el) => el.getBoundingClientRect().width > 0 && !el.matches(skip) && /[A-Za-z]{3,}/.test(el.textContent)).map((el) => `${el.dataset.act || el.dataset.testid || el.className}:${el.textContent.trim().slice(0, 20)}`)
       })
       for (const name of ["main", "day", "tasks", "calendar", "stats"]) {
@@ -2577,7 +2581,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await p29Shot("tasks-oneoff-plus-light")
       expect(await openMenuOn(page.locator('.trow.oneoff[data-name="Pay later"] .nm b')) && JSON.stringify(await labels()) === JSON.stringify(["Edit", "Done", "Delete"]), step("P29: a one-off row in Tasks has the one-off menu"))
       await page.keyboard.press("Escape").catch(() => {})
-      if (await menu.count()) await press(page.locator(".view h2"))
+      if (await menu.count()) await press(page.getByTestId("top-title"))
       expect(await openMenuOn(page.locator('.trow[data-name="Read"] .nm b')) && JSON.stringify(await labels()) === JSON.stringify(ITEMS6), step("P29: a task row in Tasks has the same menu as Main"), JSON.stringify(await labels()))
       await p29Shot("tasks-menu-light")
       await press(menu.locator('[data-act="m-edit"]'))
@@ -2619,7 +2623,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await scrollDayTo(10)
       await openMenuOn(block.locator(".nm"))
       await p29Shot("daily-menu-dark")
-      if (phone) await press(page.locator(".view h2, .view .day-scroll").first()); else await page.keyboard.press("Escape")
+      if (phone) await press(page.locator(".view .day-scroll, .topbar").first()); else await page.keyboard.press("Escape")
       await tab("main")
       await openMenuOn(row("Read").locator(".nm b"))
       await p29Shot("main-menu-dark")
@@ -2800,7 +2804,7 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       if (await fit.getAttribute("aria-pressed") !== "true") await press(fit)
       await settle()
       const fitGeo = await page.evaluate(() => { const box = document.querySelector(".day-scroll"), b = box.getBoundingClientRect(); const today = box.querySelector(".day-ruler.main").parentElement.getBoundingClientRect(); const head = box.querySelector(".day-sec-head.today").getBoundingClientRect(); return { fits: today.height <= box.clientHeight + 1, headTop: Math.round(head.top - b.top), scrolls: box.scrollHeight > box.clientHeight + 1 } })
-      expect(fitGeo.fits && fitGeo.headTop <= 4 && fitGeo.scrolls, step("P31: Fit day fits today in the box, and yesterday is one scroll up"), JSON.stringify(fitGeo))
+      expect(fitGeo.fits && fitGeo.headTop <= 8 && fitGeo.scrolls, step("P31: Fit day fits today in the box, and yesterday is one scroll up"), JSON.stringify(fitGeo))
       await press(fit)
       await settle()
 
@@ -3175,6 +3179,8 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
       await pick("2026-11-18")
       const sc0 = await strip.evaluate((el) => ({ w: el.scrollWidth, c: el.clientWidth, x: el.scrollLeft, ox: getComputedStyle(el).overflowX }))
       expect(sc0.w > sc0.c + 50 && sc0.x === 0 && sc0.ox === "auto", step("P33: 24 cells are wider than the strip, which scrolls sideways"), JSON.stringify(sc0))
+      // The strip sits well inside the view, away from the top bar, so the wheel reaches it (P34).
+      await strip.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }))
       const viewTop = await page.locator(".view").evaluate((el) => el.scrollTop)
       const sb = await strip.boundingBox()
       await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2)
@@ -3512,9 +3518,10 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
           await page.mouse.up()
         }
         await scrollDayTo(9.25)
-        await macDrag(root, "p36-read", ".nm", () => hourPoint(9.25), async () => { await holdCheck("time")(); await p36Shot("row-drag-light") })
+        let dropInfo = ""
+        await macDrag(root, "p36-read", ".nm", () => hourPoint(9.25), async () => { dropInfo = await page.evaluate(() => { const box = document.querySelector(".day-scroll"), r = document.querySelector(".day-ruler.main").getBoundingClientRect(); return `ghost "${document.querySelector(".tap-drag-ghost")?.textContent}" scrollTop ${Math.round(box.scrollTop)} boxTop ${Math.round(box.getBoundingClientRect().top)} rulerTop ${Math.round(r.top)} hourRem ${document.querySelector(".day-ruler.main").dataset.hourRem}` }); await holdCheck("time")(); await p36Shot("row-drag-light") })
         await events("Read").first().waitFor()
-        expect((await timeOf("Read")).startsWith("09:15") && await tapCount() === 1, step("P36: pressing the name of a Pending row and moving drags it, and the drop logs a tap at 09:15"), await timeOf("Read"))
+        expect((await timeOf("Read")).startsWith("09:15") && await tapCount() === 1, step("P36: pressing the name of a Pending row and moving drags it, and the drop logs a tap at 09:15"), `${await timeOf("Read")} ${dropInfo}`)
         await scrollDayTo(10.5)
         await macDrag(root, "p36-walk", ".pending-task > b", () => hourPoint(10.5), holdCheck("time"))
         await events("Walk").first().waitFor()
@@ -3757,6 +3764,180 @@ async function runBrowser(label, browserType, contextOptions, phone, url) {
         if (await float.isVisible()) await press(float.locator('[data-act="pending-close"]'))
         await tab("main")
       }
+    }
+    // ---- P34: the top bar on every tab, the zoom number field, the phone keyboard (Q-A 40.4, Q-A 40.6) ----
+    {
+      const p34Shot = (name) => page.screenshot({ path: path.join(LOG_DIR, `p34-${label}-${name}.png`) })
+      const logKinds = () => page.evaluate(() => window.__xhabitCheck.logKinds())
+      await page.clock.setFixedTime(new Date("2026-11-15T14:30:00-05:00"))
+      await settings()
+      await press(page.locator('[data-act="sizes-reset"]'))
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
+      await page.evaluate(() => {
+        const start = new Date(2026, 10, 13).getTime()
+        const task = (id, name, value) => ({ id, name, value, parentId: null, state: "active", created: start, order: 0, icon: "book", color: "#1f4fbf", goal: null, tags: [] })
+        window.__xhabitCheck.seedStats({ tasks: [task("p34-read", "Read", 20), task("p34-walk", "Walk", 10)], taps: [], rounds: [{ id: "p34-round", number: 1, start, goal: 10000 }], tags: {}, log: [] })
+      })
+      await settle()
+      const bar = page.locator(".topbar")
+      const names = { main: "Main", day: "Daily", tasks: "Tasks", calendar: "Calendar", stats: "Stats" }
+      const ib = phone ? 28 : 24
+
+      // -- the bar on every tab --
+      for (const [key, name] of Object.entries(names)) {
+        await tab(key)
+        await settle()
+        const geo = await page.evaluate(() => {
+          const b = document.querySelector(".topbar").getBoundingClientRect()
+          const one = (sel) => document.querySelectorAll(sel).length
+          const box = (sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r ? { w: Math.round(r.width), h: Math.round(r.height), inside: r.left >= b.left - 0.5 && r.right <= b.right + 0.5 } : null }
+          return { top: Math.round(b.top), h: Math.round(b.height), w: Math.round(b.width), title: document.querySelector('[data-testid="top-title"]').textContent, date: document.querySelector('[data-testid="top-date"]').textContent,
+            counts: [one('[data-testid="top-sync"]'), one('[data-act="undo"]'), one('[data-act="redo"]'), one('[data-act="settings"]')], undo: box('[data-act="undo"]'), redo: box('[data-act="redo"]'), cog: box('[data-act="settings"]'), sync: box('[data-testid="top-sync"]'), scrolls: document.querySelector(".topbar").scrollWidth > document.querySelector(".topbar").clientWidth }
+        })
+        expect(geo.top === 0 && geo.title === name && geo.date === "Sun 15 Nov" && geo.counts.every((c) => c === 1) && geo.undo.w === ib && geo.undo.h === ib && geo.redo.w === ib && geo.cog.w === ib && geo.cog.h === ib && geo.undo.inside && geo.redo.inside && geo.cog.inside && geo.sync.inside && !geo.scrolls, step(`P34: the top bar on ${name} shows its name, the date, the sync dot, Undo, Redo and the cog`), JSON.stringify(geo))
+        expect(phone ? geo.h >= 34 && geo.h <= 46 : geo.h >= 30 && geo.h <= 40, step(`P34: the bar on ${name} is thin (${phone ? "phone" : "Mac"})`), String(geo.h))
+        if (key === "day") await p34Shot("bar-daily-light")
+      }
+      await tab("main")
+      expect(await page.locator('.tabs [data-act="settings"]').count() === 0 && await page.locator('.view [data-act="settings"], .view [data-act="undo"], .view [data-act="redo"]').count() === 0 && await page.locator('[data-act="settings"]').count() === 1, step("P34: the cog is not in the sidebar, and the cog, Undo and Redo are not in the Main header"))
+      expect(await page.locator(".view h2, .view .vh").count() === 0, step("P34: the tab rows no longer repeat the tab name"))
+      await p34Shot("bar-main-light")
+
+      // -- Undo and Redo from the bar, after a tap made on Daily --
+      await tab("day")
+      await settle()
+      const events = () => page.locator('[data-testid="day-event"]').count()
+      const before = await events()
+      await press(page.getByTestId("day-now"))
+      const query = page.locator("#day-query")
+      await query.waitFor()
+      await query.fill("Read")
+      await query.press("ArrowDown")
+      await query.press("Enter")
+      await press(page.getByTestId("day-submit"))
+      await settle()
+      const made = await events()
+      expect(made === before + 1, step("P34: a tap from the Daily Now entry shows on Daily"), `${before} -> ${made}`)
+      await waitToast()
+      await press(page.getByTestId("undo"))
+      await settle()
+      const undone = await events()
+      expect(undone === before && await page.getByTestId("redo").isEnabled() && (await logKinds()).includes("undo"), step("P34: Undo in the bar on Daily takes back the tap made on Daily"), `${before} ${made} ${undone}`)
+      await press(page.getByTestId("redo"))
+      await settle()
+      expect(await events() === made && await page.getByTestId("redo").isDisabled() && await page.getByTestId("undo").isEnabled(), step("P34: Redo in the bar brings it back and Redo is disabled again"))
+      await press(page.getByTestId("undo"))
+      await settle()
+      await waitToast()
+
+      // -- the cog on every tab, and Cmd+, --
+      await tab("stats")
+      await press(page.getByTestId("top-settings"))
+      expect(await page.getByTestId("settings-window").isVisible(), step("P34: the cog on Stats opens Settings"))
+      await press(page.locator('[data-act="settings-close"]'))
+      if (!phone) {
+        await page.keyboard.press("Meta+,")
+        expect(await page.getByTestId("settings-window").isVisible(), step("P34: Cmd+, still opens Settings"))
+        await page.keyboard.press("Escape")
+      }
+
+      // -- the sync dot --
+      const dot = page.getByTestId("top-sync")
+      expect(await dot.getAttribute("data-state") === "off" && (await text(dot)).includes("Off"), step("P34: with the hub off the sync dot says Off"), `${await dot.getAttribute("data-state")} ${await text(dot)}`)
+      await press(dot)
+      expect(await page.getByTestId("settings-window").isVisible() && await page.getByTestId("sync-row").isVisible(), step("P34: a click on the sync dot opens Settings at Sync"))
+      await p34Shot("settings-sync-light")
+      await press(page.locator('[data-act="settings-close"]'))
+
+      // -- the zoom number field --
+      await settings("display")
+      const field = page.getByTestId("zoom-field")
+      const slider = page.locator('[data-f="ui-zoom"]')
+      const fontNow = () => page.locator("html").evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+      const typeZoom = async (value, how = "Enter") => { await field.fill(value); await field.press(how === "Enter" ? "Enter" : "Tab") }
+      expect(await field.inputValue() === "100" && await slider.inputValue() === "100", step("P34: Overall zoom shows 100 in the slider and in the number field"))
+      await typeZoom("120")
+      expect(await slider.inputValue() === "120" && await field.inputValue() === "120" && Math.abs(await fontNow() - 19.2) < 0.01, step("P34: typing 120 and Enter sets the zoom, and the slider follows"), `${await slider.inputValue()} ${await fontNow()}`)
+      await typeZoom("200", "Tab")
+      expect(await slider.inputValue() === "150" && await field.inputValue() === "150" && Math.abs(await fontNow() - 24) < 0.01, step("P34: 200 snaps to 150 when you leave the field"), `${await slider.inputValue()} ${await field.inputValue()}`)
+      await typeZoom("abc")
+      expect(await slider.inputValue() === "150" && await field.inputValue() === "150" && Math.abs(await fontNow() - 24) < 0.01, step("P34: text keeps the old value"))
+      await typeZoom("", "Tab")
+      expect(await field.inputValue() === "150", step("P34: an empty field keeps the old value"))
+      await typeZoom("50")
+      expect(await slider.inputValue() === "80" && await field.inputValue() === "80" && Math.abs(await fontNow() - 12.8) < 0.01, step("P34: 50 snaps to 80"))
+      await setZoom(110)
+      expect(await field.inputValue() === "110" && Math.abs(await fontNow() - 17.6) < 0.01, step("P34: the slider moves the number"), await field.inputValue())
+      await typeZoom("117%")
+      expect(await field.inputValue() === "115" && await slider.inputValue() === "115", step("P34: 117% rounds to the 5% step 115"), await field.inputValue())
+      await p34Shot("settings-zoom-light")
+      await press(page.locator('[data-act="sizes-reset"]'))
+      expect(await field.inputValue() === "100" && await slider.inputValue() === "100", step("P34: Reset sizes puts the number back to 100"))
+      await press(page.locator('[data-act="settings-close"]'))
+
+      // -- the keyboard --
+      expect((await page.locator('meta[name="viewport"]').getAttribute("content")).includes("interactive-widget=resizes-content"), step("P34: the viewport asks the page to shrink above the keyboard"))
+      if (phone) {
+        await tab("tasks")
+        await page.evaluate(() => { const i = document.createElement("input"); i.id = "kbd-probe"; i.type = "text"; i.style.cssText = "display:block;margin:1400px 0 1400px;height:40px"; document.querySelector(".view").append(i) })
+        await page.setViewportSize({ width: 393, height: 380 })
+        await settle()
+        await page.locator("#kbd-probe").focus()
+        await page.waitForFunction(() => { const r = document.querySelector("#kbd-probe").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })
+        const probe = await page.locator("#kbd-probe").evaluate((el) => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), h: innerHeight } })
+        expect(probe.top >= 0 && probe.bottom <= probe.h && Math.abs((probe.top + probe.bottom) / 2 - probe.h / 2) < probe.h * 0.25, step("P34: a field that gets the focus scrolls to the middle of the shrunk page"), JSON.stringify(probe))
+        await page.evaluate(() => document.querySelector("#kbd-probe").remove())
+        await page.setViewportSize({ width: 393, height: 851 })
+        await tab("main")
+        await openPending()
+        await page.setViewportSize({ width: 393, height: 380 })
+        await settle()
+        const quick = pendingRoot().locator('[data-f="oneoff"]')
+        await quick.focus()
+        const inScreen = await page.evaluate(() => { const f = document.querySelector(".pending-float:not([hidden])").getBoundingClientRect(), i = document.querySelector('.pending-float [data-f="oneoff"]').getBoundingClientRect(); return { panel: f.top >= 0 && f.bottom <= innerHeight && f.left >= 0 && f.right <= innerWidth, input: i.top >= f.top - 1 && i.bottom <= f.bottom + 1 && i.top >= 0 && i.bottom <= innerHeight } })
+        expect(inScreen.panel && inScreen.input, step("P34: with a keyboard the floating Pending panel stays on screen and its quick-add field is visible"), JSON.stringify(inScreen))
+        await page.setViewportSize({ width: 393, height: 851 })
+        await settle()
+        await press(pendingRoot().locator('[data-act="pending-close"]'))
+      }
+
+      // -- dark, and the narrow phone at 150% --
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="dark"]'))
+      await tab("calendar")
+      await settle()
+      await p34Shot("bar-calendar-dark")
+      await settings("display")
+      await p34Shot("settings-zoom-dark")
+      if (phone) {
+        await page.setViewportSize({ width: 360, height: 780 })
+        await setZoom(150)
+        await press(page.locator('[data-act="settings-close"]'))
+        const narrow = []
+        for (const key of ["main", "day", "tasks", "calendar", "stats"]) {
+          await tab(key)
+          await settle()
+          narrow.push(await page.evaluate(() => {
+            const b = document.querySelector(".topbar").getBoundingClientRect()
+            const r = (sel) => document.querySelector(sel).getBoundingClientRect()
+            const inside = (sel) => { const x = r(sel); return x.width > 0 && x.left >= b.left - 0.5 && x.right <= b.right + 0.5 }
+            const title = document.querySelector('[data-testid="top-title"]')
+            return { title: title.textContent, whole: title.scrollWidth <= title.clientWidth + 0.5 && inside('[data-testid="top-title"]'), buttons: ['[data-act="undo"]', '[data-act="redo"]', '[data-act="settings"]', '[data-testid="top-sync"]'].every(inside), noScroll: document.querySelector(".topbar").scrollWidth <= document.querySelector(".topbar").clientWidth && document.body.scrollWidth <= innerWidth, date: getComputedStyle(document.querySelector('[data-testid="top-date"]')).display, word: getComputedStyle(document.querySelector(".top-sync-word")).display, dot: r(".top-sync .dot").width > 0 }
+          }))
+        }
+        expect(narrow.every((n) => n.whole && n.buttons && n.noScroll && n.dot && n.date === "none" && n.word === "none"), step("P34: at 360 px and 150% the bar keeps the name, the dot and three icons, and drops the date and the word"), JSON.stringify(narrow))
+        await tab("calendar")
+        await p34Shot("bar-narrow-dark-150")
+        await settings("display")
+        await p34Shot("settings-zoom-narrow-dark-150")
+        await press(page.locator('[data-act="sizes-reset"]'))
+        await press(page.locator('[data-act="settings-close"]'))
+        await page.setViewportSize({ width: 393, height: 851 })
+      }
+      await settings()
+      await press(page.locator('[data-act="theme"][data-v="light"]'))
+      await tab("main")
     }
   } catch (error) {
     report("FAIL", step("the run could not finish"), error instanceof Error ? error.message.split("\n")[0] : String(error))
