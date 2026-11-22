@@ -2,6 +2,30 @@
 
 Each entry names the unit, the Q-A records that it rests on, and the last commit. The newest entry comes first.
 
+## 2026-11-22 Unit P41 Small cards of the other tabs on Main (ddf3140)
+
+- Show small cards of Daily, Calendar and Stats under the Main header on the Mac. The phone shows a Today strip and a Week strip (Q-A 42.7, Q-A 43.4).
+- A click on a card opens its tab. A click on a day opens Calendar on that day. The cards only show data.
+- Keep the builder details and the small text titles (Q-A 44.4).
+- Fix the flaky WebKit check row of the floating Pending at 360 px. The check opened the panel before the redraw ended.
+- Main verification: unit_check P41.1 passed four checks. check:app passed on a direct run of 927 s, over the 900 s limit of unit_check. A real-data copy test gave 18 PASS.
+
+## 2026-11-22 Unit P42 Erase forever (3292bf4)
+
+- Add "Erase forever…" to the card menu of every task. One window shows the counts and asks once (Q-A 42.8, Q-A 43.2).
+- An erase removes the task, its group children, all taps of all rounds, focus blocks, timer, reminders, Pending place and log rows. It writes no log row.
+- One Undo step brings it all back on that device until the app closes (Q-A 43.2).
+- Keep the builder details, also the empty ids that stay in the document (Q-A 44.2).
+- Main verification: unit_check P42.1 passed. One old WebKit row failed once and passed on the rerun. A real-data copy test gave 22 PASS.
+- Not verified: an offline device that taps an erased task.
+
+## 2026-11-22 Unit P40 Tab buttons in the top bar (c6697ec)
+
+- Move the buttons of each tab into the left of the top bar, on the phone and the Mac (Q-A 42.6, Q-A 43.3).
+- Remove the rows that held only buttons. The phone hides the tab name in the bar.
+- Keep the builder details (Q-A 44.3).
+- Main verification: unit_check P40.1 passed. One WebKit row failed once and passed on the rerun. A real-data copy test gave 15 PASS.
+
 ## 2026-11-22 Unit P39 Stats without the twin card (239bd46)
 
 - Remove the Stats card "This round". The Round card shows the same number (Q-A 42.4).

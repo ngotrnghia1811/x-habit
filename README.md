@@ -42,6 +42,9 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 | P38 | Phone update button and served build | checked, committed as 42a2f7f, installed (Q-A 40.8) |
 | P37 | New round hides older rounds | checked, committed as eba96b5, installed, live hub restarted (Q-A 40.7) |
 | P39 | Stats without the twin card, day plural | checked, committed as 239bd46, installed (Q-A 42.4) |
+| P40 | Tab buttons in the top bar | checked, committed as c6697ec, installed (Q-A 43.3) |
+| P42 | Erase forever with one Undo step | checked, committed as 3292bf4, installed (Q-A 43.2) |
+| P41 | Small cards of the other tabs on Main | checked, committed as ddf3140, installed (Q-A 43.4) |
 
 - The plans of P17 and P20 are removed (Q-A 22.3).
 
@@ -72,6 +75,16 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - The bar has a line at each 10% of the current scale. The 50% line is darker.
   - Bad taps lower the total. The bar stops at 0. The number can go below 0 and then shows in red (Q-A 3.7).
   - At the goal the bar is full and orange. A banner shows "Goal reached! Start round N". Points above the goal still count in the round (Q-A 3.3).
+- Small cards of the other tabs (Q-A 42.7, Q-A 43.4):
+  - The Mac shows three view-only cards under the header and the focus strip, above the tag chips.
+    - Daily, today: a 06 to 24 strip with the tap blocks, the Now line and the points of today.
+    - Calendar, this week: 7 days from Monday with their points and weather icons. Today is marked.
+    - Stats, this round: the best streak and the top 2 tags.
+  - The phone shows a Today strip and a Week strip. Stats stays in the header card. The strips have no hour labels, weekday letters or weather icons. Future days show a dot.
+  - Each card head has a small title, for example "Daily · today" (Q-A 44.4).
+  - A click on the Daily or Calendar card opens that tab on today. A click on a day opens Calendar on that day. The Stats card opens Stats.
+  - The cards count the current round only. Days before the round start show 0 (Q-A 40.7). They take no drops.
+  - In a narrow Mac window, the Calendar card moves to its own row.
 - Tag chips: "All" and one chip for each tag. A chip filters the tree to the tasks with that tag (Q-A 2.1).
 - Task tree, layout A (Q-A 1.5, Q-A 3.2):
   - Phone rows: a color strip, a chevron for a group, a colored icon, the name, and a small line "1,480 this round, 3x today". The Display controls set their size (Q-A 11.5).
@@ -102,18 +115,25 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - A tap adds at once. A small "+20" floats up from the button.
   - A message at the bottom shows "+20 Push-ups" with an Undo button for 5 seconds. A chain link adds ", chain +5" (Q-A 29.5).
 - Card menu: right-click on the Mac, a hold of 400 ms on the phone that opens when the finger lifts, or the context-menu key or Shift+F10. It opens on Main, Pending and Tasks rows (Q-A 30.2, Q-A 30.4).
-  - Items: Edit, Add subtask, Start focus, Hide from Main, Archive, Delete. Edit opens the Tasks Edit panel.
+  - Items: Edit, Add subtask, Start focus, Hide from Main, Archive, Delete and Erase forever. Edit opens the Tasks Edit panel.
   - Tasks with a value offer Start focus, Pause focus or Resume focus (Q-A 20.2). Add subtask shows only for active tasks.
   - A hidden task shows Show on Main. An archived or deleted task shows Restore.
   - The card highlights during the hold. A hold and then a move of more than 8 px drags. A move before 400 ms scrolls.
   - Arrows move in the menu and Esc closes it. Delete asks no extra question (Q-A 36.3).
+  - Erase forever (Q-A 42.8, Q-A 43.2, Q-A 44.2):
+    - It is the last item of every task menu, in red, after a line. The menu of a single tap does not have it.
+    - One confirm window names the task and counts its taps, points, rounds, focus blocks, reminders and log rows. A group also counts the tasks inside it.
+    - The window says "Round totals change. Undo brings it back until you close the app." Cancel has the focus. The red icon button erases. Esc and a click outside cancel.
+    - It removes the task, a group with its children, every tap in every round, the timer, the focus blocks, the reminders, the Pending place and the log rows of the task.
+    - It writes no log row. Delete keeps the points. Erase does not (Q-A 2.4).
+    - It is one Undo step on the device that erased, until the app closes (Q-A 3.7). Undo adds one row "Undo: Erase forever". Redo erases again.
   - On the Mac, Edit and a menu button show on hover or focus in the Actions column (Q-A 12.2).
 - Pending has two groups that fold: One-off on top, then Repeated. The header shows "N left" (Q-A 21.4, Q-A 21.5, Q-A 30.5).
   - Drag a row among its siblings to reorder it. A drop line shows above or below. Siblings are the one-offs, or the repeated tasks of one parent.
   - Drag a group header onto another group to swap them. A click on a header folds it.
   - Pending keeps its own order in the shared document. Main and Tasks keep theirs. A new task goes to the end of its section.
   - A reorder is no Undo step and writes no log row (Q-A 30.5, Q-A 36.3).
-  - The card menu of a one-off has Edit, Done and Delete. Pending rows open the same Edit panel as Tasks (Q-A 30.4).
+  - The card menu of a one-off has Edit, Done, Delete and Erase forever. Pending rows open the same Edit panel as Tasks (Q-A 30.4).
   - A drag to Daily opens Daily when the pointer leaves Pending. On the phone, Daily opens when the pointer is not over a panel row (Q-A 40.3).
   - Repeated: active tasks with a value, grouped by parent. Exclude hidden branches, archived tasks, deleted tasks and groups with no value.
   - A repeated task stays after a tap. Its row shows the taps of today, for example "✓ 1" (Q-A 21.4).
@@ -143,6 +163,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - One saved Table cell is one Undo step and one log row (Q-A 30.6).
   - A Pending reorder is no Undo step and writes no log row (Q-A 30.5).
   - A Daily drop, a tap move, a tap delete, a one-off add and a one-off edit are Undo steps with log rows (Q-A 23.2, Q-A 25.1, Q-A 26.4).
+  - Erase forever is one Undo step. It restores everything with the same ids until the app closes (Q-A 43.2).
 - Each device has its own history of the last 100 steps. It clears when the app restarts.
 - The Mac keys are Cmd+Z and Shift+Cmd+Z. They do nothing while a text field has the focus.
 - Undo of a tap does not erase it. The tap gets the mark "undone" and stops counting.
@@ -150,7 +171,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 
 ### Tasks tab
 
-- A "New task" button, a filter "Active, Hidden, Archived, Deleted" with counts, and the tag chips (Q-A 2.1, Q-A 2.4).
+- A filter "Active, Hidden, Archived, Deleted" with counts, and the tag chips (Q-A 2.1, Q-A 2.4). The New task button is in the top bar (Q-A 43.3).
 - Rows show a drag grip, the icon, the name, the tags, the value and an edit button.
 - Drag the grip to reorder a row, or drop it onto a group to move it inside (Q-A 3.7).
 - A One-off tasks group sits below the tree. It lists the open one-offs. A row opens the same Edit panel (Q-A 26.5).
@@ -173,8 +194,8 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
     - Enter saves a reminder. Esc closes the panel and drops the draft.
   - Hide, Archive and Delete. In the Hidden, Archived and Deleted lists the sheet shows Restore.
 - A changed value, chain value or break value counts for new taps only. Each tap keeps a copy of the chain settings. A break uses the settings of the last tap of its chain (Q-A 2.5, Q-A 29.5).
-- Hide, Archive and Delete keep all points (Q-A 2.4).
-- The Mac has a List / Table switch for the whole task tree. The Table replaces the old Text view. The phone keeps List (Q-A 29.1, Q-A 30.6).
+- Hide, Archive and Delete keep all points (Q-A 2.4). Erase forever removes the task, its taps, its focus blocks, its reminders and its log rows. A group takes its children (Q-A 43.2).
+- The Mac has a List / Table switch in the top bar, after New task. The Table replaces the old Text view. The phone keeps List (Q-A 29.1, Q-A 30.6, Q-A 43.3).
   - Columns: Name, Value, Chain, Chain value, Break value, Max gap, Goal, Tags. The Name indents by depth. Hidden tasks show muted.
   - The One-off group sits below the tree, with its plus. A one-off row has only Name and Value.
   - Each cell saves when you leave it. One saved cell is one Undo step and one log row. An unchanged cell writes nothing. There is no Save button.
@@ -213,6 +234,10 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 - The app saves each tap and each change with the time to the second and the device (Q-A 2.1, Q-A 3.6).
 - Changes: Undo, Redo, delete of a tap, Hide, Archive, Delete, Restore, edits, Table cells, moves, New round, goal change, focus blocks.
 - The Stats log shows the rows from the round start. Older rows stay saved (Q-A 40.7).
+- Erase forever writes no row. It removes the rows of the task (Q-A 43.2, Q-A 44.2).
+  - New rows carry the task id, so an erase finds them exactly.
+  - Older rows are found by the task name. If two tasks have the same name, their old rows stay. Rows from before a rename stay.
+  - Undo of an erase adds one row "Undo: Erase forever".
 - A move of a tap adds a row of kind Move tap, for example "Moved +20 Read 09:15 → 10:30". The original tap row stays. The log filter has a Move tap entry (Q-A 7.2, Q-A 26.4).
 - A change of the end of a tap adds a row of kind Change end, for example "End +20 Read 12:50 → 13:00". The log filter has a Change end entry (Q-A 7.2, Q-A 29.2).
 - A focus block adds one row, for example "Focus 25 min, Write report". Undo and Redo do not change focus blocks (Q-A 15.3).
@@ -231,7 +256,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 
 ### Calendar tab
 
-- Switch between Month and Week. Both start on Monday (Q-A 8.2, Q-A 8.3, Q-A 20.2).
+- Switch between Month and Week with two icons in the top bar. Both start on Monday (Q-A 8.2, Q-A 8.3, Q-A 20.2, Q-A 43.3).
 - Show daily net points, green/red colors, and a flame for an effective good tap.
   - Distinguish balanced taps at zero from days without taps.
   - Outline the selected date in the accent color. Underline today.
@@ -258,6 +283,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 ### Daily tab
 
 - Daily was named Day. It has no plans (Q-A 22.3, Q-A 23.1).
+- The net points of the open day show as a signed pill in the top bar, for example "+25". An empty day shows "+0" (Q-A 43.3, Q-A 44.3).
 - Daily shows an hourly timeline with real time spacing and a Now line. Today opens near Now (Q-A 9.3).
   - The Daily box fills the free height of the window (Q-A 20.7).
   - Fit day shows 00:00 to 24:00 with no inner scroll. It is off at first. Minus and plus set the hour height from 2 to 10 rem, default 6 rem (Q-A 25.2).
@@ -352,11 +378,15 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
 
 - Views: Main, Daily, Tasks, Calendar and Stats (Q-A 17.5, Q-A 20.2, Q-A 23.1).
 - A top bar sits on every tab, on the Mac and the phone (Q-A 40.4):
-  - Left: the tab name and the date of today.
+  - Left: the buttons of the tab. The Mac also shows the tab name and the date (Q-A 43.3).
+    - Main: the Pending button on the phone. Daily: the points pill, then the Pending button on the phone.
+    - Calendar: the Month and Week icons. Tasks: New task, then the List and Table switch on the Mac. Stats: no buttons.
   - Right: the sync dot with its word, Undo, Redo and the cog. A click on the dot opens Settings at Sync.
   - The phone also shows an amber reload button before the cog when a new version waits (Q-A 40.8).
   - In a narrow bar, the date hides below 23 rem and the sync word below 18.5 rem.
-  - The tab name rows inside the tabs are removed.
+  - Below 18 rem the gaps get tighter. The phone hides the tab name, because the bottom tab bar shows it (Q-A 43.3).
+  - A Mac window under 1000 px uses the phone layout: the Pending button is in the bar and the tab name hides. A wide phone keeps the date after the tab buttons (Q-A 44.3).
+  - The rows inside the tabs that held only buttons are removed. Daily, Calendar and Tasks start with their first block (Q-A 43.3).
 - Phone keyboard: the page shrinks above the keyboard (`interactive-widget=resizes-content`). A focused field scrolls to the middle (Q-A 40.6).
 - Phone and narrow windows: tabs at the bottom, where the thumb reaches.
   - Below 21 rem of bar width, only the active tab shows its label. All tabs keep accessible names (Q-A 20.2).
@@ -369,12 +399,12 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - The fold button next to the x-habit name, or Cmd+\, folds the sidebar to a 52 px icon bar. The icons keep their titles. Each device keeps the state (Q-A 20.7, Q-A 25.2).
   - Cmd+1 to Cmd+5 switch the views. They do nothing while a text field has the focus.
   - The smallest Electron window is 1060 x 640 px.
-  - Main has one header line: Round, total / goal, the bar and the streak. Undo and Redo are in the top bar (Q-A 40.4).
+  - Main has one header line: Round, total / goal, the bar and the streak. Undo and Redo are in the top bar (Q-A 40.4). Under it, the small cards of Daily, Calendar and Stats (Q-A 43.4).
   - Main tasks form a dense table: Name, Value, This round, Streak / goal, Actions, Focus. Focus shows the focus minutes of today (Q-A 15.1).
   - Row heights at 100%: Compact 38 px, Normal 46 px, Large 54 px.
   - Main and Daily have a right pending panel (Q-A 11.4, Q-A 20.3).
     - The fold button turns it into a 52 px square at the bottom right, with the open count. Drag the square to move it. A click opens the panel again (Q-A 20.7, Q-A 25.2).
-    - On the Mac the square is the only opener. The phone has a Pending button on Main and Daily, plus the square (Q-A 40.3).
+    - On the Mac the square is the only opener. The phone has a Pending button in the top bar of Main and Daily, plus the square (Q-A 40.3, Q-A 43.3).
     - On the Mac a Pending row drags from anywhere on the row after a move of 6 px (Q-A 40.2).
     - Drag its left edge from 200 to 480 px. Double-click resets it. Arrow keys change 16 px.
     - Float puts it above every tab. Drag its title to move it. Drag its corner to resize it.
@@ -406,7 +436,8 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
     - A tap can have an optional `end` in milliseconds. Taps before P31 save it only when the user sets an end, and show 20 minutes. From P31 each new tap saves its end (Q-A 29.2, Q-A 32.4).
   - `rounds`: id to round. A round has id, number, start time, goal.
   - `tags`: name to color.
-  - `log`: id to log entry. An entry has id, time, deviceId, kind and a short text.
+  - `log`: id to log entry. An entry has id, time, deviceId, kind and a short text. A log row can hold a task id (Q-A 44.2).
+  - The keys of an erased task stay as empty ids. They hold no name, value or time (Q-A 44.2).
   - A task can have `oneOff: true`. Such a task lives in Pending until a counted tap (Q-A 21.5).
   - A task can have `chain` (days or done), `chainValue`, `breakValue` and `chainGap` (Q-A 26.6). Each tap keeps a `chain` copy of these settings at tap time (Q-A 29.5).
   - `plans`: not used. The app clears it at load and after the first hub sync, with no log row and no Undo step (Q-A 23.3).
@@ -433,6 +464,7 @@ x-habit is a habit tracker for one user, on a MacBook and an Android phone. You 
   - The hub keeps one Yjs room, `x-habit`, the name of the document. It refuses every other room name with close code 4400. Then the device stops asking.
   - It accepts a socket only from its own pages (its host names, `localhost`, `127.0.0.1`, the LAN IP address) and from the Mac app origin `x-habit://app`.
   - It saves the room 1 second after a change in `rooms/x-habit.ybin` of its data folder, and again when it stops.
+  - After an erase the hub file holds no task name. Each device compacts its saved updates 250 ms after a task delete, also when the delete comes from the other device (Q-A 44.2).
   - The data folder is `~/Library/Application Support/x-habit/hub`. The variable `X_HABIT_DATA_DIR` changes it.
 - Push (Q-A 5.3, Q-A 37.5):
   - The folder `push/` holds `vapid.json` and `subscriptions.json` with mode 600. They never go into the shared document. Never print or commit them.
@@ -565,6 +597,9 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - Check Reminders in the task Edit panel: add, edit, delete, a stopped reminder and the Settings hint line (Q-A 40.5).
   - Check the phone update button with a mocked new service worker (Q-A 40.8).
   - Check that New round empties Main, Daily, Calendar and Stats, keeps the round list, and counts a new tap. Stats has three cards (Q-A 40.7, Q-A 42.4).
+  - Check the buttons of each tab in the top bar, the removed head rows, Month and Week, New task, the Pending button, the points pill against the Calendar net, and the bar on one line at 360 px and 150% (Q-A 43.3).
+  - Check Erase forever: the menu item, the window and its counts, Cancel, the erase, Undo, Redo, the saved IndexedDB and 360 px at 150% (Q-A 43.2).
+  - Check the small cards on Main: the strip blocks, the Now line, the week points, the Stats card, the clicks, the weather icons and the fit at 360 px and 150% (Q-A 43.4).
 - `pnpm check:sync`: builds the app and starts the real hub on the test ports 17067 and 17068 with a temp data folder.
   - The phone is a Chromium with the Pixel 7 profile. The Mac is a WebKit of 1280 x 800. Both load the app from the hub.
   - Steps: both show Synced. A task, taps, a dropped tap and a one-off task on one device show on the other. The second device makes no second round.
@@ -576,6 +611,8 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - Check that alert rules sync, that the phone subscribes at the hub, and that the hub pushes a due reminder to a local mock push service (Q-A 37.5).
   - Check that the top bar sync dot follows the hub, that a reminder set in the Edit panel syncs, and that the served build gives the phone the update button (Q-A 40.4, Q-A 40.5, Q-A 40.8).
   - Check that a round started on one device hides the old data on the other (Q-A 40.7).
+  - Check an erase on the Mac: no task name in the hub file or on the phone, and Undo brings the task back (Q-A 43.2).
+  - Check that a tap on one device shows in the Main cards of the other (Q-A 43.4).
   - It stops the hub. Both show Offline and keep their taps. It starts the hub again, and both show the same total.
   - It restarts the hub, and a new device gets the total from `rooms/x-habit.ybin`.
   - It checks the refusal of a wrong room and of a foreign page, the setup page, the certificate or the `pnpm cert` hint, the manifest icons, and the service worker in Chromium.
@@ -599,6 +636,9 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
   - Check an alert through the main process, with no double alert and no focus (Q-A 37.5).
   - Check the whole-row Pending drag, the top bar with no update button, the cog, the zoom field and Reminders in the Edit panel in Electron (Q-A 40.2, Q-A 40.4 to Q-A 40.6, Q-A 40.8).
   - Check New round in Electron: the screens show only the current round and Stats keeps the round list (Q-A 40.7).
+  - Check the same bar buttons in Electron (Q-A 43.3).
+  - Check Erase forever, Undo and Redo in Electron (Q-A 43.2).
+  - Check the three cards and the clicks in Electron (Q-A 43.4).
   - It checks Synced, a second Chromium client, and an offline restart with the saved total.
   - It fails on page errors or unexpected console errors. Failed sockets after the hub stops are expected.
   - It watches focus with `lsappinfo`. The Electron window stays inactive and Chromium runs headless.
@@ -626,13 +666,17 @@ The setup page at http://192.0.2.237:17037/ gives these steps for Chrome on Andr
     - `focus.ts`: the timer phases, the time left, the current timer and the focus totals (Q-A 15.2).
     - `actions.ts`: shared actions and log entries. `Store.setTags` and `Store.addTask` serve the Table cells (Q-A 30.6).
     - `history.ts`: Undo and Redo, 100 steps in memory.
+    - `erase.ts`: what an erase removes and how it counts it (Q-A 43.2).
+    - `main-cards.ts`: the numbers of the Main cards (Q-A 43.4).
     - `prefs.ts`: the device id, the theme, the display sizes, the old scale migration, the closed groups and the pending panel state in localStorage (Q-A 11.5).
   - `src/sync/`: the hub link. `hub-url.ts`: the hub address and the sync states. `room-link.ts`: the y-websocket link with the retry.
     - `*.test.ts`: the Vitest unit tests. `data/round-view.test.ts` tests the round filter, the restart of streaks and chains, and the round list (Q-A 40.7).
   - `src/ui/`: the screen. `app.ts` draws the navigation, the views and the overlays, and handles the clicks.
     - `main-tab.ts`: the phone and Mac layouts of Main (Q-A 12.2).
     - `settings-window.ts`: the Settings sections, search, focus and keys (Q-A 5.5).
-    - `top-bar.ts`: the top bar of every tab: name, date, sync dot, Undo, Redo, update button and cog (Q-A 40.4).
+    - `top-bar.ts`: the top bar of every tab: name, date, the slot of the tab, sync dot, Undo, Redo, update button and cog (Q-A 40.4, Q-A 43.3).
+    - `tab-slot.ts`: the buttons of each tab in the top bar (Q-A 43.3).
+    - `main-cards.ts`: the small cards of Daily, Calendar and Stats on Main (Q-A 43.4).
     - `reminder-field.ts`: the Reminders list in the task Edit panel (Q-A 40.5).
     - `app-update.ts`: the phone update check and the reload button. The new service worker takes over only after the page asks (Q-A 40.8).
     - `focus-strip.ts`: the focus strip, its 1-second update and the end beep (Q-A 15.1).
