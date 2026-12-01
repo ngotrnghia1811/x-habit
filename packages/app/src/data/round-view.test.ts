@@ -176,7 +176,7 @@ describe("Daily, Calendar, Main and Pending", () => {
     startRound()
     const html = mainTab(view(store, at(0, 15)), at(0, 15)).html
     expect(html).toContain("0 this round")
-    expect(html).not.toContain("65")
+    expect(html).toContain('data-testid="total">0</b>')
   })
   it("resets the done counts of Pending, but a done one-off stays done", () => {
     const { startRound, snap, store, tapAt, task, clock } = setup()
