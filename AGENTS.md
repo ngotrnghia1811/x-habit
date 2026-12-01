@@ -2,7 +2,7 @@
 
 ## Never
 
-- Do not write into `/Users/you/git_repo/x-pdf` or `/Users/you/git_repo/x-editor`. Read them only, as references for code and patterns.
+- Do not write into the folders `x-pdf` and `x-editor` next to this repo. Read them only, as references for code and patterns.
 - Do not import code from x-pdf or x-editor. Copy and adapt it.
 - Do not read, print or commit the files in `.tls/`. Make them only with `pnpm cert`, and only when `.tls/` is missing or the user asks.
 - Do not start a hub on ports 17037 or 17038. They belong to the hub of the user (Q-A 4.4). Checks use 17067 and 17068.

@@ -41,7 +41,7 @@ export function syncState(input: { on: boolean; connected: boolean; synced: bool
   return input.synced ? "synced" : "syncing"
 }
 
-// The small line of the Sync row, for example "Synced with 192.0.2.237:17038".
+// The small line of the Sync row, for example "Synced with <mac-ip>:17038".
 export function syncLine(state: SyncState, address: string | null): string {
   if (state === "off" || address === null) return "Off. This device only"
   if (state === "offline") return `Offline. Taps sync later with ${address}`
