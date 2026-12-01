@@ -7,7 +7,7 @@ import { reminderField, type ReminderDraft } from "./reminder-field"
 import type { ViewData } from "./view-state"
 
 // The edit sheet of a task: a bottom sheet on a narrow window, a panel at the
-// right on a wide window (README.md, Tasks tab, Edit sheet fields).
+// right on a wide window (docs/manual.md, Tasks tab, Edit sheet fields).
 
 const QUICK = [5, 10, 20, 50, 100]
 

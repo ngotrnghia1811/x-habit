@@ -1,4 +1,4 @@
-// The records of the shared Yjs document (README.md, Data).
+// The records of the shared Yjs document (docs/manual.md, Data).
 // Each map of the document holds plain JSON values of these shapes.
 
 export type TaskState = "active" | "hidden" | "archived" | "deleted"

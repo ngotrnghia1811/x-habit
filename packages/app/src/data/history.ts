@@ -1,7 +1,7 @@
 import type * as Y from "yjs"
 import type { MapName } from "./types"
 
-// Undo and Redo of this device (README.md, Undo and Redo): the last 100 steps,
+// Undo and Redo of this device (docs/manual.md, Undo and Redo): the last 100 steps,
 // in memory only, so a restart clears them (Q-A 3.7).
 //
 // A step is the list of map entries that one user action changed, with the

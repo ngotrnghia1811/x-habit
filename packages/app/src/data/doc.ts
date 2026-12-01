@@ -3,7 +3,7 @@ import { cleanAlerts } from "./alerts"
 import { cleanGroups, cleanIds } from "./pending-order"
 import { DEFAULT_SETTINGS, type FocusBlock, type LogEntry, type MapName, type PendingOrder, type Place, type Round, type Settings, type Snapshot, type Tap, type Task, type Timer } from "./types"
 
-// The one Yjs document of x-habit and its top-level maps (README.md, Data).
+// The one Yjs document of x-habit and its top-level maps (docs/manual.md, Data).
 // Each map value is a plain JSON object. A change writes the whole object.
 
 export const DOC_NAME = "x-habit"

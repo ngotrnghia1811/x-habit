@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The browser check of the app (README.md, Checks).
+// The browser check of the app (docs/manual.md, Checks).
 //
 // It builds packages/app, serves packages/app/dist on a free port, and drives
 // the real UI with Playwright in two fresh headless browsers:

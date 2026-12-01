@@ -41,5 +41,5 @@
 
 ## Guidelines
 
-- [README.md](README.md): the product rules, the data, the tabs, the checks and the files. Code: `packages/app`, `packages/hub`, `packages/desktop`, `scripts/check-app.mjs`, `scripts/check-sync.mjs`, `scripts/check-desktop.mjs`, `scripts/install-mac.mjs`, `scripts/install-hub-service.sh`.
+- [docs/manual.md](docs/manual.md): the product rules, the data, the tabs, the checks and the files. Code: `packages/app`, `packages/hub`, `packages/desktop`, `scripts/check-app.mjs`, `scripts/check-sync.mjs`, `scripts/check-desktop.mjs`, `scripts/install-mac.mjs`, `scripts/install-hub-service.sh`.
 - `docs/mockup.html`: the target look of Main, Tasks, Stats and Setting. Layout B (Tiles) is not built.

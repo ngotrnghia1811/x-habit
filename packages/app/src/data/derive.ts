@@ -176,7 +176,7 @@ export function canMoveInto(tasks: readonly Task[], id: string, parentId: string
 // ---- streaks ----
 
 // Days in a row in the set, up to today. If today is not in the set yet, the
-// count ends at yesterday (README.md, Daily streak).
+// count ends at yesterday (docs/manual.md, Daily streak).
 export function streakOfDays(days: ReadonlySet<number>, now: number): number {
   let day = dayStart(now)
   if (!days.has(day)) day = addDays(day, -1)

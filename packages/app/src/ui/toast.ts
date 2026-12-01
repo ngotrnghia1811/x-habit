@@ -1,7 +1,7 @@
 import { ic } from "./icons"
 
 // The message at the bottom: a short text and, after an action, an Undo
-// button. It stays for 5 seconds (README.md, One tap).
+// button. It stays for 5 seconds (docs/manual.md, One tap).
 
 const SHOW_MS = 5000
 

@@ -6,7 +6,7 @@ import { matchesTag, tagBadges, tagChips } from "./tags"
 import type { ViewData } from "./view-state"
 
 // The Tasks tab: the filter with counts, the tag chips, and the rows with a drag grip.
-// Tap a row to edit it (README.md, Tasks tab). New task and the Mac List / Table switch
+// Tap a row to edit it (docs/manual.md, Tasks tab). New task and the Mac List / Table switch
 // sit in the top bar (ui/tab-slot.ts, Q-A 43.3).
 
 const FILTERS: [TaskState, string][] = [

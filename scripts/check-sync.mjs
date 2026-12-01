@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The browser check of the hub and the sync (README.md, Checks).
+// The browser check of the hub and the sync (docs/manual.md, Checks).
 //
 // It builds packages/app, starts the real hub (packages/hub/src/server.ts) on
 // the test ports 17067 and 17068 with a temp data folder, and drives two
